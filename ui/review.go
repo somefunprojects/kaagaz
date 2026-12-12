@@ -824,6 +824,9 @@ func (w *Workspace) poll(h port.Host) {
 			}
 			if w.rv.sess != nil {
 				if l := w.rv.sess.Doc().Ledger; l != w.rv.load {
+					if w.rv.moved != "" && w.msg == w.movedNote(w.rv.moved) {
+						w.msg = "" // its change is in the load: no longer true (mb-rebind-gone)
+					}
 					w.rv.load, w.rv.moved, w.rv.unsure, w.rv.unchecked, w.rv.hostN = l, "", false, false, 0
 				}
 				w.lookAtTree() // what changed while it was read (R61)

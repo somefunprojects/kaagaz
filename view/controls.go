@@ -336,7 +336,7 @@ func Triangle(c port.Canvas, th *Theme, at port.Point, down bool, col port.Color
 // of the text in view. Faint at rest, stronger while active.
 func ScrollThumb(c port.Canvas, th *Theme, x1, y0, y1, from, to float32, active bool) {
 	g := grid{port.Point{X: x1, Y: y0}, th.Space.Lane / 12}
-	col := th.Tints.Pill // the same 12 % of Text
+	col := th.ThumbColor()
 	if active {
 		col = th.Tints.ThumbActive
 	}

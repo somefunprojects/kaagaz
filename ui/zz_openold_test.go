@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/somefunprojects/kaagaz/port"
 	"github.com/somefunprojects/kaagaz/review/reviewdoc"
@@ -508,7 +509,10 @@ func TestOpenOldSidesAndRestart(t *testing.T) {
 	}
 }
 
-// R102: building it for a 5,000-line base is one open, not per frame.
+// R102: building it for a 5,000-line base is one open, not per frame. Counted,
+// not timed: once open, frames and a review refresh with nothing changed keep
+// the same old text (its document, its removed ranges, its base bytes and the
+// load the wash came from); nothing builds it again.
 func TestOpenOldCost(t *testing.T) {
 	r := newOldRig(t)
 	it := r.item("big.txt", 2500)
@@ -516,12 +520,35 @@ func TestOpenOldCost(t *testing.T) {
 	r.w.toReview(r.s.h)
 	r.w.openOldOf(r.s.h, it)
 	took := time.Since(start)
+	o := r.only().old
+	if o == nil || o.doc == nil || len(o.removed) == 0 {
+		t.Fatalf("old text not built: %+v", o)
+	}
+	type built struct {
+		o       *oldText
+		doc     any
+		removed *[2]int
+		n       int
+		base    *byte
+		of      any
+	}
+	id := func() built {
+		o := r.only().old
+		return built{o, o.doc, &o.removed[0], len(o.removed), unsafe.SliceData(o.base), o.of}
+	}
+	want := id()
 	start = time.Now()
-	r.s.frame()
-	frame := time.Since(start)
-	t.Logf("5,000-line base: open %v, first frame %v", took, frame)
-	if took > 200*time.Millisecond {
-		t.Errorf("open took %v", took)
+	for range 20 {
+		r.s.frame()
+	}
+	t.Logf("5,000-line base: open %v, 20 frames %v (information only)", took, time.Since(start))
+	if got := id(); got != want {
+		t.Errorf("frames built the old text again: %+v, was %+v", got, want)
+	}
+	r.w.refreshReview()
+	r.frames()
+	if got := id(); got != want {
+		t.Errorf("a refresh with nothing changed built the old text again: %+v, was %+v", got, want)
 	}
 }
 

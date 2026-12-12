@@ -136,12 +136,18 @@ func TestThemeResolveAndCheck(t *testing.T) {
 func TestEveryRoleIsSet(t *testing.T) {
 	for _, th := range []Theme{DefaultTheme(true), DefaultTheme(false), Theme{Canvas: 0x000000FF}.Resolve()} {
 		eachColour(reflect.ValueOf(th), "", func(name string, c port.Color) {
+			if mayBeUnset[name] && c == 0 {
+				return // read through its method (literals_test.go)
+			}
 			if c == 0 || c&0xff != 0xff {
 				t.Errorf("light=%v: %s is %08x: not set, or not opaque", th.Light, name, uint32(c))
 			}
 		})
 		seen := map[port.Color]string{}
 		eachColour(reflect.ValueOf(th.Tints), "Tints", func(name string, c port.Color) {
+			if mayBeUnset[name] && c == 0 {
+				return // as above
+			}
 			if was, ok := seen[c]; ok {
 				t.Errorf("light=%v: %s and %s are the same colour %08x", th.Light, was, name, uint32(c))
 			}
@@ -149,6 +155,10 @@ func TestEveryRoleIsSet(t *testing.T) {
 		})
 	}
 }
+
+// mayBeUnset are the colours a host sets apart (theme.go), by path: never
+// filled, 0 in a resolved theme when unset.
+var mayBeUnset = map[string]bool{".Caret": true, ".Tints.ListRow": true, ".Tints.FindTick": true, ".Tints.Thumb": true, "Tints.ListRow": true, "Tints.FindTick": true, "Tints.Thumb": true}
 
 func eachColour(v reflect.Value, name string, f func(string, port.Color)) {
 	switch {

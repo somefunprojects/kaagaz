@@ -25,3 +25,5 @@ func askQuit(w *app.Window) {
 
 // sendQueued: no platform queue ahead of Gio's here.
 func sendQueued() {}
+
+func hookKeys() {} // the key hook is macOS's (view_darwin.go)

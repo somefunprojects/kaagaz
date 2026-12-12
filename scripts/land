@@ -323,6 +323,7 @@ log_failure() { # log_failure KIND [LOGFILE]
 # own change touches the file, so the branch's copy is never used; a branch that took its change
 # back still rebases cleanly (merge=kaagaz-landruns in .gitattributes: land's rebase keeps editor's).
 runlog="${KAAGAZ_LAND_RUNS:-$(dirname "$faillog")/kaagaz-land-runs.log}"
+queuelog="$(dirname "$runlog")/kaagaz-land-queue.log" # the queued lines (below)
 run_start=$(date +%s) run_end=stopped run_locked="" checks=0 tier=fast ff=""
 run_line() { # run_line OUTCOME: this run's line, ending now
 	local now t0 t=""
@@ -334,10 +335,58 @@ run_line() { # run_line OUTCOME: this run's line, ending now
 		"$branch" "$1" "$((t0 - run_start))" "$((now - t0))" "$checks" "$t"
 }
 log_run() {
-	run_line "$run_end" 2>/dev/null >>"$runlog" || echo "land: warning: could not write the run log $runlog" >&2
+	run_line "$run_end" 2>/dev/null >>"$runlog" && logpush || echo "land: warning: could not write the run log $runlog" >&2
 }
 runs_merge() { # runs_merge A B: A, then B's lines A lacks, in order, each line once (B may be missing)
 	if [ -e "$2" ]; then awk '!($0 in s) { s[$0] = 1; print }' "$1" "$2"; else cat "$1"; fi
+}
+# The log branch (front, observer run 27): after each queued line and each run line, both logs
+# (kaagaz-land-queue.log, kaagaz-land-runs.log) become one commit on refs/kaagaz/land-log in the
+# shared git dir (its tree is exactly those two files, byte for byte (no filters); its parent the
+# ref's last commit; the ref moves only from the value it was built on, so of two lands at once the
+# second builds again, up to three times), and that ref's tip is pushed to origin's wip/land-log: a
+# lead on another machine reads a land's end with git fetch. Best effort, all in a process of its
+# own, in the shared git dir, with no fd of the caller's past stderr, its output thrown away (the last push's errors in kaagaz-land-log.err): it never fails,
+# delays or reorders a land. One pusher at a time (the mkdir lock kaagaz-land-log.push, never waited
+# for; one a killed pusher left expires after a minute); it pushes again while the ref is past what
+# it pushed (at most three pushes; none after one fails), so a line that found the lock busy goes with
+# the running push. A push: no hooks, no terminal prompt, ssh in batch mode, killed with all it
+# started after 5 s (or when its timer is signalled), never --force. A test's logs (KAAGAZ_LAND_RUNS
+# or KAAGAZ_LAND_LOG) are neither recorded nor pushed unless KAAGAZ_LANDLOG_PUSH=1 (a test with a
+# local bare origin), nor ever to the public repository (gitenv.sh's kaagaz_public). Known limit: once origin's
+# branch is not an ancestor of the ref (the ref deleted here), every push is refused until it is
+# deleted there.
+logpush() {
+	[ -z "${KAAGAZ_LAND_RUNS:-}${KAAGAZ_LAND_LOG:-}" ] || [ "${KAAGAZ_LANDLOG_PUSH:-}" = 1 ] || return 0
+	(
+		for f in $(ls /dev/fd); do [ "$f" -le 2 ] || eval "exec $f>&-"; done 2>/dev/null # no caller's pipe or lock held open
+		cd "$common" || exit 0 # the land's work tree may go as soon as it ends (scripts/tidy --clean)
+		g() { git --git-dir="$common" "$@"; }
+		r=refs/kaagaz/land-log pl=$common/kaagaz-land-log.push n=0 pushed=""
+		export GIT_AUTHOR_NAME=kaagaz-land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=kaagaz-land GIT_COMMITTER_EMAIL=land@localhost GIT_TERMINAL_PROMPT=0
+		for i in 1 2 3; do
+			old=$(g rev-parse -q --verify $r) || old=""
+			t=$({ [ ! -f "$queuelog" ] || printf '100644 blob %s\tkaagaz-land-queue.log\n' "$(g hash-object -w --no-filters -- "$queuelog")"
+				[ ! -f "$runlog" ] || printf '100644 blob %s\tkaagaz-land-runs.log\n' "$(g hash-object -w --no-filters -- "$runlog")"; } | g mktree) || exit 0
+			[ "$t" != "$(g rev-parse -q --verify "$old^{tree}")" ] || break
+			c=$(g commit-tree --no-gpg-sign "$t" ${old:+-p "$old"} -m "land log") || exit 0
+			g update-ref -m "land log" $r "$c" "$old" && break
+		done
+		u=$(g remote get-url --push --all origin) || exit 0 # after pushurl and insteadOf
+		declare -F kaagaz_public >/dev/null && ! kaagaz_public "$u" || { echo "land: origin pushes to the public repository (or gitenv.sh has no kaagaz_public); land log not pushed" >"$common/kaagaz-land-log.err"; exit 0; }
+		[ -n "${GIT_SSH_COMMAND:-}" ] || g config core.sshCommand >/dev/null || export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5"
+		find "$pl" -maxdepth 0 -mmin +1 -exec rmdir {} +
+		while [ $n -lt 3 ] && mkdir "$pl"; do
+			while [ $n -lt 3 ] && s=$(g rev-parse -q --verify $r) && [ "$s" != "$pushed" ]; do
+				pushed=$s n=$((n + 1))
+				perl -e 'my $s = shift; my $p = fork; exit 1 unless defined $p; if (!$p) { setpgrp(0, 0); exec @ARGV; exit 127 }
+					setpgrp($p, $p); $SIG{$_} = sub { kill "KILL", -$p; exit 124 } for qw(ALRM INT TERM HUP); alarm $s; waitpid($p, 0); exit($? >> 8)' \
+					5 git --git-dir="$common" -c core.hooksPath=/dev/null push -q origin "$s:refs/heads/wip/land-log" 2>"$common/kaagaz-land-log.err" || n=3
+			done
+			rmdir "$pl"
+			[ "$(g rev-parse -q --verify $r)" != "$pushed" ] || break
+		done
+	) </dev/null >/dev/null 2>&1 &
 }
 # The trial (machinery, 2026-12-08: 205 min of waiting ended in three one-second rebase conflicts,
 # 58 min in a nextrows refusal). While it waits, at its first look and again whenever editor's tip
@@ -511,8 +560,7 @@ wait_lock() {
 	local waited=0
 	while ! lock_take; do
 		trial || { log_failure "$trial_kind"; exit 1; } # the EXIT trap drops the ticket
-		[ $((waited % 120)) = 0 ] && echo "land: waiting for the check lock (pid $(cat "$lock/pid" 2>/dev/null || echo '?'); $(ls "$lock.q" 2>/dev/null |
-			LC_ALL=C grep "^[012]" | LC_ALL=C sort | awk -v t="${LOCK_TICKET##*/}" '$0 == t { print NR - 1; f = 1; exit } END { if (!f) print "?" }') ahead in the queue)" >&2
+		[ $((waited % 120)) = 0 ] && echo "land: waiting for the check lock (pid $(cat "$lock/pid" 2>/dev/null || echo '?'); $(lock_order | awk -v t="${LOCK_TICKET##*/}" '$0 == t { print NR - 1; f = 1; exit } END { if (!f) print "?" }') ahead in the queue)" >&2
 		sleep "${LAND_LOCK_POLL:-5}"
 		waited=$((waited + 5))
 		# Marked first while it waits: class 0 at its first arrival (lock_queue writes the new ticket
@@ -532,9 +580,9 @@ lock_queue $klass # once: the re-queue below makes its own ticket before it give
 # "queued" third, its branch, "class C, arrival A, pid P" (A: the ticket's arrival). Not in the run
 # log (its readers take every line there as a run's end) and not in git (a commit at queue time is
 # not made).
-queuelog="$(dirname "$runlog")/kaagaz-land-queue.log"
 qt=$(date +%s)
 ! declare -F lock_runline >/dev/null || KAAGAZ_LAND_RUNS=$queuelog lock_runline queued "class $klass, arrival ${LOCK_ARRIVAL:-?}, pid $$" "$qt" "$qt" # a branch's older lock.sh may lack it
+logpush
 lf_warn
 wait_lock
 trap 'trap "" INT TERM HUP; trial_clean; log_run; lock_drop; lock_unqueue; rec_clean' EXIT # trial_clean: the re-queue below waits with trials
@@ -717,7 +765,7 @@ while :; do
 			{ echo "land: warning: could not read the run log $runlog; notes/land-runs.log is editor's copy and this run's line" >&2; { cat "$rl.ed" && run_line landed; } >"$rl"; }; } &&
 		rm -f "$idx" && GIT_INDEX_FILE="$idx" git read-tree "$checked" &&
 		{ git diff --quiet -- notes/CHECK.md || GIT_INDEX_FILE="$idx" git update-index --add -- notes/CHECK.md; } &&
-		GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$(git hash-object -w "$rl"),notes/land-runs.log" &&
+		GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$(git hash-object -w --no-filters "$rl"),notes/land-runs.log" &&
 		{ [ -z "$lf" ] || GIT_INDEX_FILE="$idx" git update-index --cacheinfo "100644,$lf,notes/LAND-FIRST"; } &&
 		tree=$(GIT_INDEX_FILE="$idx" git write-tree) && new=$checked &&
 		{ [ "$tree" = "$(git rev-parse "$checked^{tree}")" ] ||
@@ -786,7 +834,7 @@ echo "$branch $new" >>"$common/kaagaz-landed" ||
 # 40 min wait runs without the lock; the 2 h idle floor is what protects that one).
 trap - EXIT
 rec_clean
-{ runs_merge "$rl" "$runlog" >"$runlog.$$" && mv -f "$runlog.$$" "$runlog"; } 2>/dev/null ||
+{ runs_merge "$rl" "$runlog" >"$runlog.$$" && mv -f "$runlog.$$" "$runlog"; } 2>/dev/null && logpush ||
 	{ rm -f "$runlog.$$"; echo "land: warning: could not write the run log $runlog" >&2; }
 # A tidy that cannot run is a warning (a trim, not a check); one that is not here, and not on editor
 # either (the public tree keeps it out), is one line.

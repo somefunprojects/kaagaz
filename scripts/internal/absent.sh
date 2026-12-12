@@ -16,7 +16,7 @@
 #                                        scans skips them by name, and the export drops them
 # Every skip is one line on stderr starting "absent: ", said once: scans forwards such lines from
 # the tests it runs, so none is lost in a step's captured output. Never a silent pass.
-ABSENT_PRIVATE="nextrows scorecard tidy landrate fulltier linux-sweep"
+ABSENT_PRIVATE="nextrows scorecard tidy landrate fulltier linux-sweep tprobe"
 ABSENT_ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 ABSENT_LIST=scripts/public-private-tests.txt
 

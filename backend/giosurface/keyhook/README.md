@@ -6,6 +6,10 @@ Status: built as an experiment 2026-11-19 for
 aimed at, and the decision `ToHost` gives the press to the window's content view instead
 (key equivalents, then `keyDown:`; the key-up follows). `ToHost` is covered by
 giosurface's display self-test, not by the experiment below.
+Since 2026-12-12 the monitor also hands a key-up that comes with Cmd held (AppKit sends none to
+views then) to the Gio view that is first responder, after the ToHost and consumed decisions,
+and returns it untouched; removing the hook keeps the monitor for that (giosurface
+`DECISIONS.md`, "A key-up on macOS").
 
 ## The problem, from Gio v0.10.3 source
 

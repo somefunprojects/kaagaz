@@ -1322,7 +1322,7 @@ func (e *Editor) Frame(h port.Host, f port.FrameInfo, c port.Canvas, s port.Shap
 				}
 				continue
 			}
-			c.Fill(port.R(x-0.5, top, x+1, top+cRowH), e.Theme.You)
+			c.Fill(port.R(x-0.5, top, x+1, top+cRowH), e.Theme.CaretColor())
 		}
 		if idle < blinkIdleStop && !e.Theme.SolidCaret {
 			next := e.blinkStart.Add((idle/blinkPeriod + 1) * blinkPeriod)

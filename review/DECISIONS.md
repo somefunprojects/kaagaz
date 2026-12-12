@@ -259,9 +259,9 @@ name, list a directory), so a remote server can later supply the same bytes
   A base whose root tree fails is refused (`TestZZReview3_DuplicateTreeEntries`).
   **Decided:** names that differ only in case or Unicode normalization are
   accepted. They are distinct to git and exist in real history; rejecting
-  them would refuse legitimate bases. What a folding file system holds is
-  decided by the directory listing (below), so of two such base entries at
-  most one is found on disk and the other is shown as deleted.
+  them would refuse legitimate bases. On a Mac disk that holds the one file under
+  one of the base's two spellings, git compares each entry with it, and one whose
+  blob differs is shown as modified (TestNFDBaseBothFormsInBase).
 - *Limits end in something visible.* An object over 1 GiB (which also bounds
   every inflation: a compression bomb stops at the declared, checked size), a
   delta chain over 4096, a tree nested over 512 directories or holding over
@@ -308,7 +308,11 @@ with the bytes of the base. What this removes, on purpose:
   are never set;
 - `core.fileMode`, `core.symlinks`, `core.ignorecase`,
   `core.precomposeunicode`: the mode and name on disk are what is compared.
-  A case-only rename is a rename; `KindName` is never produced.
+  A case-only rename is a rename; `KindName` is never produced. A name the base holds in the
+  other Unicode form (NFD committed on Linux, NFC as a Mac's git reads the disk), the same
+  single-linked object on disk, is the base's file under the base's name: no row unless its
+  bytes or mode changed. A name that also differs in case is not folded (as before). The form step runs
+  only on darwin, whose disks (APFS, HFS+) fold forms; never on Linux or elsewhere.
 
 This is why review 3's `FileModeFalseWithConversion`,
 `SubmoduleFilesInOuterIndex` and `UnreadableIgnoredBaseFile` cannot recur:

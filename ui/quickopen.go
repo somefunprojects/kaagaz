@@ -501,7 +501,7 @@ func (w *Workspace) paintQuick(c port.Canvas) {
 	y, room := r.Min.Y, r.Dx()-2*sp.Pad
 	for i := o.top; i < o.top+w.lay.quickRows; i++ {
 		if i == o.sel {
-			c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.Tints.Selection)
+			c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.ListRowColor())
 		}
 		p := display.SafeLine(o.rows[i])
 		folder, files, isFolder := w.folderRow(o.rows[i])

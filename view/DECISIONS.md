@@ -1818,6 +1818,17 @@ the List (wrap is on); `Seen` (I32); row blocks are not selectable.
   names colours, and two states in one colour would read as one.
 - **The quiet highlight (R33) is three roles**, each half the share of the range looked at.
   It was a mix computed in ui/palette.go from two literals.
+- **Four colours a host sets apart** (host ask, 2026-12-12): `Caret` (unset: You), and tints
+  `ListRow` (Selection), `FindTick` (FindCurrent), `Thumb` (Pill). Never filled, by Resolve or
+  DefaultTheme: a resolved theme may hold 0, and four methods (`CaretColor`, `ListRowColor`,
+  `FindTickColor`, `ThumbColor`) read the field or its source at paint. Filled once, they
+  stopped following a source changed later: a look built on DefaultTheme (already resolved)
+  with You changed kept the old caret (the front, 2026-12-12, withdrawing "fill after the
+  merge"). The literals scan fails on any other read of the four in view/ and ui/;
+  `TestEveryRoleIsSet` lets them be 0. Check reports their pairs only when one differs from
+  its source.
+  A tick's colour is looked up by role when the lane is painted (`paintLane`), so ticks kept
+  in the lane's caches follow a new look on the next frame.
 - **No literal outside theme.go.** `TestNoColourLiteralOutsideTheTheme` (literals_test.go) reads
   the source of view/ and ui/ and fails on a hex number of six digits or more, a number made a
   `port.Color`, an image/color literal or a "#rrggbb" string; three hash multipliers are

@@ -89,6 +89,7 @@ func TestZZHydroMovesDisplayRecursion(t *testing.T) {
 // a move outside the embedded GioView twice (once from AppKit's tracking area,
 // once from dtvPassMoveOut).
 func TestZZHydroMovesDisplayTrackingAreaDoubleDelivery(t *testing.T) {
+	t.Skip("front's word 2026-12-12: restated as TestDisplayHostAreaHearsEachMoveOnce: AppKit drops a move for a tracking area dispatched before the area's mouseEntered:; in the guest's first run after a boot the pointer warps in from outside and the move posted at 100 ms beat the enter (shown 2026-12-12, t3/guest-trackarea-live)")
 	if !dthDisplayOK() || dthScreenLocked() {
 		t.Skip("no usable display (asleep or locked): NOT run")
 	}

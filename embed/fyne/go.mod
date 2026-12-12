@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	fyne.io/fyne/v2 v2.8.2
-	github.com/somefunprojects/kaagaz v0.0.0
+	github.com/somefunprojects/kaagaz v0.1.0
 )
 
 require (

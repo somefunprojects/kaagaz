@@ -23,22 +23,16 @@ TL;DR
 ## 1. Quick start (Fyne)
 
 **Modules.** `github.com/somefunprojects/kaagaz` (package `embed`) and
-`github.com/somefunprojects/kaagaz/embed/fyne` (package `fyneembed`). Neither has a version
-tag, and `embed/fyne` requires the root module as `v0.0.0` through a `replace` of its own,
-which Go ignores in a dependency: point both at a checkout of the repository with `replace`.
-Go 1.26 or newer.
+`github.com/somefunprojects/kaagaz/embed/fyne` (package `fyneembed`), tagged together
+(`v0.1.0` and `embed/fyne/v0.1.0` on the same commit). Go 1.26 or newer.
 
 ```
-module example.com/host
+go get github.com/somefunprojects/kaagaz@v0.1.0 github.com/somefunprojects/kaagaz/embed/fyne@v0.1.0
+```
 
-go 1.26
+To work from a checkout instead, `replace` both modules with its paths:
 
-require (
-	fyne.io/fyne/v2 v2.8.2
-	github.com/somefunprojects/kaagaz v0.0.0
-	github.com/somefunprojects/kaagaz/embed/fyne v0.0.0
-)
-
+```
 replace (
 	github.com/somefunprojects/kaagaz => /path/to/kaagaz
 	github.com/somefunprojects/kaagaz/embed/fyne => /path/to/kaagaz/embed/fyne

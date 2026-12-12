@@ -229,7 +229,7 @@ func (w *Workspace) paintKeys(c port.Canvas, r port.Rect, k *keysPane, focused b
 		if k.filter == "" {
 			tw = 0
 		}
-		c.Fill(port.R(x+tw, y+sp.Unit, x+tw+max(1, sp.Divider), y+row-sp.Unit), th.You)
+		c.Fill(port.R(x+tw, y+sp.Unit, x+tw+max(1, sp.Divider), y+row-sp.Unit), th.CaretColor())
 	}
 	y += row
 	if len(rows) == 0 {

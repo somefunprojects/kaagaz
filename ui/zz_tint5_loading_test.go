@@ -29,6 +29,8 @@ func TestZZTint5ZeroLenUnknownHunkAtWindowStartBypassesLoading(t *testing.T) {
 		fmt.Fprintf(&newBig, "line_%05d\n", i)
 	}
 
+	tries := 0
+again: // a try whose diff landed within the frame is built again (premise below)
 	r := newTintRigFiles(t,
 		map[string]string{"a/g.go": oldGhost, "b/b.txt": oldBig.String()},
 		map[string]string{"a/g.go": newGhost, "b/b.txt": newBig.String()},
@@ -97,6 +99,15 @@ func TestZZTint5ZeroLenUnknownHunkAtWindowStartBypassesLoading(t *testing.T) {
 		}
 	}
 	_, _, rm := r.c.check(r.w, "ADDED", "GONE")
+	// Premise: b/b.txt's diff still unknown at the paint. Its job, started at
+	// the frame's start (SettleTints), can end before the paint takes it in:
+	// then no "loading…" is owed. A job still held after the frame proves it.
+	if !loading && !r.w.rv.code.src.TintsBusy() {
+		if tries++; tries < 5 {
+			goto again
+		}
+		t.Fatalf("premise: b/b.txt's diff known at the frame after the delete, %d tries", tries)
+	}
 	if !loading {
 		t.Fatalf("zero-length unknown hunk at [0, 0) skipped by fileTint.loading BinarySearchFunc: loading=%v, removed_painted=%d", loading, rm)
 	}

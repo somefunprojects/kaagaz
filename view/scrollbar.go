@@ -35,7 +35,7 @@ func (th *Theme) tickColor(role string) (port.Color, bool) {
 	case TickChange:
 		return th.Added, true
 	case TickFind:
-		return th.Tints.FindCurrent, true
+		return th.FindTickColor(), true
 	}
 	return 0, false
 }
@@ -119,7 +119,7 @@ func (e *Editor) scrollTicks(hs Heights) []TickAt {
 			at = append(at, TickAt{Y: e.rowTopOf(hs, m.From, m.From >= v0 && m.From <= v1).Px(), Role: TickComment, Color: m.Color, Flat: m.Shape == decor.MarkSquare})
 		}
 	}
-	return append(at, TickAt{Y: e.rowTopOf(hs, e.sel.Main().Head, true).Px(), Role: TickCaret, Color: e.Theme.You})
+	return append(at, TickAt{Y: e.rowTopOf(hs, e.sel.Main().Head, true).Px(), Role: TickCaret, Color: e.Theme.CaretColor()})
 }
 
 // spanTickCache is the span ticks as last worked out, and what they were
@@ -290,6 +290,11 @@ func (e *Editor) paintScroll(c port.Canvas, hs Heights, x1, H float32, top float
 // painted in g: a press is judged against the lane as painted.
 func paintLane(c port.Canvas, th *Theme, g *scrollGrip, x1, H float32, top, total float64, at []TickAt) {
 	sp := &th.Space
+	for i := range at {
+		if col, ok := th.tickColor(at[i].Role); ok {
+			at[i].Color = col // the theme's now, before ticks of one colour are merged: kept ticks follow a new look
+		}
+	}
 	l := LayoutScroll(H, minThumb(th), sp.Lane/4, top, float64(H), total, at)
 	g.painted(l, H, float64(H), total)
 	if l.Thumb {

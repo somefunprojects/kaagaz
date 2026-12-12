@@ -42,3 +42,19 @@ go.work.sum
 
 # go build ./cmd/kgz at the repo root
 /kgz
+
+# Built programs: what `go build` leaves in a main package's directory (or at the root, for
+# `go build ./cmd/x`). Never committed: a binary carries the build machine's paths.
+/cmd/gitlistbench/gitlistbench
+/cmd/kgz/kgz
+/cmd/mdshot/mdshot
+/cmd/miniharness/miniharness
+/review/mutate/mutate
+/scripts/clockscan/clockscan
+/scripts/dropcheck/dropcheck
+/testrig/fakeacp/fakeacp
+/testrig/resizelag/host/host
+/testrig/vm/review/review
+/gitlistbench
+/mdshot
+/miniharness

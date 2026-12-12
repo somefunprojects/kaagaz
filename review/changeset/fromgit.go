@@ -26,6 +26,7 @@ import (
 	"github.com/somefunprojects/kaagaz/internal/safego"
 	"github.com/somefunprojects/kaagaz/review/gitobj"
 	"github.com/somefunprojects/kaagaz/review/likeness"
+	"golang.org/x/text/unicode/norm"
 )
 
 // The working side from git's list (R117 B piece 3). With Options.Git set,
@@ -451,6 +452,8 @@ func gitTree(ctx context.Context, top string, base *Manifest, baseID string, bsr
 		}
 	}
 	read = w.recased(base, read, newFiles)
+	twin := w.formTwins(base, slices.Concat(newFiles, read), modes, lt)
+	read, newFiles, lineEnds = slices.DeleteFunc(read, twin), slices.DeleteFunc(newFiles, twin), slices.DeleteFunc(lineEnds, twin)
 	slices.Sort(newFiles)
 	if max := o.maxNewFiles(); len(newFiles) > max {
 		warnings = append(warnings, fmt.Sprintf("%d new files are listed: the first %d are shown, and %d more are not (Options.MaxNewFiles)",
@@ -648,6 +651,25 @@ func (w *walker) recased(base *Manifest, read, newFiles []string) []string {
 		}
 	}
 	return slices.DeleteFunc(read, func(p string) bool { return gone[p] })
+}
+
+// formTwins: a new name only in another Unicode form (NFC or NFD) than one
+// base file's (NFD from Linux, NFC on a Mac) and oneName with it, is that file.
+func (w *walker) formTwins(base *Manifest, listed []string, modes map[string]Mode, lt *listed) func(string) bool {
+	twins := map[string]bool{}
+	for _, f := range listed {
+		if _, in := base.Entries[f]; in || links == nil {
+			continue
+		}
+		old := slices.DeleteFunc([]string{norm.NFC.String(f), norm.NFD.String(f)}, func(o string) bool { t := base.Entries[o].Type; return o == f || t != TypeFile && t != TypeSymlink })
+		if len(old) == 1 && w.m.Entries[old[0]].Type != 0 && (modes[f] == 0 || modes[f] == base.Entries[old[0]].Mode) && lstatOf(w.abs(f)).oneName(lstatOf(w.abs(old[0])), links(w.abs(f))) {
+			twins[f] = true // one base name, git's still, of f's mode
+			delete(lt.ids, f)
+			delete(lt.converts, f)
+			delete(modes, f)
+		}
+	}
+	return func(p string) bool { return twins[p] }
 }
 
 // caseTwin is the base's file that c names in another case on a disk

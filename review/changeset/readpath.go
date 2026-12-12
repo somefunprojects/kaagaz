@@ -106,6 +106,9 @@ func (s fileStat) sameObject(t fileStat) bool {
 	return s.present && t.present && s.dev == t.dev && s.ino == t.ino && s.mode.Type() == t.mode.Type()
 }
 
+// oneName: one object, one name (links: s's), found by two spellings.
+func (s fileStat) oneName(t fileStat, links uint64) bool { return links == 1 && s.sameObject(t) }
+
 // Default examination limits for a directory tree absent from the base.
 const (
 	DefaultExamineFiles = 20000

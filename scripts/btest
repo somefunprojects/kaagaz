@@ -11,6 +11,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 runline() { local t; t=$(date +%s); (. "$here/internal/gitenv.sh" && lock_runline btest "$(lock_pkg "${1:-}") $2" "${t0:-$t}" "$t") || :; }
 refused() { runline "${1:-}" refused; exit 2; }
 . "$here/internal/btestrule.sh" # what btest accepts; bprobe refuses the same
+# Its refusals send flags to bprobe.
 [ $# -gt 2 ] && btest_noflags "${@:3}" && set -- "$1" "$2" # -short, -count=1: btest runs with those
 if [ $# -ne 2 ]; then
 	echo "usage: scripts/btest ./pkg 'TestRegexp'" >&2

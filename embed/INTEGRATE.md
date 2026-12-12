@@ -17,20 +17,18 @@ plain `go test` can check and what needs a window.
 ## 1. go.mod and build needs ([README §1](README.md#1-quick-start-fyne))
 
 Modules: `github.com/somefunprojects/kaagaz` (package `embed`) and, for Fyne,
-`github.com/somefunprojects/kaagaz/embed/fyne` (package `fyneembed`). Neither is tagged: point
-both at a checkout with `replace`, then `go mod tidy` (it needs the network, or a module cache
-that already holds Fyne and its dependencies). Go 1.26 or newer.
+`github.com/somefunprojects/kaagaz/embed/fyne` (package `fyneembed`), tagged together
+(`v0.1.0` and `embed/fyne/v0.1.0`). Get the tag, then `go mod tidy` (it needs the network, or a
+module cache that already holds Fyne and its dependencies). Go 1.26 or newer.
 
 ```
-module example.com/host // your module path
+go get github.com/somefunprojects/kaagaz@v0.1.0
+go get github.com/somefunprojects/kaagaz/embed/fyne@v0.1.0   # Fyne hosts only
+```
 
-go 1.26
+To build against a checkout instead, `replace` both modules with its paths:
 
-require (
-	fyne.io/fyne/v2 v2.8.2                               // Fyne hosts only
-	github.com/somefunprojects/kaagaz v0.0.0
-	github.com/somefunprojects/kaagaz/embed/fyne v0.0.0 // Fyne hosts only
-)
+```
 replace (
 	github.com/somefunprojects/kaagaz => /path/to/kaagaz
 	github.com/somefunprojects/kaagaz/embed/fyne => /path/to/kaagaz/embed/fyne
@@ -151,6 +149,9 @@ Preset: `Options.Keymap{Preset: embed.PresetVSCode}` (the zero value) or
 as a setting. `Keymap.Bind` overrides single commands; `New` fails on a bad binding.
 Any command runs with no key: `ed.Run(embed.CmdSend)`; `ed.Commands()` lists them.
 
+On macOS the editor is told a KeyRelease for every key let go, modifiers held or not (a Cmd
+chord's too, which AppKit does not send to views); on other systems as before.
+
 ## 5. Fonts, colours, live text size ([README §6](README.md#6-closing-unsaved-edits-text-size))
 
 `Options.Font{Family, Size}` sets the code face and size; `Options.Look` (a `view.Theme` from
@@ -162,6 +163,18 @@ with weak contrast. With Fyne and `Look` nil the editor follows the Fyne theme (
 tab in blanks the review shows as the change keeps its arrow either way). The person's Toggle Tab
 Marks lasts until the Editor is closed: after a Sleep and wake (a new Editor) tab marks are the
 host's option again.
+
+Four colours can be set apart from the role they share; 0 means unset, and a field set equal to
+its source is the same as unset: each is then painted as that role, whatever value your look gives
+it. `Caret`: every text caret (the file's; the one-line boxes': find, quick open, the comment box;
+the Keys tab's filter box) and the caret's tick on the scrollbar; unset, `You`
+(the focused tab's underline and selections stay `You`). `Tints.ListRow`: the selected row of
+every floating list (Quick Open, the symbol lists, the outline list under the path; the folder
+list and the right-click menu paint no selected row); unset, `Tints.Selection`.
+`Tints.FindTick`: the scrollbar ticks of find matches and search hits (the current match's own
+highlight stays `Tints.FindCurrent`); unset, `Tints.FindCurrent`. `Tints.Thumb`: the scrollbar's
+thumb at rest, every scrollbar (`ThumbActive` while in use; pills and the Markdown badge stay
+`Tints.Pill`); unset, `Tints.Pill`.
 
 ## 6. The state folder ([README §5](README.md#5-where-state-lives))
 
@@ -318,7 +331,7 @@ is no review and no gopls.
 
 ## 14. Checklist
 
-- [ ] go.mod `replace`s both modules; builds with cgo (Linux: `-tags nowayland`, `FYNE_PLATFORM=x11`)
+- [ ] go.mod requires both modules at one tag (or `replace`s both with a checkout); builds with cgo (Linux: `-tags nowayland`, `FYNE_PLATFORM=x11`)
 - [ ] `Root` absolute; `StateDir` absolute, per session, outside `Root`
 - [ ] `Deliver` returns the `Reach` your route can prove
 - [ ] host keys in `Shortcuts`; preset chosen

@@ -40,7 +40,15 @@ func dthIsKey(win uintptr) bool        { return C.dth_is_key(C.uintptr_t(win)) !
 func dthFakeBackingChange(win uintptr) { C.dth_fake_backing_change(C.uintptr_t(win)) }
 func dthWindowRC(win uintptr) int      { return int(C.dth_window_rc(C.uintptr_t(win))) }
 func dthWindowCountOurs() int          { return int(C.dth_window_count_ours()) }
-func dthControlShow() uintptr          { return uintptr(C.dth_control_show()) }
+func dthWindowsMark()                  { C.dth_windows_mark() }
+func dthWindowsNew(ours bool) int {
+	o := 0
+	if ours {
+		o = 1
+	}
+	return int(C.dth_windows_new(C.int(o)))
+}
+func dthControlShow() uintptr { return uintptr(C.dth_control_show()) }
 func dthControlEnd(win uintptr, drop bool) {
 	var d C.int
 	if drop {
@@ -106,6 +114,12 @@ func dthClick(win, view uintptr, x, y float64) {
 func dthMouse(win uintptr, kind int, x, y float64) {
 	C.dth_send_mouse(C.uintptr_t(win), C.int(kind), C.double(x), C.double(y))
 }
+func dthHostEnters(win uintptr) (enters, exits int) {
+	var e, x C.int
+	C.dth_host_enters(C.uintptr_t(win), &e, &x)
+	return int(e), int(x)
+}
+
 func dthHostMoves(win uintptr) (moves, drags int, x, y float64) {
 	var m, d C.int
 	var cx, cy C.double

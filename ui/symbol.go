@@ -739,7 +739,7 @@ func (w *Workspace) paintSymbol(c port.Canvas) {
 	if sf := in.symFile; sf != nil {
 		for i := sf.top; i < sf.top+w.lay.symRows; i++ {
 			if i == sf.sel {
-				c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.Tints.Selection)
+				c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.ListRowColor())
 			}
 			w.label(c, sf.rows[i].label, r.Min.X+sp.Pad, y, rowH, room, th.Text)
 			y += rowH
@@ -747,7 +747,7 @@ func (w *Workspace) paintSymbol(c port.Canvas) {
 	} else if sw := in.symWS; sw != nil {
 		for i := sw.top; i < sw.top+w.lay.symRows; i++ {
 			if i == sw.sel {
-				c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.Tints.Selection)
+				c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.ListRowColor())
 			}
 			sym := sw.rows[i]
 			left := formatWorkspaceSymbol(sym)

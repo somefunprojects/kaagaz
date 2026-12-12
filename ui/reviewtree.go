@@ -314,7 +314,7 @@ func (w *Workspace) takeTreeLook() bool {
 			rv.moved = res.moved
 			if w.msg == "" || w.msgSend != w.msgN || w.msgN == 0 || !w.msgAt.IsZero() && w.now.Sub(w.msgAt) >= msgFor {
 				// what the send said stands till its time is up: the header says this one too
-				w.say("%s changed since the review loaded%s", display.SafeLine(res.moved), w.keySaid(CmdReviewReload, ": %s reloads"))
+				w.sayNote(w.movedNote(res.moved))
 			}
 			w.refreshReview() // the claim's lines carry the notice
 		}
@@ -324,6 +324,12 @@ func (w *Workspace) takeTreeLook() bool {
 		w.lookAtTree()
 	}
 	return true
+}
+
+// movedNote is the strip's notice of a change since the load (takeTreeLook);
+// the reload that takes the change in takes it down (poll), by its words.
+func (w *Workspace) movedNote(name string) string {
+	return display.SafeLine(name) + " changed since the review loaded" + w.keySaid(CmdReviewReload, ": %s reloads")
 }
 
 // checkReview reports whether the shown review checks the tree itself

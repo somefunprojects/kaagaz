@@ -56,5 +56,10 @@ func ColorNames(t view.Theme) map[port.Color]string {
 	add(t.Secondary, "text2")
 	add(t.Tints.Focus, "focus")
 	add(t.Tints.ThumbActive, "thumb-active")
+	// set apart: unset, each is a colour named above, so nothing is added
+	// (FindTick has no name, as FindCurrent has none)
+	add(t.CaretColor(), "caret")
+	add(t.ListRowColor(), "list-row")
+	add(t.ThumbColor(), "thumb")
 	return m
 }

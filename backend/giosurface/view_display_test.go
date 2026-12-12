@@ -223,9 +223,9 @@ func TestViewDisplay(t *testing.T) {
 	const sec = time.Second
 
 	var win, content uintptr
-	var windows0, ours0, live0 int
+	var live0 int
 	onMainWait(func() {
-		windows0, ours0 = dthWindowCount(), dthWindowCountOurs()
+		dthWindowsMark() // counts below are of windows made from here on
 		live0 = liveNativeViews()
 		win = dthWindowNew(900, 600)
 		content = dthContentView(win)
@@ -262,8 +262,8 @@ func TestViewDisplay(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 
 	var vis, wins int
-	onMainWait(func() { vis, wins = dthVisibleWindows(), dthWindowCount() })
-	check("no extra window", vis == 1 && wins == windows0+1, "visible windows %d (want 1), windows %d (want %d): Gio's own windows never showed and are closed", vis, wins, windows0+1)
+	onMainWait(func() { vis, wins = dthVisibleWindows(), dthWindowsNew(false) })
+	check("no extra window", vis == 1 && wins == 1, "visible windows %d (want 1), windows made %d (want 1): Gio's own windows never showed and are closed", vis, wins)
 
 	// Focus at startup (the spike's FAIL): nothing was clicked, the host
 	// has the keyboard, so neither editor may believe it has.
@@ -617,7 +617,7 @@ func TestViewDisplay(t *testing.T) {
 	ok = waitFor(3*sec, func() bool {
 		held = held[:0]
 		onMainWait(func() {
-			live, ours, rcCtl = liveNativeViews(), dthWindowCountOurs(), dthWindowRC(ctl)
+			live, ours, rcCtl = liveNativeViews(), dthWindowsNew(true), dthWindowRC(ctl)
 			kept := 0
 			for _, w := range []struct {
 				name string
@@ -638,12 +638,12 @@ func TestViewDisplay(t *testing.T) {
 			ours -= kept
 		})
 		recs = liveViewRecords()
-		return live == live0 && ours == ours0 && recs == 0 && len(held) == 0
+		return live == live0 && ours == 0 && recs == 0 && len(held) == 0
 	})
 	var winList string
 	onMainWait(func() { winList = zz2Windows() })
 	check("no leaks", ok, "live Gio views %d (want %d), windows of ours not closed %d (want %d), view records %d (want 0), closed windows held beyond AppKit's own %v; windows: %s",
-		live, live0, ours, ours0, recs, held, winList)
+		live, live0, ours, 0, recs, held, winList)
 	host.mu.Lock()
 	off := host.offMain
 	host.mu.Unlock()

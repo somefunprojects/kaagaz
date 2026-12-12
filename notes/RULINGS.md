@@ -4,6 +4,13 @@ Design decisions a later reader could dispute. Newest first. Each: decision, rea
 "Front" (or "lead") = the session that talks to Piyush; "manager" = the build-loop manager agent.
 ESCALATE marks what changes a promise in ARCHITECTURE.md and waits for Piyush.
 
+## 2026-12-12
+
+### R123. Tab marks are one setting, off by default, the same in every code view (Piyush, 2026-12-12, via the front: "The tab markers arent consistent in the diffs. If you wanted to keep them, keep them everywhere, if you didnt, dont keep then anywhere. Maybe setting that people can use."; landed as t3/tab-marks-setting, editor ad0ccc288; amends R48 point 2) [in force] {review}
+One setting, "tab marks", off by default. Off: no tab is drawn as a mark in any code view (the review pane, file tabs, results, tours, Open Old Version, the pinned header row). On: every tab is drawn the same way in all of them. There is no third state and no switch per view. A host sets it with embed.Options.TabMarks; a person flips it with the command "Toggle Tab Marks" (view.toggleTabMarks, no key), which says "Tab marks on" or "Tab marks off" and leaves an open find, search, quick-open or comment box open. Untouched: a tab inside a span that is drawn visibly because its blanks are the change keeps its arrow when the setting is off, so "off" means no marks on ordinary tabs; trailing blanks; the review document's escapes; `kgz review text` and the wire. A Sleep and wake starts again from the host's option.
+Reason: before this only the review pane drew tab marks, so the same line looked different in a diff and in its file.
+Rejected: marks on everywhere by default (the owner asked for consistency, and most code has no reason to show them); a switch per view (that is the inconsistency again).
+
 ## 2026-12-11
 
 ### R122. Discard all belongs to the close request (close model notes/design/2026-12-10-close-model.md with the front's narrowings 1-3, 2026-12-10; landed as close piece 1, editor 021a9a9a0, 2026-12-11; amends R95) [in force] {close}
@@ -743,7 +750,7 @@ Rejected. The editor client or an agent starting gopls; note 04's off-until-clic
 through the edits or dropped" (note 16 §12); note 17's `Sent`, the "Sent − 1 s" ctime window, the
 W = 1 s bound and the `Clean` flag.
 
-### R48 (was B-d). "Nothing is hidden" narrowed a second time (stream B third manager, under the lead's stop rule after review hide5) [in force] {review}
+### R48 (was B-d). "Nothing is hidden" narrowed a second time (stream B third manager, under the lead's stop rule after review hide5) [amended by R123] {review}
 Decision. (1) The promise covers the worktree's files only. Bytes inside any `.git` (directory or
 file, at any depth, nested clones included) are never read for the review: not hashed, not counted
 toward any size limit, never markable, never counted as reviewed or unreviewed, never a reason to exit

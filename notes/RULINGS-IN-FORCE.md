@@ -33,8 +33,9 @@ This page says what was decided and not replaced. It does not say the code match
 - R52 (2026-11-21) Undo and redo, JetBrains style — amended by R60, R94
 - R51 (2026-11-21) Undo scope is the view you are in — part 3 replaced by R52
 
-## review (30 in force of 35)
+## review (31 in force of 36)
 
+- R123 (2026-12-12) Tab marks are one setting, off by default, the same in every code view
 - R121 (2026-12-11) A tick reaches a folded file's items; the only refusal left is unsaved edits
 - R120 (2026-12-11) Off the default branch the base is the nearest merge base among the candidates, and the header names its ref and age
 - R119 (2026-12-10) The review's working side is git's listing plus one read per path; kaagaz's own tree walk is gone
@@ -59,7 +60,7 @@ This page says what was decided and not replaced. It does not say the code match
 - R63 (2026-11-21) A guarded call the loader gave up on may still charge the load's budget
 - R61 (2026-11-21) The review's coverage claim is about the tree as loaded; a changed tree withdraws it — amended by R104
 - R55 (2026-11-21) A mark is the person's statement and is never refused; the editor records how it was made — part 1 replaced by R115
-- R48 (2026-11-21) "Nothing is hidden" narrowed a second time
+- R48 (2026-11-21) "Nothing is hidden" narrowed a second time — amended by R123
 - R36 (2026-11-20) M3 restated: two promises, proofs only for demotion — part replaced by R55, R81
 - R23 (2026-11-20) Ledger after review 6: R22 holds; fill the gaps it named — part replaced by R117; amended by R48, R104
 - R22 (2026-11-20) The ledger compares content manifests; the claim is stated per base source — part 2 replaced by R104, R117; part 1 replaced by R119; part 3 replaced by R119; amended by R104, R107
@@ -207,7 +208,7 @@ several tries.
 | close | 8 | 7 | 1 | 1 |
 | save | 10 | 8 | 0 | 2 |
 | undo | 10 | 3 | 5 | 7 |
-| review | 35 | 30 | 7 | 5 |
+| review | 36 | 31 | 7 | 5 |
 | comments | 8 | 7 | 1 | 1 |
 | lookup | 14 | 11 | 3 | 3 |
 | tabs | 5 | 4 | 0 | 1 |

@@ -12,3 +12,5 @@ func sysStat(fi fs.FileInfo) (dev, ino uint64, ctime int64) {
 	}
 	return 0, 0, 0
 }
+
+var links func(string) uint64 // nil: the disk keeps a name's form (ext4); darwin's counts the hard links at a path

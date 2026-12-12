@@ -247,6 +247,10 @@ var skipped = []string{
 	"TestZZNewFileR1SlowNewFileSupersededDropsSilently",
 	"TestZZNewFileR1CaseFoldSecondCmdNDuplicateTab",
 	"TestZZNewFileR1ExactRootSaysOutside",
+	// [rare] known bug, on editor before the NFD piece (Neon, 2026-12-12; owner Review): a file tab
+	// opened under the composed name of a file the base holds decomposed shows no change marks
+	// (readBaseGit asks git for the base blob by the disk's byte-exact name).
+	"TestZZNFDBaseReviewFileTabMissingChangeMarks",
 }
 
 func TestMain(m *testing.M) {

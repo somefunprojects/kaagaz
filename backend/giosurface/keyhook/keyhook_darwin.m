@@ -95,6 +95,12 @@ static NSEvent *keyhookHandle(NSEvent *event) {
 			keyhookUps++;
 			return nil;
 		}
+		// AppKit gives a view no key-up while Cmd is held: the real one goes
+		// to the Gio view too (Gio drops a key it does not hold), and on.
+		id fr = nil;
+		if ((event.modifierFlags & NSEventModifierFlagCommand) && keyhookAimedAtGio(event, &fr)) {
+			[fr keyUp:event];
+		}
 		return event;
 	}
 	id fr = nil;
@@ -153,10 +159,6 @@ void keyhookInstall(void) {
 
 void keyhookRemove(void) {
 	keyhookOnMain(^{
-		if (keyhookMonitor != nil) {
-			[NSEvent removeMonitor:keyhookMonitor];
-			keyhookMonitor = nil;
-		}
 		memset(keyhookConsumed, 0, sizeof keyhookConsumed);
 		memset(keyhookHosted, 0, sizeof keyhookHosted);
 	});

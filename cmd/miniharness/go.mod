@@ -6,8 +6,8 @@ require (
 	fyne.io/fyne/v2 v2.8.2
 	github.com/creack/pty v1.1.21
 	github.com/fyne-io/terminal v0.0.0-20261023210238-45431670057e
-	github.com/somefunprojects/kaagaz v0.0.0
-	github.com/somefunprojects/kaagaz/embed/fyne v0.0.0
+	github.com/somefunprojects/kaagaz v0.1.0
+	github.com/somefunprojects/kaagaz/embed/fyne v0.1.0
 	golang.org/x/sys v0.39.0
 )
 

@@ -144,3 +144,25 @@ host calls that need a frame's context (clipboard, paste, focus) wait in `owed` 
 next real frame; the next real frame always paints anew. A picture is taken only from a frame
 after which the owner's `settled` holds and no wake or Invalidate came during it; otherwise
 it tries again until ctx ends (`ErrSnapshotUnsettled`).
+
+## A key-up on macOS: Gio's own, told once (2026-12-12, form 3)
+
+Promise (port): on macOS every key whose press reached the client as a Stroke gets exactly one
+KeyRelease when it is let go, modifiers held or not, in either release order; plain typing is as
+before (no Stroke, no KeyRelease, nothing in drain). Two gaps closed. AppKit sends no key-up to a
+view while Cmd is held: the key hook's local monitor (`keyhook_darwin.m`, installed for the
+standalone window too, `hookKeys`) hands exactly that real key-up to the first responder's
+`keyUp:` when it is a Gio view, after its ToHost and consumed decisions, and returns the event
+untouched (no made event, no table of ours; Gio's `keysDown` drops a key it does not hold, so a
+second delivery is nothing). And Gio's chord filters dropped a bare key-up (the modifier let go
+first): on macOS drain gives one filter per shortcut key with any modifiers (`Optional: mods`)
+in place of the three chord filters. That filter stands always, not only while a key is owed,
+because Gio's router matches an event against the filters already given when the event is
+queued (`io/input/router.go` processEvent; the filters are the previous frame's until drain asks
+again), and a key-up is nearly always queued before the drain that tells its press (measured,
+`wip/host/key-up-told-measure`). Drain then skips, before any bookkeeping, a shortcut key's press
+carrying none of Cmd, Ctrl, Super (it types; also a plain repeat after Cmd went up) and a key-up
+of a name not in `stroked`. Every Stroke is owed, with the keyboard or without: it stays in `stroked`
+until its key-up or the next change of what the client was told about the keyboard, either
+way; at that change (tellFocus) every name in `stroked` is let go (sorted) before the FocusEvent. A key-up's modifiers are real again, so `s.mods` takes them as on Linux.
+Linux, Wayland and Windows keep the chord filters and today's path.

@@ -24,7 +24,8 @@ var current atomic.Pointer[Func]
 
 // Install makes fn the process-wide key hook, replacing any earlier one. It
 // may be called from any goroutine, before or after the application loop
-// starts. The returned function removes the hook.
+// starts. The returned function takes fn away; the monitor stays (it also
+// hands Cmd key-ups to Gio views: keyhook_darwin.m).
 func Install(fn Func) (remove func()) {
 	current.Store(&fn)
 	C.keyhookInstall()

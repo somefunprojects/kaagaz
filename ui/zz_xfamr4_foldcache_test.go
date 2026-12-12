@@ -102,12 +102,19 @@ func TestZZXfamr4FoldCacheFalseTickOnPendingDiskWriteBeforeMerge(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFCOneSnap(t)
-
-			if err := os.WriteFile(f.aPath, []byte(f.changed), 0o644); err != nil {
-				t.Fatal(err)
+			// The store's poll (250 ms) may see the write before this look and
+			// start its own merge: nothing then is pending. Build again, at most 5 tries.
+			var f *fcOneSnap
+			for try := 1; ; try++ {
+				f = newFCOneSnap(t)
+				if err := os.WriteFile(f.aPath, []byte(f.changed), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				f.at.doc.CheckDisk()
+				if st, _ := f.at.doc.Status(); st == view.SaveDiskChanged && f.at.doc.CanMergeDisk() || try == 5 {
+					break
+				}
 			}
-			f.at.doc.CheckDisk()
 			st, _ := f.at.doc.Status()
 			if st != view.SaveDiskChanged || !f.at.doc.CanMergeDisk() {
 				t.Fatalf("premise: expected pending disk change (SaveDiskChanged + CanMergeDisk), got st=%v canMerge=%v", st, f.at.doc.CanMergeDisk())

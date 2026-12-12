@@ -13,6 +13,7 @@
 @interface DTHostView : NSView
 @property int downs, ups, lastDown, lastUp;
 @property int moves, drags; // mouseMoved: and mouseDragged: it was sent
+@property int enters, exits; // mouseEntered: and mouseExited: (its tracking areas)
 @property NSPoint lastMove; // the last move's place, from the top left
 @end
 @implementation DTHostView
@@ -36,6 +37,14 @@
 }
 - (void)mouseDragged:(NSEvent *)e {
 	self.drags++;
+}
+- (void)mouseEntered:(NSEvent *)e {
+	self.enters++;
+	[super mouseEntered:e];
+}
+- (void)mouseExited:(NSEvent *)e {
+	self.exits++;
+	[super mouseExited:e];
 }
 - (void)drawRect:(NSRect)r {
 	[[NSColor colorWithCalibratedWhite:0.2 alpha:1] setFill];
@@ -173,13 +182,43 @@ long dth_window_rc(uintptr_t ptr) {
 // system's: a window whose class comes from neither AppKit nor this binary
 // (TextInputUI's TUINSWindow, made when a text input client becomes active
 // in a key window) is not the test's, the host's or Gio's.
+static BOOL dthOurs(NSWindow *w) {
+	NSBundle *b = [NSBundle bundleForClass:[w class]];
+	return b == [NSBundle bundleForClass:[NSWindow class]] || b == [NSBundle mainBundle];
+}
+
 int dth_window_count_ours(void) {
 	@autoreleasepool {
-		NSBundle *appkit = [NSBundle bundleForClass:[NSWindow class]], *main = [NSBundle mainBundle];
 		int n = 0;
 		for (NSWindow *w in NSApp.windows) {
-			NSBundle *b = [NSBundle bundleForClass:[w class]];
-			if (b == appkit || b == main) {
+			if (dthOurs(w)) {
+				n++;
+			}
+		}
+		return n;
+	}
+}
+
+// dth_windows_mark notes the application's windows now, held weakly;
+// dth_windows_new counts those made since (ours: without the system's). A
+// window an earlier test closed, which AppKit may drop from NSApp.windows
+// at any time, is then never counted, whenever it goes.
+static NSHashTable *dthMarked;
+
+void dth_windows_mark(void) {
+	@autoreleasepool {
+		dthMarked = [NSHashTable weakObjectsHashTable];
+		for (NSWindow *w in NSApp.windows) {
+			[dthMarked addObject:w];
+		}
+	}
+}
+
+int dth_windows_new(int ours) {
+	@autoreleasepool {
+		int n = 0;
+		for (NSWindow *w in NSApp.windows) {
+			if (![dthMarked containsObject:w] && (!ours || dthOurs(w))) {
 				n++;
 			}
 		}
@@ -445,6 +484,12 @@ void dth_send_mouse(uintptr_t win, int kind, double x, double y) {
 		                                pressure:(kind == 1 || kind == 2) ? 1 : 0];
 		[w sendEvent:e];
 	}
+}
+
+void dth_host_enters(uintptr_t win, int *enters, int *exits) {
+	DTHostView *c = (DTHostView *)W(win).contentView;
+	*enters = c.enters;
+	*exits = c.exits;
 }
 
 void dth_host_moves(uintptr_t win, int *moves, int *drags, double *x, double *y) {

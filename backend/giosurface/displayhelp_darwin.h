@@ -15,6 +15,8 @@ void dth_fake_key(uintptr_t win, int key);
 void dth_fake_backing_change(uintptr_t win);
 long dth_window_rc(uintptr_t ptr);     // -1: not among the app's windows
 int dth_window_count_ours(void);       // without the system's (TUINSWindow)
+void dth_windows_mark(void);           // the windows now, held weakly
+int dth_windows_new(int ours);         // windows made since the mark (ours: without the system's)
 uintptr_t dth_control_show(void);     // a plain window, shown key: retained
 void dth_control_end(uintptr_t win, int drop); // closed (drop: ordered out) and dropped
 uintptr_t dth_steal_key(void);   // another window becomes key; returned
@@ -33,6 +35,7 @@ uintptr_t dth_window_cursor_host(double w, double h); // content view keeps its 
 void dth_warp(uintptr_t win, double x, double y);
 int dth_cursor_kind(void);
 void dth_host_moves(uintptr_t win, int *moves, int *drags, double *x, double *y);
+void dth_host_enters(uintptr_t win, int *enters, int *exits); // its tracking areas' enters and exits
 void dth_send_scroll(uintptr_t win, uintptr_t view, double x, double y, int dy);
 int dth_set_marked(uintptr_t view, const char *text, int selLoc);
 int dth_insert(uintptr_t view, const char *text);

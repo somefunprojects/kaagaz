@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"io/fs"
 	"path/filepath"
@@ -37,6 +38,82 @@ var literalAllowed = map[string]string{
 	"view/layout.go: 0x9E3779B1":       "multiplier of the segment hash that picks where a long run is cut",
 	"view/layout.go: 0x85EBCA6B":       "finalizer of the same hash",
 	"view/cuts.go: 0x9E3779B97F4A7C15": "multiplier of the hash of the glue table",
+}
+
+// apartFields are the colours a host may set apart from a role (theme.go):
+// unset they are 0, so they are read through their methods alone (*Theme's,
+// in theme.go), which fall back to the source at paint. apartReads lists
+// every other selector of those names but three, each known by what it is
+// declared as: a package's (selection.Caret), ScrollLayout's Thumb (a bool:
+// a variable declared that type or from LayoutScroll), and testrig's name
+// map (themeRoles, which only takes their address to set them).
+var (
+	apartFields  = map[string]bool{"Caret": true, "ListRow": true, "FindTick": true, "Thumb": true}
+	apartMethods = map[string]bool{"CaretColor": true, "ListRowColor": true, "FindTickColor": true, "ThumbColor": true}
+)
+
+// typeName is the last name of a type or callee: *view.X, view.X and X are X.
+func typeName(e ast.Expr) string {
+	switch v := e.(type) {
+	case *ast.StarExpr:
+		return typeName(v.X)
+	case *ast.SelectorExpr:
+		return v.Sel.Name
+	case *ast.Ident:
+		return v.Name
+	}
+	return ""
+}
+
+// scrollLayout reports whether a variable was declared a ScrollLayout.
+func scrollLayout(o *ast.Object) bool {
+	switch d := o.Decl.(type) {
+	case *ast.Field:
+		return typeName(d.Type) == "ScrollLayout"
+	case *ast.ValueSpec:
+		return typeName(d.Type) == "ScrollLayout"
+	case *ast.AssignStmt:
+		for i, l := range d.Lhs {
+			if id, ok := l.(*ast.Ident); ok && id.Obj == o && len(d.Rhs) == len(d.Lhs) {
+				c, ok := d.Rhs[i].(*ast.CallExpr)
+				return ok && typeName(c.Fun) == "LayoutScroll"
+			}
+		}
+	}
+	return false
+}
+
+// apartReads lists the reads of the four in f, named name from the
+// repository's root; f is parsed with object resolution.
+func apartReads(fset *token.FileSet, f *ast.File, name string) []string {
+	pkgs := map[string]bool{}
+	for _, im := range f.Imports {
+		p, _ := strconv.Unquote(im.Path.Value)
+		n := p[strings.LastIndex(p, "/")+1:]
+		if im.Name != nil {
+			n = im.Name.Name
+		}
+		pkgs[n] = true
+	}
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		if fd, ok := n.(*ast.FuncDecl); ok {
+			method := name == themeFile && apartMethods[fd.Name.Name] && fd.Recv != nil && typeName(fd.Recv.List[0].Type) == "Theme"
+			return !method && !(name == "testrig/theme.go" && fd.Name.Name == "themeRoles")
+		}
+		s, ok := n.(*ast.SelectorExpr)
+		if !ok || !apartFields[s.Sel.Name] {
+			return true
+		}
+		if x, ok := s.X.(*ast.Ident); ok && (x.Obj == nil && pkgs[x.Name] || x.Obj != nil && s.Sel.Name == "Thumb" && scrollLayout(x.Obj)) {
+			return true
+		}
+		var b strings.Builder
+		_ = printer.Fprint(&b, fset, s)
+		out = append(out, fmt.Sprintf("line %d: %s", fset.Position(s.Pos()).Line, b.String()))
+		return true
+	})
+	return out
 }
 
 // themeFile is the one file that defines colours.
@@ -114,7 +191,8 @@ func colourLiterals(fset *token.FileSet, f *ast.File) []string {
 func TestNoColourLiteralOutsideTheTheme(t *testing.T) {
 	used := map[string]bool{}
 	files := 0
-	for _, dir := range []string{".", "../ui"} {
+	// view/ and ui/ for both; the other trees that see a Theme for the four
+	for _, dir := range []string{".", "../ui", "../embed", "../testrig", "../cmd"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -128,26 +206,23 @@ func TestNoColourLiteralOutsideTheTheme(t *testing.T) {
 			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
-			abs, err := filepath.Abs(path)
+			// name the file from the repository's root: view/x.go, ui/y.go
+			name := "view/" + filepath.ToSlash(path)
+			if dir != "." {
+				name = strings.TrimPrefix(filepath.ToSlash(path), "../")
+			}
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, path, nil, 0)
 			if err != nil {
 				return err
 			}
-			// name the file from the repository's root: view/x.go, ui/y.go
-			name := filepath.ToSlash(abs)
-			if i := strings.LastIndex(name, "/view/"); dir == "." && i >= 0 {
-				name = name[i+1:]
-			} else if i := strings.LastIndex(name, "/ui/"); i >= 0 {
-				name = name[i+1:]
+			for _, l := range apartReads(fset, f, name) {
+				t.Errorf("%s: %s\n\tread a colour a host sets apart through its method (Theme.CaretColor, ListRowColor, FindTickColor, ThumbColor): unset, it is its source", name, l)
 			}
-			if name == themeFile {
+			if name == themeFile || dir != "." && dir != "../ui" {
 				return nil
 			}
 			files++
-			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-			if err != nil {
-				return err
-			}
 			for _, l := range colourLiterals(fset, f) {
 				text := l[strings.Index(l, ": ")+2 : strings.LastIndex(l, " (")]
 				key := name + ": " + text

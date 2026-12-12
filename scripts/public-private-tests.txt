@@ -202,3 +202,33 @@ scripts/zz_rev_gobuild_lsof_empty_id_reuse_test.sh
 scripts/zz_rev_gobuild_lsof_samesec_reuse_test.sh
 # runs scripts/tidy (mach/land-xs round 3)
 scripts/zz_rev3_rec_clean_gate_race_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_cleanup_active_tree_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_gio_dotpath_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_rq_run_newline_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_ship_dotmark_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_ship_sshfail_msg_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_stop_before_setsid_test.sh
+# runs scripts/tprobe (mach/tprobe round 1)
+scripts/zz_rev_tprobe_stop_sigterm_orphan_test.sh
+# runs scripts/tprobe (mach/tprobe round 2)
+scripts/zz_rev2_tprobe_mark_without_tree_test.sh
+# runs scripts/tprobe (mach/tprobe round 2)
+scripts/zz_rev2_tprobe_stop_child_lock_test.sh
+# runs scripts/tprobe (mach/tprobe round 3)
+scripts/zz_rev3_tprobe_stop_before_gotest_pass_test.sh
+# copies scripts/land (mach/land-log-push round 1)
+scripts/zz_rev_landlog_mixed_lock_deadlock_test.sh
+# copies scripts/land (mach/land-log-push round 1)
+scripts/zz_rev_landlog_removed_cwd_test.sh
+# copies scripts/land (mach/land-log-push round 1)
+scripts/zz_rev_landlog_fd_inherit_test.sh
+# copies scripts/land (mach/land-log-push round 1)
+scripts/zz_rev_landlog_clean_filter_test.sh
+# sources lock.sh, beside copies of scripts/land (mach/land-log-push round 2)
+scripts/zz_rev2_landlog_promote_snapshot_test.sh

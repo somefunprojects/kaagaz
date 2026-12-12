@@ -30,20 +30,15 @@ git -C "$M" worktree add -q -b b0 "$T/b0" editor
 git -C "$M" worktree add -q -b b1 "$T/b1" editor
 (cd "$T/b1" && echo 1 >f1 && git add f1 && git commit -q -m b1)
 
-# Trigger two quick stopped runs on b1 within a single wall-clock second (a plain directory at
-# KAAGAZ_LAND_TREE causes prep to fail fast after the run-log trap is armed).
+# Two byte-identical lines in kaagaz-land-runs.log, as two stopped runs of b1 in one wall-clock
+# second write them. Made without the clock (Machinery 2026-12-12: racing two lands into one second
+# failed under load): one stopped run (a plain directory at KAAGAZ_LAND_TREE makes prep fail fast
+# after the run-log trap is armed), then its line written again.
 mkdir -p "$T/blocked-lt"
-got_dup=0
-for attempt in 1 2 3; do
-	python3 -c 'import time; t = time.time(); time.sleep(1.02 - (t % 1.0))'
-	(cd "$T/b1" && KAAGAZ_LAND_TREE="$T/blocked-lt" scripts/land >/dev/null 2>&1 || true)
-	(cd "$T/b1" && KAAGAZ_LAND_TREE="$T/blocked-lt" scripts/land >/dev/null 2>&1 || true)
-	if [ -n "$(sort "$RUNS" | uniq -d)" ]; then
-		got_dup=1
-		break
-	fi
-done
-[ "$got_dup" = 1 ] || { echo "SETUP FAIL: could not trigger two identical lines in same second: $(cat "$RUNS")"; exit 1; }
+(cd "$T/b1" && KAAGAZ_LAND_TREE="$T/blocked-lt" scripts/land >/dev/null 2>&1 || true)
+[ -s "$RUNS" ] || { echo "SETUP FAIL: the stopped run wrote no run-log line"; exit 1; }
+tail -n 1 "$RUNS" >>"$RUNS"
+[ -n "$(sort "$RUNS" | uniq -d)" ] || { echo "SETUP FAIL: no identical lines: $(cat "$RUNS")"; exit 1; }
 
 # Land another branch b2; editor:notes/land-runs.log must have no duplicate lines.
 git -C "$M" worktree add -q -b b2 "$T/b2" editor

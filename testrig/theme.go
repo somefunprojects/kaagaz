@@ -32,6 +32,7 @@ func themeRoles(t *view.Theme) map[string]*port.Color {
 		"selection": &t.Tints.Selection, "draft": &t.Tints.Draft, "draft-quiet": &t.Tints.DraftQuiet,
 		"sent": &t.Tints.Sent, "sent-quiet": &t.Tints.SentQuiet, "done": &t.Tints.Done, "done-quiet": &t.Tints.DoneQuiet,
 		"indent-guide": &t.IndentGuide, "tab-mark": &t.TabMark,
+		"caret": &t.Caret, "list-row": &t.Tints.ListRow, "find-tick": &t.Tints.FindTick, "thumb": &t.Tints.Thumb,
 	}
 }
 

@@ -25,7 +25,7 @@ lock_steal() { # lock_steal DEAD_PID
 # "<class><arrival>.<pid>", byte-sorted by class: 0, a land of a branch the front marked first
 # (notes/LAND-FIRST); 1, a notes-only land (seconds of lock); 2, anything else; then by arrival
 # (19 digits: date's nanoseconds, or seconds and nine zeros where date has no %N, a same-second
-# tie then going by pid). No other priorities (front, 2026-12-08). It holds its pid's start time
+# tie then going by pid). No other priorities (front, 2026-12-08) but lock_promote's after 3 h. It holds its pid's start time
 # (ps lstart, in UTC whatever the waiter's TZ): a ticket whose pid is dead (gone, or a zombie not
 # yet reaped), or now another process, is removed by whoever sees it, so a killed waiter never
 # blocks the queue. A taker with no ticket (tidy's cache trim) yields to every live one.
@@ -64,17 +64,42 @@ lock_ticket_live() { # lock_ticket_live NAME: the pid after the last '.' is aliv
 	kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z &&
 		[ "$(LC_ALL=C TZ=UTC ps -o lstart= -p "$p" 2>/dev/null)" = "$(cat "$LOCK.q/$1" 2>/dev/null)" ]
 }
-lock_turn() { # true when no live ticket is before ours (with no ticket: no live ticket at all)
-	local f
+# lock_order: the queue's ticket names in turn order (byte order of the names).
+lock_order() { ls "$LOCK.q" 2>/dev/null | LC_ALL=C grep -E '^[012][0-9]{19}\.[0-9]+$' | LC_ALL=C sort; }
+# lock_promote: our own class 1 or 2 ticket that arrived 3 h to a day ago (LOCK_PROMOTE seconds: a
+# test hook) becomes class 0 on disk, same arrival and pid (lock_queue 0: the new name is written
+# before the old goes), so it goes after the holder, among the marked ones by arrival (front, observer
+# run 27: a long day's queue starved a full check). Only a waiter renames, and only its own ticket, so
+# every waiter, whatever its lock.sh, reads one order from the names. A resumed LOCK_ARRIVAL that old
+# promotes at once. Class 1 promotes too, or a notes land older than 3 h would wait behind class-2
+# tickets that came after it. An arrival over a day old is no real wait (a LOCK_ARRIVAL made up, a
+# clock set back): it keeps its class, so it never passes a marked land. One way: never undone.
+lock_promote() {
+	local f=${LOCK_TICKET##*/} n
+	n=$(date +%s)
+	case $f in [12][0-9]*) [ "${f:1:10}" -lt $((n - ${LOCK_PROMOTE:-10800})) ] && [ "${f:1:10}" -gt $((n - 86400)) ] && lock_queue 0 ;; esac
+	return 0
+}
+lock_turn() { # true when no live ticket is before ours in lock_order (with no ticket: no live ticket at all)
+	local f i gone
 	if [ -n "${LOCK_TICKET:-}" ] && [ ! -e "$LOCK_TICKET" ]; then # removed by someone: back in our place
 		lock_queue "$(basename "$LOCK_TICKET" | cut -c1)" || return 1
 	fi
-	for f in $(ls "$LOCK.q" 2>/dev/null | LC_ALL=C grep -E '^[012][0-9]{19}\.[0-9]+$' | LC_ALL=C sort); do
-		[ "$LOCK.q/$f" = "${LOCK_TICKET:-}" ] && return 0
-		lock_ticket_live "$f" && return 1
-		rm -f "$LOCK.q/$f"
+	[ -z "${LOCK_TICKET:-}" ] || lock_promote
+	# A name ahead that is not live is removed, or was gone already: renamed by a waiter promoting
+	# itself after our listing, it may be ahead under its new name, so the queue is listed again
+	# before we answer (review round 2); three listings at most, then not our turn this look.
+	for i in 1 2 3; do
+		gone=""
+		for f in $(lock_order); do
+			[ "$LOCK.q/$f" = "${LOCK_TICKET:-}" ] && { [ -n "$gone" ] && continue 2; return 0; }
+			lock_ticket_live "$f" && return 1
+			rm -f "$LOCK.q/$f"
+			gone=1
+		done
+		[ -n "$gone" ] || { [ -z "${LOCK_TICKET:-}" ]; return; }
 	done
-	[ -z "${LOCK_TICKET:-}" ]
+	return 1
 }
 lock_take() {
 	local holder

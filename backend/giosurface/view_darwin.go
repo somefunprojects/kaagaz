@@ -31,6 +31,7 @@ var views struct {
 	byID  map[uint64]*View
 	byPtr map[uintptr]*View
 	hook  sync.Once
+	keys  sync.Once
 }
 
 // viewPanic is the report of a panic in a platform callback for view id:
@@ -70,7 +71,7 @@ func NewView(client port.Client, opt ViewOptions) *View {
 	keyhook.Revive() // a hook a panic stopped starts fresh with a new view (R100)
 	views.hook.Do(func() {
 		C.dtv_install()
-		keyhook.Install(viewKeyHook)
+		hookKeys()
 	})
 	// Without the stand-in Gio would act on the host's window (close it on
 	// a render error, restyle it): better no view.
@@ -406,6 +407,10 @@ func viewKeyHook(k keyhook.Key) keyhook.Decision {
 	}
 	return v.keyDown(k)
 }
+
+// hookKeys installs the key hook once: key-downs for embedded views, the
+// key-ups AppKit keeps from views for every Gio view (keyhook_darwin.m).
+func hookKeys() { views.keys.Do(func() { keyhook.Install(viewKeyHook) }) }
 
 // liveNativeViews counts the Gio views taken for embedding that have not
 // been deallocated. Main thread. For tests.

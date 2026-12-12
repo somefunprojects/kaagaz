@@ -38,6 +38,7 @@ func ff3PressSectionBox(t *testing.T, w *Workspace, s *surface, sec reviewdoc.Se
 func TestZZFF3UnfoldFallbackShowsSectionTickedFalsely(t *testing.T) {
 	l, s := fcSurface(t, 100)
 	defer l.Close()
+	fcTabsCaughtUp(t, l, s, 100) // the open tabs took in the writes the review loaded: else all drift
 	w := l.W
 	sec := reviewdoc.SectionGenerated
 

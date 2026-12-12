@@ -18,3 +18,9 @@ else
 	done
 fi
 unset _kaagaz_git_k
+# kaagaz_public URL...: true when a line of URL is the public repository, github.com's
+# somefunprojects/kaagaz, which takes nothing from this machine but the front's export (front,
+# 2026-12-12; origin is the private kaagaz-dev): github.com (any host ending so, any port), then ':'
+# or '/', then somefunprojects/kaagaz, then nothing, ".git" or slashes; any case (GitHub ignores it).
+# Used by scripts/githooks/pre-push and scripts/land's log pusher (it runs with no hooks).
+kaagaz_public() { printf '%s\n' "$@" | grep -Eiq 'github\.com(:[0-9]+)?[:/]+somefunprojects/kaagaz(\.git)?/*$'; }

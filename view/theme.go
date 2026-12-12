@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 
@@ -39,6 +40,7 @@ type Theme struct {
 
 	// Meaning.
 	You      port.Color // caret, selection, focus, your comments, the one filled button
+	Caret    port.Color // every caret and the caret's scrollbar tick; unset: You (CaretColor)
 	Agent    port.Color // the agent's name, its words, lines it changed
 	NeedsYou port.Color // a question, a lapsed mark, a notice, a suspicion
 	Added    port.Color // sign and tint of added rows only
@@ -129,7 +131,13 @@ type Tints struct {
 
 	// Drawn controls (view/controls.go).
 	Focus       port.Color // 55 % of You: the ring 3 px outside a focused checkbox
-	ThumbActive port.Color // 22 % of Text: the scrollbar's thumb while scrolling or under the pointer (at rest it is Pill, 12 %)
+	ThumbActive port.Color // 22 % of Text: the scrollbar's thumb while scrolling or under the pointer (at rest it is Thumb)
+
+	// Never filled: unset (0), each is the tint it names, read at paint
+	// (ListRowColor, FindTickColor, ThumbColor).
+	ListRow  port.Color // the selected row of quick open, the symbol lists, the outline list: Selection
+	FindTick port.Color // a find match's or search hit's scrollbar tick: FindCurrent
+	Thumb    port.Color // the scrollbar's thumb at rest: Pill
 }
 
 // Density is how much room the window gives its rows.
@@ -384,6 +392,14 @@ func DefaultTheme(dark bool) Theme {
 	l.Space = defaultSpace(l.Density, l.Code.Size)
 	return l
 }
+
+// The four colours a host may set apart are read through these alone
+// (literals_test.go): unset, each is its source as the theme holds it now,
+// so a look built on DefaultTheme and then changed still moves them.
+func (l *Theme) CaretColor() port.Color    { return cmp.Or(l.Caret, l.You) }
+func (l *Theme) ListRowColor() port.Color  { return cmp.Or(l.Tints.ListRow, l.Tints.Selection) }
+func (l *Theme) FindTickColor() port.Color { return cmp.Or(l.Tints.FindTick, l.Tints.FindCurrent) }
+func (l *Theme) ThumbColor() port.Color    { return cmp.Or(l.Tints.Thumb, l.Tints.Pill) }
 
 // whitespace derives IndentGuide and TabMark from Text over Canvas. The
 // guide's share is the least that keeps it 1.1:1 from every band a row of
@@ -663,6 +679,9 @@ func (l Theme) Check() []ContrastIssue {
 	}
 	pair("line number on canvas", r.LineNumber, r.Canvas, 3)
 	pair("you on canvas", r.You, r.Canvas, 4.5)
+	if c := r.CaretColor(); c != r.You { // set apart: unset, "you on canvas" says it
+		pair("caret on canvas", c, r.Canvas, 3)
+	}
 	pair("agent on canvas", r.Agent, r.Canvas, 4.5)
 	pair("you on floating", r.You, r.Floating, 4.5) // both write in boxes
 	pair("agent on floating", r.Agent, r.Floating, 4.5)
@@ -690,6 +709,9 @@ func (l Theme) Check() []ContrastIssue {
 		}
 	}
 	pair("secondary on pill", r.Secondary, r.Tints.Pill, 4.5)
+	if c := r.ListRowColor(); c != r.Tints.Selection { // as the caret's
+		pair("text on list row", r.Text, c, 4.5)
+	}
 	pair("needs-you on notice", r.NeedsYou, r.Tints.Notice, 3)
 	pair("control border on canvas", r.ControlBorder, r.Canvas, 1.5)
 	// A tab's mark is drawn over whatever band its row has (R48(2)): it must

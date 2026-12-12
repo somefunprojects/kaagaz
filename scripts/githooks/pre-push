@@ -1,0 +1,7 @@
+#!/bin/sh
+# Refuse any push to the public repository (kaagaz_public in scripts/internal/gitenv.sh); git gives
+# the URL it pushes to, after insteadOf and pushurl, as $2. Refused too when gitenv.sh cannot be read.
+# Installed via core.hooksPath (scripts/hooks). scripts/land's log pusher runs with no hooks and
+# makes the same check itself.
+. "$(dirname "$0")/../internal/gitenv.sh" 2>/dev/null || { echo "pre-push: cannot read scripts/internal/gitenv.sh; push refused" >&2; exit 1; }
+! kaagaz_public "$2" || { echo "pre-push: $2 is the public repository; only the front's export goes there; push refused" >&2; exit 1; }

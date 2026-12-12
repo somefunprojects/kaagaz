@@ -407,7 +407,7 @@ func (w *Workspace) paintDrop(c port.Canvas) {
 		}
 		col, room := th.Text, r.Dx()-sp.Pad-sp.Lane
 		if d.rows[i].here {
-			c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.Tints.Selection)
+			c.Fill(port.R(r.Min.X, y, r.Max.X, y+rowH), th.ListRowColor())
 		}
 		if d.rows[i].name == "" {
 			col = th.Secondary

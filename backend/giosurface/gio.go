@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -126,6 +127,7 @@ func runWindow(client port.Client, opt Options, made *atomic.Pointer[app.Window]
 	// created can tell its own new window from any other (view_darwin.m).
 	s.gate = acquireWindowGate()
 	defer s.gate.release()
+	hookKeys()
 	return s.run()
 }
 
@@ -173,6 +175,8 @@ type surface struct {
 	up                                key.Name // a key-up drained, told before the next event (drain)
 	taking, short                     bool     // the last take (takeInput), and it had to stop
 	ofMain                            bool     // the window Main opened (see handle)
+	// macOS: keys the client got a Stroke for, until their key-up (drain) or the keyboard changing hands (tellFocus).
+	stroked map[key.Name]bool
 
 	// Embedded view (NewView); see the focus rule below and tellFocus. An
 	// embedded view starts with platBlurred set: the host has the keyboard
@@ -614,7 +618,17 @@ func (s *surface) drain() {
 	}
 	// Every shortcut chord goes to the client: which of them mean something
 	// is its keymap's business, not the backend's.
-	for _, n := range shortcutKeys {
+	chordKeys := shortcutKeys
+	if runtime.GOOS == "darwin" {
+		// macOS: one filter a key, any modifiers. Gio matches a key-up against
+		// the filters already given, so a chord's key let go after its
+		// modifier must pass before its Stroke is drained (key-ups: below).
+		chordKeys = nil
+		for _, n := range shortcutKeys {
+			filters = append(filters, key.Filter{Focus: s, Name: n, Optional: mods})
+		}
+	}
+	for _, n := range chordKeys {
 		filters = append(filters, key.Filter{Focus: s, Name: n, Required: key.ModShortcut, Optional: key.ModShift | key.ModAlt | key.ModCtrl | key.ModSuper})
 	}
 	// The secondary modifier's chords (port.ModCtrl: Control on macOS,
@@ -622,7 +636,7 @@ func (s *surface) drain() {
 	// client too: the presets bind ctrl-G, ctrl-alt-S, ctrl-alt-shift-=...
 	// (R86, keys-text). Option alone, or Shift alone, never makes a chord:
 	// it types (alt-E then e is é), through the input method as before.
-	for _, n := range shortcutKeys {
+	for _, n := range chordKeys {
 		filters = append(filters,
 			key.Filter{Focus: s, Name: n, Required: key.ModCtrl, Optional: key.ModShift | key.ModAlt | key.ModSuper | key.ModCommand},
 			key.Filter{Focus: s, Name: n, Required: key.ModSuper, Optional: key.ModShift | key.ModAlt | key.ModCtrl | key.ModCommand})
@@ -644,6 +658,13 @@ func (s *surface) drain() {
 		}
 		if !ok {
 			return
+		}
+		// macOS: a plain key's press (it types, as text) and a key-up the
+		// client got no Stroke for pass that one filter only: no mark here.
+		if ke, isKey := ev.(key.Event); isKey && runtime.GOOS == "darwin" && modKeyBit(ke.Name) == 0 {
+			if ke.State == key.Press && ke.Modifiers&(key.ModCommand|key.ModCtrl|key.ModSuper) == 0 && slices.Contains(shortcutKeys, ke.Name) || ke.State != key.Press && !s.stroked[ke.Name] {
+				continue
+			}
 		}
 		isMod := false
 		if ke, ok := ev.(key.Event); ok && modKeyBit(ke.Name) != 0 {
@@ -689,12 +710,19 @@ func (s *surface) drain() {
 			s.mods = ev.Modifiers
 			if ev.State != key.Press {
 				s.up = ev.Name // told before the next event, unless it is this key's press (X11's pairs)
+				delete(s.stroked, ev.Name)
 				continue
 			}
 			if k, r := mapKey(ev.Name); k != port.KeyNone {
 				// one form for a chord: shift-= is "+" to AppKit and X11, the
 				// client's '=' with Shift (port.BaseKey)
 				s.client.Event(s, chord(k, r, mapMods(ev.Modifiers)))
+				if runtime.GOOS == "darwin" {
+					if s.stroked == nil {
+						s.stroked = map[key.Name]bool{}
+					}
+					s.stroked[ev.Name] = true // until its key-up, or the keyboard changing hands (tellFocus)
+				}
 			}
 		case key.EditEvent:
 			s.trace.note("gio key.EditEvent")
@@ -787,6 +815,13 @@ func (s *surface) tellFocus() {
 	f := s.keyFocus && !s.platBlurred && (s.hostKey == nil || s.hostKey())
 	if f != s.toldFocus {
 		s.toldFocus = f
+		// macOS: the keys owed are let go (sorted) before the FocusEvent, either
+		// way; a late key-up for one of them is then nothing (drain).
+		for _, n := range slices.Sorted(maps.Keys(s.stroked)) {
+			k, r := mapKey(n)
+			s.client.Event(s, port.KeyRelease{Key: k, Rune: r})
+		}
+		clear(s.stroked)
 		if !f {
 			s.mods = 0
 		}
