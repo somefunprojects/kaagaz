@@ -1,0 +1,40 @@
+                                                              Review ×    Results ×
+     ws   d.go            Ln 12, Col 3   agent: idle    ?
+     1   line 1                                                Results                 2 excerpts · 1 files live    ?
+     2   line 2
+     3   line 3
+     4   line 4                                                d.go lines 12-13                            ↑ ↓ − zoom
+     5   line 5
+     6   line 6                                                 12 line 12
+     7   line 7                                                 13 line 13
+     8   line 8
+     9   line 9
+    10   line 10
+    11   line 11
+    12   line 12
+    13   line 13
+    14   line 14
+    15   line 15
+    16   line 16
+    17   line 17
+    18   line 18
+    19   line 19
+    20   line 20
+    21
+
+
+
+
+
+
+   ctrl-minus back   cmd-K comment on this line   cmd-alt-R review  cmd-S  save                       d.go in its tab
+-- legend --
+00 fg:dim 69  fg:dim 82  under:text2 72-84
+01 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56
+02 fg:dim 87-111  keycap:border 115-116
+05 bg:title 60-119  chevron:down:text2 61-62
+06 bg:title 60-119
+07 expand:above:dim 60
+08 expand:below:dim 60
+13 bg:curline 9-59  caret:accent 11
+29 fg:dim 14-17  fg:dim 27-46  fg:dim 60-65  fg:dim 75-78  fg:warn 102-116

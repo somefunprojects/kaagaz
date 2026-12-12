@@ -1,0 +1,11 @@
+     notes.txt       agent: idl
+     1 first line
+     2 second line
+     3 third line
+     4 fourth line
+     5 fifth line
+     6 sixth line
+-- legend --
+01 fg:dim 21-30  chevron:left:text2 3  chevron:right:border 15
+02 bg:curline 7-30  caret:accent 7
+04 bg:pill 0-1  button:plus:text2 1

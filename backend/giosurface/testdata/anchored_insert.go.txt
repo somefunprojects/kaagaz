@@ -1,0 +1,755 @@
+package view
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/somefunprojects/kaagaz/port"
+	"github.com/somefunprojects/kaagaz/text/buffer"
+	"github.com/somefunprojects/kaagaz/text/marker"
+	"github.com/somefunprojects/kaagaz/text/rope"
+	"github.com/somefunprojects/kaagaz/text/selection"
+)
+
+type Theme struct {
+	Bg, CurLine, Selection, Gutter, GutterText, GutterCur, Caret, Composition port.Color
+	StatusBg, StatusText, StatusDim, StatusWarn, StatusOK                     port.Color
+	Text                                                                      [numStyles]port.Color
+}
+
+var DarkTheme = Theme{
+	Bg: 0x1e1f22ff, CurLine: 0x2a2c31ff, Selection: 0x2f4f7dff, Gutter: 0x1b1c1fff, GutterText: 0x6b7280ff,
+	GutterCur: 0xc8ccd4ff, Caret: 0x61afefff, Composition: 0xe5c07bff,
+	StatusBg: 0x15161aff, StatusText: 0xaab1bdff, StatusDim: 0x7f8794ff, StatusWarn: 0xe5c07bff, StatusOK: 0x98c379ff,
+	Text: [numStyles]port.Color{
+		StyleText: 0xd7dae0ff, StyleKeyword: 0xc678ddff, StyleString: 0x98c379ff,
+		StyleComment: 0x8b919bff, StyleNumber: 0xd19a66ff, StylePunct: 0x89c3f0ff,
+	},
+}
+
+const blinkPeriod = 530 * time.Millisecond
+const blinkIdleStop = 15 * time.Second // then the caret stays solid: zero idle wakeups
+
+const statusH = 24 // logical px: the strip at the bottom
+
+// ScrollLayer is the marker layer of scroll anchors, registered by name with
+// the engine.
+var ScrollLayer = func() marker.Layer {
+	l, err := marker.NewLayer("view.scroll")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}()
+
+// scrollAnchor is the scroll position, held as content, not pixels: "the
+// row holding marker id is dy px above the viewport top". The marker is an
+// empty range at the start of the first visible row (a line start, unless
+// soft wrap put the row inside a line) with right bias, living in the
+// buffer, so every edit by anyone moves it with the text and the reader's
+// rows stay where they are. Where the marker is, in the editor's snapshot,
+// is positions.anchorOff.
+type scrollAnchor struct {
+	id marker.ID
+	ok bool // the marker exists; otherwise positions.anchorOff is mapped by advance
+	// dy: 0 <= dy < the row's height, always a whole number of Units
+	// (1/64 px), which a float32 holds exactly at this size.
+	dy float32
+}
+
+// Editor is the toolkit-free text view of one document. It implements
+// port.Client and port.TextInputClient (IME unit: runes, as Gio uses).
+//
+// It renders through a DisplaySource and so never sees a file: Doc supplies
+// the buffer to edit, the history and the save commands. Every place in the
+// text it remembers is in positions, at one revision (state.go).
+type Editor struct {
+	Doc *Document
+	Src DisplaySource
+	// Input turns keys and typed text into commands. NewEditor installs the
+	// default keymap; any InputLayer can replace it.
+	Input    InputLayer
+	Font     port.FontSpec
+	UIFont   port.FontSpec
+	TabWidth int
+	Theme    Theme
+	// Continuous requests a new frame every frame (throughput measurement).
+	Continuous bool
+
+	// soft wrap and the vertical layout (wrap.go)
+	wrapState
+	// every remembered place in the text, at one revision (state.go)
+	positions
+	rs           []selection.Range // sel.Ranges(), cached
+	goals        []float64         // sticky x of each range for vertical moves
+	goalsOK      bool
+	goalKeep     bool // set by a command that leaves the sticky x valid
+	session      int  // open edit sessions (LayerHost.BeginEdit)
+	sessionEdits int  // human entries made in the outermost session
+	lastActor    buffer.ActorID
+	lines        map[int]string // line text of the current revision (patchLines keeps it so)
+	indent       string         // one level of indentation, detected at open
+
+	anchor    scrollAnchor
+	scrollX   float64             // content x at the left edge of the text area
+	maxLineW  float64             // widest line laid out so far: bounds horizontal scroll
+	long      map[int]*longLayout // piece-wise layouts of very long lines, by line
+	mono      bool                // the font is monospace for ASCII
+	pixelMode bool                // F3: disable scroll anchoring to feel the difference
+
+	focused      bool
+	gesture      dragState
+	blinkStart   time.Time
+	needReveal   bool
+	revealMargin float32
+	msg          string // transient note in the status strip; cleared by the next command
+	lineCopy     string // clipboard text of the last whole-line copy
+	selAt        map[buffer.Rev]selRecord
+	agent        agentSim
+
+	noMarker bool             // tests: keep the scroll anchor as a plain mapped offset
+	imeSnap  *buffer.Snapshot // the text the platform's input method last saw (ime.go)
+	inOwn    atomic.Bool      // the UI goroutine is inside its own Apply
+	wake     atomic.Pointer[func()]
+	unsub    func()
+
+	shaper port.Shaper
+	host   port.Host // the host of the latest event or frame
+	scale  float32
+	cache  *ShapeCache
+	size   port.Point
+	lineH  float32
+	met    port.Metrics
+	charW  float32
+	stats  Stats
+	spans  [][2]float32 // scratch for selection extents
+}
+
+// NewEditor returns a view of d.
+func NewEditor(d *Document, font port.FontSpec) *Editor {
+	e := &Editor{
+		Doc: d, Src: d.Source(), Font: font, UIFont: port.FontSpec{Family: font.Family, Weight: 400, Size: 11},
+		TabWidth: 4, Theme: DarkTheme, cache: NewShapeCache(),
+		lines: map[int]string{}, long: map[int]*longLayout{}, selAt: map[buffer.Rev]selRecord{},
+	}
+	in, err := NewKeymapLayer(DemoKeymap, MacKeymap)
+	if err != nil {
+		panic(err) // the built-in keymap is checked by a test
+	}
+	e.Input = in
+	e.sync()
+	// An entry committed by anyone else, on whatever goroutine, must be
+	// painted: ask for a frame. The editor's own entries are delivered
+	// while it is inside Apply and need none; another writer's entry that
+	// is delivered at that moment is not lost either, because commit reads
+	// the head again after it leaves Apply.
+	e.unsub = d.Buf.Subscribe(func(buffer.Event) {
+		if e.inOwn.Load() {
+			return
+		}
+		if w := e.wake.Load(); w != nil && *w != nil {
+			(*w)()
+		}
+	})
+	e.indent = detectIndent(func(i int) string { return e.lt().head(i, 256) }, e.text.LineCount(), d.Path)
+	e.agent.seen = e.rev
+	return e
+}
+
+func (e *Editor) TextInput() port.TextInputClient { return e }
+
+// SetWake implements port.Wakeable: a save finishing, or an edit by another
+// writer on another goroutine, asks for a frame.
+func (e *Editor) SetWake(fn func()) {
+	e.wake.Store(&fn)
+	e.Doc.SetWake(fn)
+}
+
+// Close stops listening to the buffer.
+func (e *Editor) Close() {
+	if e.unsub != nil {
+		e.unsub()
+		e.unsub = nil
+	}
+}
+
+// ---------------------------------------------------------------- state access
+
+// Selections returns the selections, synced to the buffer's head.
+func (e *Editor) Selections() selection.Set {
+	e.sync()
+	return e.sel
+}
+
+// Text returns the buffer's text at its head.
+func (e *Editor) Text() string {
+	e.sync()
+	return e.text.String()
+}
+
+// Message is the transient note shown in the status strip.
+func (e *Editor) Message() string { return e.msg }
+
+// ScrollY is the document y at the top of the viewport, logical px. With
+// soft wrap on, rows above the viewport that were never laid out count at
+// their estimates.
+func (e *Editor) ScrollY() float64 {
+	e.sync()
+	return e.scrollYU().Px()
+}
+
+// TopLine is the first line that intersects the viewport.
+func (e *Editor) TopLine() int {
+	e.sync()
+	return e.anchorLine()
+}
+
+// Lines is the number of lines in the buffer.
+func (e *Editor) Lines() int {
+	e.sync()
+	return e.text.LineCount()
+}
+
+// ---------------------------------------------------------------- selections
+
+// snapSelection moves every selection end to a caret stop of the current
+// text: someone else's edit can leave an end inside what is now one
+// grapheme cluster, or between a CR and its LF. Ends move back to the
+// cluster's start, or with fwd to its end.
+func (e *Editor) snapSelection(fwd bool) {
+	rs := e.sel.Ranges()
+	changed := false
+	for i, r := range rs {
+		a, h := e.snapOff(r.Anchor, fwd), e.snapOff(r.Head, fwd)
+		if a != r.Anchor || h != r.Head {
+			rs[i], changed = selection.Range{Anchor: a, Head: h}, true
+		}
+	}
+	if changed {
+		e.sel, _ = selection.New(e.sel.MainIndex(), rs...)
+	}
+	e.rs = e.sel.Ranges()
+}
+
+func (e *Editor) snapOff(off int, fwd bool) int {
+	off = max(0, min(off, e.text.Len()))
+	p := e.text.OffsetToPoint(off)
+	ls := off - p.Col
+	n := e.text.LineEnd(p.Line) - ls
+	return ls + e.lt().snap(p.Line, min(p.Col, n), fwd)
+}
+
+// setSel installs a new selection (in the current revision). Whatever
+// computed it, every end is put on a caret stop: no command, motion or
+// gesture can leave a caret inside a grapheme cluster.
+func (e *Editor) setSel(main int, rs ...selection.Range) {
+	s, err := selection.New(main, rs...)
+	if err != nil {
+		return
+	}
+	e.sel = s
+	e.setUp() // a caret is at the end of a wrapped row only if whoever moved it says so afterwards
+	e.snapSelection(false)
+}
+
+// ---------------------------------------------------------------- text access
+
+// line returns the content of line i, without its terminator.
+func (e *Editor) line(i int) string {
+	if s, ok := e.lines[i]; ok {
+		return s
+	}
+	s := e.text.Line(i).String()
+	e.lines[i] = s
+	return s
+}
+
+func (e *Editor) pt(off int) rope.Point { return e.text.OffsetToPoint(off) }
+
+// eol is what a new line break is made of in this file.
+func (e *Editor) eol() string { return e.snap.Format().EOL.String() }
+
+// ---------------------------------------------------------------- geometry
+
+func (e *Editor) gutterW() float32 {
+	digits := max(3, len(strconv.Itoa(e.text.LineCount())))
+	return float32(digits+3) * e.charW
+}
+
+// textLeft is where column 0 sits when not scrolled horizontally.
+func (e *Editor) textLeft() float32 { return e.gutterW() + e.charW }
+
+func (e *Editor) textX() float32 { return e.textLeft() - float32(e.scrollX) }
+
+func (e *Editor) anchorLine() int { return e.pt(e.anchorOff).Line }
+
+// setScrollU puts document y (of the editor's revision, by the tree as it
+// is) at the viewport top, clamped. The row found there is laid out before
+// it is trusted; if that moves the tree, y is looked up again.
+func (e *Editor) setScrollU(y Units) {
+	for try := 0; ; try++ {
+		hs := e.heights()
+		y = ClampScroll(hs, y)
+		line, row := hs.RowAt(y)
+		g := e.gen
+		l := e.ln(line)
+		start := l.ls
+		if l.wrapped() {
+			start += l.row(row).c0()
+		}
+		if e.gen != g && try < 4 {
+			continue
+		}
+		hs = e.heights()
+		row = min(row, max(0, hs.Rows(line)-1))
+		dy := max(0, min(y-hs.RowTop(line, row), hs.RowHeight(line)-1))
+		e.placeAnchor(start, float32(dy.Px()))
+		return
+	}
+}
+
+// placeAnchor makes the row starting at off the first visible one, dy below
+// the viewport top. The anchor marker moves only when that row changes.
+//
+// The marker has to be added at the buffer's head, which another writer may
+// have moved past the editor's revision. So the offset is not handed over
+// raw: it is resolved from the editor's revision to the head, the marker is
+// added, and the add is checked to have happened at the revision the offset
+// was resolved for; otherwise it is taken back and tried again. Then the
+// editor advances to a snapshot that holds the marker, so the offset it
+// keeps is the marker's own, at the editor's revision.
+func (e *Editor) placeAnchor(off int, dy float32) {
+	e.anchor.dy = dy
+	if off == e.anchorOff && (e.anchor.ok || e.noMarker) {
+		return
+	}
+	b := e.Doc.Buf
+	if e.anchor.ok {
+		b.RemoveMarker(e.anchor.id)
+		e.anchor.ok = false
+	}
+	e.anchorOff = off
+	for try := 0; try < 4 && !e.noMarker; try++ {
+		head := b.Snapshot()
+		at, err := head.Resolve(buffer.Stamped{Rev: e.rev, Off: off, Bias: rope.Right})
+		if err != nil {
+			break
+		}
+		mk, err := b.AddMarker(marker.Spec{Start: at, End: at, Layer: ScrollLayer, Stick: marker.GrowsAfter})
+		if err != nil {
+			continue // the head moved and shrank under the offset: resolve again
+		}
+		now := b.Snapshot()
+		if rev, _, ok := now.Markers().Stamp(mk.ID); ok && buffer.Rev(rev) == head.Rev() {
+			e.anchor.id, e.anchor.ok = mk.ID, true
+			e.advance(now, nil) // reads the marker's offset at the new revision
+			return
+		}
+		b.RemoveMarker(mk.ID) // added at a later revision than the offset was resolved for
+	}
+	// No marker (a writer kept moving the head): the offset stays a plain
+	// position of the editor's revision, and advance maps it.
+}
+
+// normalizeScroll clamps the scroll position and puts the anchor back on a
+// row start if an edit, or a new wrap width, moved it off one: the row that
+// holds the anchor's byte stays where it is. A position already in order is
+// left bit for bit as it is.
+func (e *Editor) normalizeScroll() {
+	l, r, start := e.anchorRow()
+	hs := e.heights()
+	if dy := e.dyU(); (e.anchor.ok || e.noMarker) && e.anchorOff == start && dy >= 0 && dy < hs.RowHeight(l) &&
+		hs.RowTop(l, r)+dy <= MaxScroll(hs) {
+		return
+	}
+	e.setScrollU(hs.RowTop(l, r) + max(0, min(e.dyU(), hs.RowHeight(l)-1)))
+}
+
+// viewH is the height of the text area (the window minus the status strip).
+func (e *Editor) viewH() float32 { return max(0, e.size.Y-statusH) }
+
+// snap rounds a logical coordinate to a whole device pixel.
+func (e *Editor) snapPx(v float32) float32 {
+	if e.scale <= 0 {
+		return v
+	}
+	return float32(math.Round(float64(v*e.scale))) / e.scale
+}
+
+// lineTop is the top of line i's first row in view coordinates.
+func (e *Editor) lineTop(i int) float32 { return e.rowTop(i, 0) }
+
+// rowTop is the top of a row's box in view coordinates: its distance from
+// the anchor row, less the anchor's own offset. The distance is an exact
+// integer of Units and screen-sized, so the float32 result is exact however
+// far down a huge file the view is. The anchor's offset is snapped to device
+// pixels, so every row box, baseline and selection edge lands on the pixel
+// grid whatever the scroll position.
+func (e *Editor) rowTop(line, row int) float32 {
+	al, ar, _ := e.anchorRow()
+	hs := e.heights()
+	return float32((hs.RowTop(line, row) - hs.RowTop(al, ar)).Px()) - e.snapPx(e.anchor.dy)
+}
+
+// baseline of line i's first row in view coordinates.
+func (e *Editor) baseline(i int) float32 { return e.lineTop(i) + e.baseOff() }
+
+// baseOff is the distance from a row's top to its baseline.
+func (e *Editor) baseOff() float32 {
+	return e.snapPx((e.lineH-(e.met.Ascent+e.met.Descent))/2 + e.met.Ascent)
+}
+
+func (e *Editor) ensureMetrics(s port.Shaper) {
+	if e.lineH != 0 {
+		return
+	}
+	e.met = s.FontMetrics(e.Font)
+	e.lineH = float32(int(e.Font.Size*1.5 + 0.5))
+	e.tree = e.tree.SetDefaultRowHeight(float64(e.lineH))
+	one := func(t string) float32 { return s.ShapeLine(t, []port.FontRun{{Len: len(t), Font: e.Font}}).Width }
+	e.charW = one("M")
+	// Monospace, as far as plain ASCII goes: then the width of unseen parts
+	// of a very long line can be counted instead of shaped.
+	e.mono = one("iiii") == one("MMMM") && one("MMMM") == 4*e.charW
+}
+
+// lt is the text of the current revision as caret stops and words see it.
+func (e *Editor) lt() lineText { return lineText{r: e.text, whole: e.line} }
+
+// layout is the layout of a short line (see lineRef for any line).
+func (e *Editor) layout(i int) *LineLayout {
+	return e.cache.Layout(e.shaper, e.line(i), e.Font, float32(e.TabWidth)*e.charW)
+}
+
+// caretX is the content x of the caret of a selection head at off.
+func (e *Editor) caretX(off int) float64 {
+	_, _, x := e.caretPos(off)
+	return x
+}
+
+// viewX is where content x is drawn. Content x is float64 (a very long line
+// is wider than float32 can count pixels); what is drawn is its distance
+// from the scroll offset, which is screen-sized.
+func (e *Editor) viewX(cx float64) float32 { return e.textLeft() + float32(cx-e.scrollX) }
+
+// hit maps a view point to a buffer offset, at a caret stop. up says the
+// point is at the end of a soft-wrapped row (see wrapState.up).
+func (e *Editor) hit(p port.Point) (off int, up bool) {
+	y := max(0, min(p.Y, e.viewH()-1))
+	al, ar, _ := e.anchorRow()
+	h := e.heights()
+	line, row := h.RowAt(h.RowTop(al, ar) + ToUnits(float64(e.snapPx(e.anchor.dy))) + ToUnits(float64(y)))
+	return e.offAtRowX(line, row, float64(p.X-e.textLeft())+e.scrollX)
+}
+
+// offAtX is the caret stop of an unwrapped line nearest to content x.
+func (e *Editor) offAtX(line int, x float64) int {
+	l := e.ln(line)
+	col := l.hit(x)
+	t := e.lt()
+	if a := t.snap(line, col, false); a != col { // the shaper split a grapheme cluster: take the nearer edge
+		b := t.nextStop(line, a)
+		if x-l.flatX(a) > l.flatX(b)-x {
+			a = b
+		}
+		col = a
+	}
+	return l.ls + col
+}
+
+// ---------------------------------------------------------------- frame
+
+func (e *Editor) Frame(h port.Host, f port.FrameInfo, c port.Canvas, s port.Shaper) {
+	t0 := time.Now()
+	e.sync()
+	e.shaper, e.size, e.host = s, f.Size, h
+	if f.Scale != e.scale { // moved to a display with another scale: shaped glyphs are stale
+		e.scale, e.cache, e.lineH, e.maxLineW = f.Scale, NewShapeCache(), 0, 0
+		clear(e.long) // widths were of the old scale
+		h.SetCursor(port.CursorText)
+	}
+	e.ensureMetrics(s)
+	if e.blinkStart.IsZero() {
+		e.blinkStart = f.Now
+	}
+	W, H := f.Size.X, e.viewH()
+	e.syncWrap(W)
+	// Scrolling and layout first: placing the anchor reaches the buffer's
+	// head and can advance the editor, and laying out a row can change how
+	// many rows its line takes. Nothing below may be computed before both
+	// have come to rest.
+	e.settle()
+	// From here on the frame works on one snapshot and one vertical layout,
+	// and looks at neither the buffer nor a line it has not laid out.
+	gen := e.gen
+	hs := e.heights()
+	gw := e.gutterW()
+	textW := max(0, W-e.textLeft())
+	hMargin := min(4*e.charW, textW/4)
+	main := e.sel.Main()
+	mainLine, _, mainX := e.caretPos(main.Head)
+	if e.needReveal {
+		if cx := mainX; e.wrapW > 0 {
+			e.scrollX = 0
+		} else if cx-e.scrollX > float64(textW-hMargin) {
+			e.scrollX = cx - float64(textW-hMargin)
+		} else if cx-e.scrollX < float64(hMargin) {
+			e.scrollX = cx - float64(hMargin)
+		}
+		e.needReveal = false
+	}
+	al, ar, _ := e.anchorRow()
+	aTop := hs.RowTop(al, ar)
+	y, HU := aTop+e.dyU(), ToUnits(float64(H))
+	dyS := e.snapPx(e.anchor.dy)
+
+	// Overscan 0: painting off-screen lines is wasted work, and the shape
+	// cache keeps the previous frame's lines warm for the next scroll tick.
+	first, last := VisibleRange(hs, y, HU, 0)
+	if e.wrapW > 0 {
+		e.scrollX = 0
+	} else {
+		for i := first; i <= last; i++ { // widths bound the horizontal scroll
+			e.maxLineW = max(e.maxLineW, e.ln(i).width())
+		}
+		e.scrollX = max(0, min(e.scrollX, e.maxLineW+float64(hMargin-textW)))
+		if e.scale > 0 {
+			e.scrollX = math.Round(e.scrollX*float64(e.scale)) / float64(e.scale)
+		}
+	}
+	x0, x1 := e.scrollX, e.scrollX+float64(textW+e.charW) // the content x in view
+	baseOff := e.baseOff()
+	// rowsIn returns the rows of a line that meet the viewport, and top
+	// the top of one of them in view coordinates: an exact distance from the
+	// anchor row, in Units, so screen-sized whatever the document's height.
+	rowsIn := func(i, rows int) (r0, r1 int, box rowBox) {
+		lt, rh := hs.Top(i), max(1, hs.RowHeight(i))
+		r0, r1 = int(max(0, (y-lt)/rh)), int(min(Units(rows-1), (y+HU-1-lt)/rh))
+		return r0, r1, rowBox{lt: lt, rh: rh, aTop: aTop, dyS: dyS}
+	}
+
+	c.Fill(port.R(0, 0, W, f.Size.Y), e.Theme.Bg)
+
+	// text layer
+	c.PushClip(port.R(gw, 0, W, H))
+	if main.Empty() && mainLine >= first && mainLine <= last {
+		// the whole line is the current line, on however many rows
+		if r0, r1, box := rowsIn(mainLine, e.ln(mainLine).rows()); r0 <= r1 {
+			c.Fill(port.R(gw, box.top(r0), W, box.top(r1)+e.lineH), e.Theme.CurLine)
+		}
+	}
+	marked := e.markS != e.markE
+	// Selections are sorted, so the ranges meeting the visible lines are
+	// one run of rs: geometry is built for visible rows only, and within
+	// a very long line for the pieces in view only, however much is
+	// selected.
+	firstOff := e.text.LineStart(first)
+	ri := sort.Search(len(e.rs), func(i int) bool { return e.rs[i].To() >= firstOff })
+	for i := first; i <= last; i++ {
+		l := e.ln(i)
+		ls, le := l.ls, l.ls+l.n
+		for ri < len(e.rs) && e.rs[ri].To() < ls {
+			ri++
+		}
+		rows := l.rows()
+		r0, r1, box := rowsIn(i, rows)
+		for row := r0; row <= r1; row++ {
+			top := box.top(row)
+			base := top + baseOff
+			l.rowParts(row, x0, x1, func(ll *LineLayout, px float64, pbase, from, to int) {
+				ox := e.viewX(px)
+				lb := ls + pbase // the offset of the layout's column 0
+				ps, pe := lb+from, lb+to
+				for j := ri; j < len(e.rs) && e.rs[j].From() <= pe; j++ {
+					r := e.rs[j]
+					if r.Empty() || r.To() <= ps {
+						continue
+					}
+					e.spans = ll.SelSpans(max(r.From(), ps)-lb, min(r.To(), pe)-lb, e.spans[:0])
+					for _, sp := range e.spans {
+						c.Fill(port.R(ox+sp[0], top, ox+sp[1], top+e.lineH), e.Theme.Selection)
+					}
+				}
+				for _, r := range ll.Runs {
+					a, b := max(r.Base+r.From, from), min(r.Base+r.To, to)
+					if a >= b { // none of the run is in this row
+						continue
+					}
+					x := ox + r.X
+					if e.wrapW == 0 && (x > W || x+r.Shaped.Width < gw) { // segment scrolled out sideways
+						continue
+					}
+					c.Glyphs(r.Shaped, a-r.Base, b-r.Base, port.Point{X: x, Y: base}, e.Theme.Text[r.Style])
+				}
+				if marked && e.markS <= pe && e.markE >= ps { // IME composition underline
+					a, b := max(e.markS, ps)-lb, min(e.markE, pe)-lb
+					c.Fill(port.R(ox+ll.CaretX(a), base+2, ox+ll.CaretX(b), base+3.5), e.Theme.Composition)
+				}
+			})
+		}
+		if r1 == rows-1 {
+			for j := ri; j < len(e.rs) && e.rs[j].From() <= le; j++ {
+				if r := e.rs[j]; !r.Empty() && r.To() > le { // the line break is selected too: show it as one cell
+					x, top := e.viewX(l.endX()), box.top(r1)
+					c.Fill(port.R(x, top, x+e.charW, top+e.lineH), e.Theme.Selection)
+				}
+			}
+		}
+	}
+	// carets: the full height of the row box, like the selection they end
+	if e.focused {
+		idle := f.Now.Sub(e.blinkStart)
+		on := idle >= blinkIdleStop || (idle/blinkPeriod)%2 == 0
+		if on {
+			lastEnd := e.text.LineEnd(last)
+			for j := sort.Search(len(e.rs), func(i int) bool { return e.rs[i].To() >= firstOff }); j < len(e.rs) && e.rs[j].From() <= lastEnd; j++ {
+				if p := e.pt(e.rs[j].Head); p.Line < first || p.Line > last {
+					continue
+				}
+				line, row, cx := e.caretPos(e.rs[j].Head)
+				r0, r1, box := rowsIn(line, row+1)
+				if row < r0 || row > r1 {
+					continue
+				}
+				x, top := e.snapPx(e.viewX(cx)), box.top(row)
+				c.Fill(port.R(x-0.5, top, x+1, top+e.lineH), e.Theme.Caret)
+			}
+		}
+		if idle < blinkIdleStop {
+			next := e.blinkStart.Add((idle/blinkPeriod + 1) * blinkPeriod)
+			h.InvalidateAt(next)
+		}
+	}
+	c.Pop()
+
+	// gutter layer: a line's number stands beside its first row
+	c.PushClip(port.R(0, 0, gw, H))
+	c.Fill(port.R(0, 0, gw, H), e.Theme.Gutter)
+	for i := first; i <= last; i++ {
+		r0, _, box := rowsIn(i, 1)
+		if r0 > 0 {
+			continue
+		}
+		num := strconv.Itoa(i + 1)
+		sl := e.cache.Get(s, num, e.Font)
+		col := e.Theme.GutterText
+		if i == mainLine {
+			col = e.Theme.GutterCur
+		}
+		c.Glyphs(sl, 0, len(num), port.Point{X: e.snapPx(gw - 1.5*e.charW - sl.Width), Y: box.top(0) + baseOff}, col)
+	}
+	c.Pop()
+	if e.gen != gen {
+		e.unsettled++ // a row was laid out while painting: this frame may be inconsistent
+		h.Invalidate()
+	}
+
+	e.paintStatus(c, s, f, time.Since(t0))
+
+	e.cache.EndFrame()
+	if e.Continuous {
+		h.Invalidate()
+	}
+}
+
+// StatusText is the left part of the status strip: position, selection
+// size, cursors, modified flag, who changed the text last, the file's save
+// state, and any note. warn says it should stand out.
+func (e *Editor) StatusText() (text string, warn bool) {
+	e.sync()
+	main := e.sel.Main()
+	p := e.pt(main.Head)
+	col := e.text.OffsetToRune(main.Head) - e.text.OffsetToRune(e.text.LineStart(p.Line))
+	text = fmt.Sprintf("Ln %d, Col %d", p.Line+1, col+1)
+	n := 0
+	for _, r := range e.rs {
+		if !r.Empty() {
+			n += e.text.OffsetToRune(r.To()) - e.text.OffsetToRune(r.From())
+		}
+	}
+	if n > 0 {
+		text += fmt.Sprintf(" (%d selected)", n)
+	}
+	if len(e.rs) > 1 {
+		text += fmt.Sprintf("  ·  %d cursors", len(e.rs))
+	}
+	if e.Doc.Modified() {
+		text += "  ·  ● modified"
+	}
+	switch e.lastActor {
+	case Human:
+		text += "  ·  last change: human"
+	case Agent:
+		text += "  ·  last change: agent"
+	}
+	switch st, reason := e.Doc.Status(); st {
+	case SaveSaving:
+		text += "  ·  saving…"
+	case SaveSaved:
+		if !e.Doc.Modified() {
+			text += "  ·  saved"
+		}
+	case SaveFailed:
+		text, warn = text+"  ·  SAVE FAILED: "+reason, true
+	case SaveDiskChanged:
+		text, warn = text+"  ·  CHANGED ON DISK", true
+		if reason != "" {
+			text += " (" + reason + ")"
+		}
+		text += ": cmd-shift-S overwrites it"
+	}
+	if ro := e.Doc.ReadOnlyReason(); ro != "" {
+		text, warn = text+"  ·  "+ro, true
+	}
+	if e.msg != "" {
+		text, warn = text+"  ·  "+e.msg, true
+	}
+	if p := e.Input.Pending(); p.Keys != "" {
+		text += "  ·  " + p.Keys + " …"
+	}
+	return text, warn
+}
+
+// paintStatus draws the bottom strip: StatusText on the left, frame stats on
+// the right if they fit. It has its own space, so it never covers text.
+func (e *Editor) paintStatus(c port.Canvas, s port.Shaper, f port.FrameInfo, build time.Duration) {
+	W, top := f.Size.X, e.viewH()
+	c.PushClip(port.R(0, top, W, f.Size.Y))
+	c.Fill(port.R(0, top, W, f.Size.Y), e.Theme.StatusBg)
+	um := s.FontMetrics(e.UIFont)
+	base := e.snapPx(top + (statusH-(um.Ascent+um.Descent))/2 + um.Ascent)
+	pad := float32(10)
+
+	left, warn := e.StatusText()
+	col := e.Theme.StatusText
+	if warn {
+		col = e.Theme.StatusWarn
+	}
+	ll := e.cache.Get(s, left, e.UIFont)
+	c.Glyphs(ll, 0, len(left), port.Point{X: pad, Y: base}, col)
+
+	e.stats.frame(f.Now, build, f.PrevSubmit, e.cache.Misses)
+	right := e.stats.String()
+	if e.pixelMode {
+		right = "F3 anchoring OFF · " + right
+	}
+	rl := s.ShapeLine(right, []port.FontRun{{Len: len(right), Font: e.UIFont}})
+	if x := W - pad - rl.Width; x >= pad+ll.Width+2*pad { // only if it fits beside the left part
+		c.Glyphs(rl, 0, len(right), port.Point{X: e.snapPx(x), Y: base}, e.Theme.StatusDim)
+	}
+	c.Pop()
+}
+
+// touched marks a caret change: restart the blink, reveal the main caret
+// keeping margin px of context, redraw.
+func (e *Editor) touched(h port.Host, margin float32) {
+	e.needReveal, e.revealMargin = true, margin
+	e.blinkStart = time.Now()
+	h.Invalidate()
+}
+
+func (e *Editor) keyMargin() float32 { return 3 * e.lineH }

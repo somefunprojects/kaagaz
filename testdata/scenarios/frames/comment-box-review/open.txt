@@ -1,0 +1,16 @@
+     4
+     5 import "math"
+     6
+     7 // Edited by hand.
+         you · draft
+          why by hand
+     8 // Point is a position in logical pixels.
+     9 type Point struct{ X, Y float64 }
+    10
+
+-- legend --
+12 expand:above:dim 75
+15 bg:draft 82-99  bg:add 100-149  bar:ok 81  bar:warn 81  mark:ring:warn 76
+16 fg:accent 84-86  fg:warn 87-94  rule:warn 83
+17 fg:accent 85-95  rule:warn 83
+20 expand:below:dim 75

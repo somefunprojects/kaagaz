@@ -1,0 +1,41 @@
+# mb-rebind-gone's e.go as it was before the review's code view held every
+# changed file (rev-textpane): a line flagged deleted while its file is open,
+# then the file let go and closed, then bound again: Gone (text-deleted),
+# with the quote. The line is added after the base and taken away again,
+# so the file ends equal to the base and the review lets it go.
+size 120 30
+loop a.go
+wait idle
+disk write e.go @e-added
+key ctrl-alt-l
+wait items == 1
+mb-open e.go:2-2
+wait mb-states == "live"
+disk write e.go @e-base
+wait mb-states == "deleted"
+key ctrl-alt-l
+# the review behind the multibuffer reloads when shown (2026-11-26)
+key cmd-alt-R
+wait items == 0
+key cmd-shift-]
+wait idle
+expect file-state e.go == "held 1"
+mb-open a.go:1-1
+expect file-state e.go == "closed 0"
+mb-open e.go:2-2
+wait mb-states == "gone"
+expect mb == "file: e.go lines 2-2\nnote: e.go: gone (text-deleted) · was: soon gone"
+expect panics == 0
+
+-- a.go --
+package a
+-- e.go --
+package e
+end
+-- @e-added --
+package e
+soon gone
+end
+-- @e-base --
+package e
+end

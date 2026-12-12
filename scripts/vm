@@ -1,0 +1,123 @@
+#!/bin/bash
+# Linux test rig: one isolated Ubuntu 24.04 arm64 guest for real-window and
+# risky tests. Hides which runner hosts it.
+#
+#   scripts/vm up            create (first time), start, provision
+#   scripts/vm down          stop (kept for a warm start; `destroy` deletes it)
+#   scripts/vm status        print state
+#   scripts/vm sync          copy the working tree in (tracked + untracked, not ignored)
+#   scripts/vm run CMD...    run CMD with bash in the guest's copy of the tree
+#   scripts/vm destroy       delete the guest
+#
+# KAAGAZ_VM_RUNNER=container (default) | lima   KAAGAZ_VM_NAME=doctalk-testrig
+# The guest has no host mounts and no host credentials; the tree goes in as a
+# tar stream, so nothing inside can write the Mac's files. Definitions:
+# testrig/vm/lima.yaml, testrig/vm/Containerfile, both via testrig/vm/provision.sh.
+set -euo pipefail
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+RUNNER=${KAAGAZ_VM_RUNNER:-container}
+NAME=${KAAGAZ_VM_NAME:-doctalk-testrig}
+# The guest definition's version: a change to the recipe re-provisions (Lima)
+# or rebuilds the image and recreates the container.
+DEFV=$(cat "$ROOT/testrig/vm/provision.sh" "$ROOT/testrig/vm/Containerfile" | shasum | cut -c1-12)
+IMAGE=doctalk-testrig:$DEFV
+GUEST_TREE=/work/doctalk
+
+case "$NAME" in doctalk-testrig*) ;; *) echo "vm: name must start with doctalk-testrig" >&2; exit 2 ;; esac
+
+lima_state() { limactl list --format '{{.Status}}' "$NAME" 2>/dev/null || true; }
+ctr_state() { container inspect "$NAME" 2>/dev/null | python3 -c 'import json,sys
+try:
+    c = json.load(sys.stdin)[0]
+    st = c.get("status")
+    print(st.get("state", "") if isinstance(st, dict) else (st or ""))
+except Exception: print("")' 2>/dev/null || true; }
+
+# gexec ARGS...: run ARGS in the guest as the default user, stdin passed through.
+gexec() {
+	case "$RUNNER" in
+	lima) limactl shell --workdir / "$NAME" -- "$@" ;;
+	container) container exec -i -u ubuntu -w / "$NAME" "$@" ;;
+	esac
+}
+gexec_root() {
+	case "$RUNNER" in
+	lima) limactl shell --workdir / "$NAME" -- sudo "$@" ;;
+	container) container exec -i "$NAME" "$@" ;;
+	esac
+}
+
+up() {
+	"$ROOT/scripts/tidy" --check-free >/dev/null # refuses below MIN_FREE_GB; message on stderr
+	case "$RUNNER" in
+	lima)
+		local st; st=$(lima_state)
+		[ -z "$st" ] && limactl create --tty=false --name="$NAME" "$ROOT/testrig/vm/lima.yaml"
+		[ "$(lima_state)" = Running ] || limactl start --tty=false "$NAME"
+		if [ "$(gexec cat /etc/doctalk-testrig-version 2>/dev/null)" != "$DEFV" ]; then
+			gexec_root sh -s <"$ROOT/testrig/vm/provision.sh"
+			echo "$DEFV" | gexec_root tee /etc/doctalk-testrig-version >/dev/null
+		fi
+		;;
+	container)
+		container system status >/dev/null 2>&1 || container system start --enable-kernel-install
+		if ! container image inspect "$IMAGE" >/dev/null 2>&1; then
+			container build -c 4 -m 8G -t "$IMAGE" -f "$ROOT/testrig/vm/Containerfile" "$ROOT/testrig/vm"
+			container builder stop >/dev/null 2>&1 || true # the build VM holds 8 GB otherwise
+		fi
+		if [ -n "$(ctr_state)" ] && ! container inspect "$NAME" | grep -q "doctalk-testrig:$DEFV"; then
+			container delete --force "$NAME" >/dev/null # built from an older recipe
+		fi
+		case "$(ctr_state)" in
+		running) ;;
+		"") container run -d --init --cap-add ALL --name "$NAME" -c 4 -m 8G "$IMAGE" >/dev/null ;;
+		*) container start "$NAME" >/dev/null ;;
+		esac
+		;;
+	*) echo "vm: unknown runner $RUNNER" >&2; exit 2 ;;
+	esac
+}
+
+down() {
+	case "$RUNNER" in
+	lima) [ "$(lima_state)" = Running ] && limactl stop "$NAME" || true ;;
+	container) [ "$(ctr_state)" = running ] && container stop "$NAME" >/dev/null || true ;;
+	esac
+}
+
+destroy() {
+	case "$RUNNER" in
+	lima) [ -n "$(lima_state)" ] && limactl delete --force "$NAME" || true ;;
+	container) [ -n "$(ctr_state)" ] && container delete --force "$NAME" >/dev/null || true ;;
+	esac
+}
+
+status() {
+	case "$RUNNER" in
+	lima) echo "lima $NAME: $(lima_state || true)" ;;
+	container) echo "container $NAME: $(ctr_state || true)" ;;
+	esac
+}
+
+sync_tree() {
+	# Tracked plus untracked-but-not-ignored files; .git itself stays out.
+	(cd "$ROOT" && git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -T - -cf -) |
+		gexec sh -c "set -e; rm -rf $GUEST_TREE.new; mkdir -p $GUEST_TREE.new; tar -xf - -C $GUEST_TREE.new; rm -rf $GUEST_TREE; mv $GUEST_TREE.new $GUEST_TREE"
+}
+
+run() {
+	gexec bash -lc "export PATH=/usr/local/go/bin:\$PATH; cd $GUEST_TREE && $*" </dev/null
+}
+
+cmd=${1:-status}; shift || true
+case "$cmd" in
+up) up ;;
+down) down ;;
+destroy) destroy ;;
+status) status ;;
+sync) sync_tree ;;
+run) run "$@" ;;
+*) sed -n '2,15p' "$0" >&2; exit 2 ;;
+esac

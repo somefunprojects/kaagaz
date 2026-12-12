@@ -1,0 +1,23 @@
+# An agent's permission request, denied: ctrl-alt-shift-N picks the agent's own
+# "reject once" option; the agent goes on without the edit. A question
+# keeps the session waiting and the strip says so until it is answered.
+acp ask
+size 140 30
+loop
+wait agentline ~ "ready"
+goto "func (r Rect) Area"
+key cmd-k
+type "edit if allowed"
+key ctrl-alt-enter
+wait question ~ "agent asks: Edit geometry.go"
+tick 90s
+frame
+expect question ~ "waiting 1m"
+expect comment "edit if allowed" delivery == delivered
+key ctrl-alt-shift-n
+wait comment "edit if allowed" delivery == done
+expect message == "denied: Edit geometry.go"
+expect question == ""
+expect disk geometry.go !~ "edited with permission"
+expect agentline == "agent (fake-acp): ready"
+expect panics == 0

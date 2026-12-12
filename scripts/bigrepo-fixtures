@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# scripts/bigrepo-fixtures DIR — make the four real-repository fixtures of
+# scripts/bigrepo-bench in DIR (default ~/.cache/kaagaz/fixtures). Each fixture is a
+# git worktree checked out at NEW and then `git reset --soft BASE`: the
+# working tree is NEW, HEAD is BASE, so the review (working tree against HEAD)
+# shows BASE..NEW as uncommitted changes. Clones are blobless (the working
+# trees are real). It refuses unless at least 30 GB stay free afterwards
+# (it needs about 1.5 GB). A fixture already present is left as it is.
+#
+#   name             repo                                    BASE                                      NEW
+#   bun-restructure  https://github.com/oven-sh/bun.git      c18740dd88c3e2e10141787282b349055241a9ec  e643d7b085dfd29f675ade275197daedc2cdfc9c
+#                    2367 files, +14,307 -13,137, 2112 renames (the src/ restructure before the Rust rewrite)
+#   bun-zig2rust     https://github.com/oven-sh/bun.git      c18740dd88c3e2e10141787282b349055241a9ec  23427dbc12fdcff30c23a96a3d6a66d62fdc091d
+#                    4293 files, +1,026,227 -17,653, 2285 renames (restructure + "Rewrite Bun in Rust" #30412)
+#   genproto-regen   https://github.com/googleapis/go-genproto.git  20e1ac93f88cf06d2b1defb90b9e9e126c7dfff6  579ee97b777a579bff185ddf47c3e60c4067d358
+#                    1571 files, +15,934 -6,677 (a routine .pb.go regeneration)
+#   genproto-apiv2   https://github.com/googleapis/go-genproto.git  09dca8ec288408e2ff58c1178674d147d68709da  8feb7f20f2a2671fd688c5a98471562a85b208fd
+#                    2327 files, +1,061,013 -511,474 (the protoc-gen-go APIv2 regeneration)
+#   kaagaz-owner     this repository (a local clone of $KAAGAZ_REPO, default the
+#                    checkout this script is in; nothing downloaded)
+#                    BASE 41cd8b884258b8105e01b185a2895483c92c3dd4 + one commit adding gen/*.go
+#                    NEW  e4fd1016bce0cbef733d73acc65b042669d7958c (854 files) + those gen files regenerated
+#                    The owner's shape (front, Stage 2 L0, 2026-11-26): ~860 changed files of
+#                    a Go repository, three generated Go files of 100k+ lines changed
+#                    (gen/rows_unique.go 120k lines, every row's key new; gen/rows_third.go
+#                    150k lines, every third line changed; gen/rows_insert.go 100k lines,
+#                    2k rows inserted mid-file and every 1000th edited), and a 300 MB
+#                    ignored tree app/ (10,000 files of 30 KB in 100 dirs) excluded through
+#                    .git/info/exclude, as his app/ was.
+set -euo pipefail
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+dir=${1:-$HOME/.cache/kaagaz/fixtures}
+need_mb=1600
+floor_mb=$((30 * 1024))
+mkdir -p "$dir"
+free_mb=$(df -m "$dir" | awk 'NR==2 {print $4}')
+if [ $((free_mb - need_mb)) -lt "$floor_mb" ]; then
+	echo "bigrepo-fixtures: refusing: $free_mb MB free in $dir, the fixtures need ~$need_mb MB and 30 GB must stay free"
+	exit 1
+fi
+fixture() { # CLONE URL NAME BASE NEW
+	local clone=$dir/$1 url=$2 name=$3 base=$4 new=$5
+	if [ -d "$dir/$name" ]; then
+		echo "$name: present, left as it is"
+		return
+	fi
+	if [ ! -d "$clone/.git" ]; then
+		git clone --filter=blob:none --no-checkout "$url" "$clone"
+	fi
+	git -C "$clone" cat-file -e "$new^{commit}" 2>/dev/null || git -C "$clone" fetch origin
+	git -C "$clone" worktree add --detach "$dir/$name" "$new"
+	git -C "$dir/$name" reset --soft "$base"
+	echo "$name: HEAD $(git -C "$dir/$name" rev-parse HEAD), tree $new: $(git -C "$dir/$name" diff --shortstat -M HEAD)"
+}
+fixture bun https://github.com/oven-sh/bun.git bun-restructure c18740dd88c3e2e10141787282b349055241a9ec e643d7b085dfd29f675ade275197daedc2cdfc9c
+fixture bun https://github.com/oven-sh/bun.git bun-zig2rust c18740dd88c3e2e10141787282b349055241a9ec 23427dbc12fdcff30c23a96a3d6a66d62fdc091d
+fixture genproto https://github.com/googleapis/go-genproto.git genproto-regen 20e1ac93f88cf06d2b1defb90b9e9e126c7dfff6 579ee97b777a579bff185ddf47c3e60c4067d358
+fixture genproto https://github.com/googleapis/go-genproto.git genproto-apiv2 09dca8ec288408e2ff58c1178674d147d68709da 8feb7f20f2a2671fd688c5a98471562a85b208fd
+owner() { # NAME: the kaagaz-owner fixture (above)
+	local name=$1 src=${KAAGAZ_REPO:-$(cd "$(dirname "$0")/.." && pwd)} t=$dir/$1
+	local base=41cd8b884258b8105e01b185a2895483c92c3dd4 new=e4fd1016bce0cbef733d73acc65b042669d7958c
+	if [ -d "$t" ]; then
+		echo "$name: present, left as it is"
+		return
+	fi
+	git clone -q --no-checkout "$src" "$t"
+	git -C "$t" checkout -q --detach "$base"
+	cat >"$t/.git/fixture-gen.py" <<'PY'
+import hashlib, os, sys
+t, side = sys.argv[1], sys.argv[2]
+os.makedirs(os.path.join(t, "gen"), exist_ok=True)
+def key(*a): return hashlib.sha1(repr(a).encode()).hexdigest()[:24]
+def write(name, rows):
+    with open(os.path.join(t, "gen", name), "w") as f:
+        f.write("// Code generated by bigrepo-fixtures. DO NOT EDIT.\n\npackage gen\n\nvar Rows" + name.split(".")[0][5:].title() + " = []Row{\n")
+        f.writelines(rows)
+        f.write("}\n")
+if side == "base":
+    with open(os.path.join(t, "gen", "row.go"), "w") as f:
+        f.write("package gen\n\ntype Row struct {\n\tID  int\n\tKey string\n}\n")
+seed = 1 if side == "base" else 2
+write("rows_unique.go", ['\t{ID: %d, Key: "%s"},\n' % (i, key("u", i, seed)) for i in range(120000)])
+write("rows_third.go", ['\t{ID: %d, Key: "%s"},\n' % (i, key("t", i, seed if i % 3 == 0 else 1)) for i in range(150000)])
+ins = [i for i in range(100000)]
+if side != "base":
+    ins = ins[:50000] + [100000 + j for j in range(2000)] + ins[50000:]
+write("rows_insert.go", ['\t{ID: %d, Key: "%s"},\n' % (i, key("i", i, seed if (side != "base" and i % 1000 == 7) else 1)) for i in ins])
+PY
+	python3 "$t/.git/fixture-gen.py" "$t" base
+	git -C "$t" add gen
+	GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid GIT_AUTHOR_DATE=2026-11-26T00:00:00Z \
+		GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.invalid GIT_COMMITTER_DATE=2026-11-26T00:00:00Z \
+		git -C "$t" commit -q -m "fixture: generated rows (base)"
+	# the working tree becomes NEW's files plus the regenerated gen/, unstaged
+	git -C "$t" diff --name-only --diff-filter=D -z "$base" "$new" | (cd "$t" && xargs -0 rm -f)
+	git -C "$t" checkout -q "$new" -- .
+	git -C "$t" reset -q
+	python3 "$t/.git/fixture-gen.py" "$t" new
+	echo "app/" >>"$t/.git/info/exclude"
+	python3 - "$t/app" <<'PY'
+import os, sys
+root = sys.argv[1]
+line = b"ignored build output, never reviewed: " + b"x" * 89 + b"\n"  # 128 bytes
+blob = line * 240  # 30,720 bytes
+for d in range(100):
+    p = os.path.join(root, "d%03d" % d)
+    os.makedirs(p, exist_ok=True)
+    for f in range(100):
+        with open(os.path.join(p, "f%03d.txt" % f), "wb") as o:
+            o.write(blob)
+PY
+	echo "$name: HEAD $(git -C "$t" rev-parse HEAD): $(git -C "$t" status --short -uall | wc -l | tr -d " ") changed paths; app/ $(du -sh "$t/app" | cut -f1)"
+}
+owner kaagaz-owner
+df -h "$dir" | tail -1

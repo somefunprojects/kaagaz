@@ -1,0 +1,55 @@
+# kaagaz input-method trace "type-one-cursor"; format: backend/giosurface/imetrace.go.
+# Recorded by backend/giosurface TestIMETraces (DT_UPDATE_TRACES=1 records again) from this
+# package's frame code on Gio v0.10.3's input.Router and editor state, with Gio's macOS entry
+# points transcribed and pinned (ime_gio_test.go). Not recorded from a keyboard.
+doc "aa\nbb\ncc\n"
+cursors 2
+main 0
+# frame
+# report
+Selection = 2 2
+Len = 9
+TextForRange 0 9 = "aa\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.EditEvent
+ReplaceText 2 2 "x"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "aax\nbb\ncc\n"
+# gio key.CompositionEvent
+SetMarkedRange -1 -1
+# gio key.SelectionEvent
+SetSelection 3 3
+# report
+Selection = 3 3
+Len = 10
+TextForRange 0 10 = "aax\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.EditEvent
+ReplaceText 3 3 "y"
+# gio key.SnippetEvent 0 11
+Len = 11
+TextForRange 0 11 = "aaxy\nbb\ncc\n"
+# gio key.CompositionEvent
+SetMarkedRange -1 -1
+# gio key.SelectionEvent
+SetSelection 4 4
+# report
+Selection = 4 4
+Len = 11
+TextForRange 0 11 = "aaxy\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# report
+Selection = 4 4
+Len = 11
+TextForRange 0 11 = "aaxy\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+want "aaxy\nbb\ncc\n"
+wantcursors 1

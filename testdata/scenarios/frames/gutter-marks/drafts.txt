@@ -1,0 +1,13 @@
+
+     ws   notes.txt                 agent
+     1 first line
+     2 second line
+     3 third line
+     4 fourth line
+     5 שלום עולם rtl line
+     6 日本語のテキスト cjk line
+     7 last line
+-- legend --
+01 fg:dim 5-6  fg:dim 36-40  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 20
+03 bg:draft-quiet 7-17  bar:warn 6  mark:ring:warn 1
+05 bg:draft 7-17  bg:curline 18-40  caret:accent 7  bar:warn 6  mark:ring:warn 1

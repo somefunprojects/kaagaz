@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# scripts/gitlist-bench [DIR ...]
+#
+# WHAT: time from opening a working tree to having git's review list
+# (review/gitlist New + List: the rows the review shows before any diff of
+# its own, R103 stage 1), on each tree, RUNS (3) runs, fresh Lister each.
+# Prints only its own measurements: one line per run (rows_ms, rows,
+# folders, nested repos, per-git-call ms) and a median/worst summary.
+# With no DIR: the four fixtures in $FIXTURES (default ~/.cache/kaagaz/fixtures; make
+# them with scripts/bigrepo-fixtures). A missing fixture is skipped, said so.
+set -euo pipefail
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+here=$(cd "$(dirname "$0")/.." && pwd)
+fx=${FIXTURES:-$HOME/.cache/kaagaz/fixtures}
+dirs=("$@")
+if [ ${#dirs[@]} -eq 0 ]; then
+	for f in bun-restructure bun-zig2rust genproto-regen genproto-apiv2; do
+		if [ -d "$fx/$f" ]; then
+			dirs+=("$fx/$f")
+		else
+			echo "skip $fx/$f: not there (scripts/bigrepo-fixtures makes it)"
+		fi
+	done
+fi
+[ ${#dirs[@]} -gt 0 ] || exit 0
+export GOFLAGS="${GOFLAGS:-} -trimpath"
+GOROOT=$(go env GOROOT)
+export GOROOT
+bin=$(mktemp -d)/gitlistbench
+trap 'rm -rf "$(dirname "$bin")"' EXIT
+(cd "$here" && go build -o "$bin" ./cmd/gitlistbench)
+"$bin" -runs "${RUNS:-3}" "${dirs[@]}"

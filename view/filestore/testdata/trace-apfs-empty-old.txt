@@ -1,0 +1,37 @@
+OpenDir /w/
+Fstatat f.txt
+Spelling f.txt
+Fstat 3
+Fstatfs
+Fstatat f.txt
+Openat f.txt 0
+Fstat 4
+Fstat 4
+Pread 4 @0
+Fstat 4
+Faccessat f.txt
+Faccessat .
+Cloneat 4 TEMP
+Fstatat TEMP
+Fstatat f.txt
+Openat TEMP 1
+Fstat 5
+TryLock 5 false
+Ftruncate 5 0
+Pwrite 5 @0 +67
+Fchgrp 5 12
+Fchmod 5 640
+Fstat 5
+FullSync 5
+Fstat 4
+Pread 4 @0
+Fstat 4
+Fstatat f.txt
+Fstat 4
+Renameat TEMP f.txt 0
+FullSync 3
+Fstat 5
+Pread 5 @0
+Pread 5 @67
+Fstat 5
+Fstatat f.txt

@@ -1,0 +1,42 @@
+# rev5-fl2-box: the caret KeepCaret gave, then the person acts by keys
+# the workspace takes before the multibuffer's List sees them (cmd-K
+# opens the comment box on the caret's line, text typed in the box).
+# The person has acted on that caret: a file read landing later must not
+# move it (List.auto, view/DECISIONS.md "KeepCaret's caret follows its
+# rule").
+size 120 30
+hold-read c.go
+loop a.go
+mb-open c.go:5-7 d.go:2-3
+wait mb ~ "d line 3"
+expect mb-caret == "d.go:2"
+key cmd-k
+expect caret-in == comment
+type "zz"
+release-read c.go
+wait idle
+expect mb-caret == "d.go:2"
+key esc
+expect caret-in == results
+expect mb-caret == "d.go:2"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+-- d.go --
+d line 1
+d line 2
+d line 3
+d line 4
+d line 5
+d line 6

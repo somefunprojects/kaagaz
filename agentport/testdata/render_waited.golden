@@ -1,0 +1,67 @@
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/w`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+This review waited before it could be sent. Comments marked changed_while_waiting are
+shown as they stand now; sealed_as and sealed_lines say how they stood when the human sent it.
+
+<review id="b_07" comments="4">
+
+<comment id="c_01" file="new/name.go" lines="51" was_lines="10" status="changed" changed_while_waiting="true" sealed_as="current" sealed_lines="10" sealed_file="old/name.go">
+<code_as_commented>
+```go
+fmt.Sprintf("%d", n)
+```
+[no line break at the end]
+</code_as_commented>
+<now lines="51">
+```go
+strconv.Itoa(n)
+```
+[no line break at the end]
+</now>
+<ask>Why Sprintf here?</ask>
+</comment>
+
+<comment id="c_02" file="new/name.go" was_lines="30" status="orphaned" changed_while_waiting="true" sealed_as="current" sealed_lines="30">
+<code_as_commented>
+```go
+func unused() {}
+```
+[no line break at the end]
+</code_as_commented>
+[anchor lost (text-deleted): find the code by the quote if it is still relevant]
+<ask>Dead code?</ask>
+</comment>
+
+<comment id="c_03" file="b.go" was_lines="3" status="unchecked" changed_while_waiting="true" sealed_as="moved" sealed_lines="4" discarded_since="true">
+<code_as_commented>
+```go
+x := 1
+```
+[no line break at the end]
+</code_as_commented>
+[the human discarded this comment in the editor after sending the review; position not checked]
+<ask>Never mind.</ask>
+</comment>
+
+<comment id="c_04" file="b.go" lines="8" status="current">
+<code_as_commented>
+```go
+y := 2
+```
+[no line break at the end]
+</code_as_commented>
+<ask>Untouched.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_01, c_02, c_03, c_04.
+</how_to_answer>
+</review>

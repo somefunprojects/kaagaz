@@ -1,0 +1,88 @@
+# corpus case 04-whole-function (pinned 4db7e8e), rendered with root /home/dev/doctalk
+# route acp: session/prompt with one text block (the rich text), then resource_link file:///home/dev/doctalk/comments/anchor.go
+# route harness: Prompt.Text (the rich text) and Prompt.Files comments/anchor.go:122
+# route text: the compact text, typed into the terminal or put on the clipboard; ends handed over
+# ---- compact text (route text), 30 lines
+comments/anchor.go:122-148
+> // findAll returns the offsets in text of every exact occurrence of the text
+> // with the given head, length and hash, overlapping ones included. It stops
+> // after maxCandidates+1 of them.
+> func findAll(text, head string, length int, hash string) []int {
+> 	if head == "" || length < len(head) {
+> 		return nil
+> 	}
+> 	var out []int
+> 	for from := 0; from <= len(text)-length; {
+> 		i := strings.Index(text[from:], head)
+> 		if i < 0 {
+> 			break
+> 		}
+> 		p := from + i
+> 		if p+length > len(text) {
+> 			break
+> 		}
+> 		if len(head) == length || hashString(text[p:p+length]) == hash {
+> 			out = append(out, p)
+> 			if len(out) > maxCandidates {
+> 				break
+> 			}
+> 		}
+> 		from = p + 1
+> 	}
+> 	return out
+> }
+| Add a table test for findAll: overlapping occurrences ("aaa" in "aaaaa"), a head longer than length, and the maxCandidates+1 cut-off.
+End with one line: c_9e3779b1: done|reply|declined | note. Questions get a reply, not an edit. Paths are relative to /home/dev/doctalk.
+# ---- rich text (routes acp and harness; route text when set to rich), 52 lines
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/dev/doctalk`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_3c6ef362" comments="1">
+
+<comment id="c_9e3779b1" file="comments/anchor.go" lines="122-148" status="current">
+<code_as_commented>
+```go
+// findAll returns the offsets in text of every exact occurrence of the text
+// with the given head, length and hash, overlapping ones included. It stops
+// after maxCandidates+1 of them.
+func findAll(text, head string, length int, hash string) []int {
+	if head == "" || length < len(head) {
+		return nil
+	}
+	var out []int
+	for from := 0; from <= len(text)-length; {
+		i := strings.Index(text[from:], head)
+		if i < 0 {
+			break
+		}
+		p := from + i
+		if p+length > len(text) {
+			break
+		}
+		if len(head) == length || hashString(text[p:p+length]) == hash {
+			out = append(out, p)
+			if len(out) > maxCandidates {
+				break
+			}
+		}
+		from = p + 1
+	}
+	return out
+}
+```
+</code_as_commented>
+<ask>Add a table test for findAll: overlapping occurrences ("aaa" in "aaaaa"), a head longer than length, and the maxCandidates+1 cut-off.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_9e3779b1.
+</how_to_answer>
+</review>

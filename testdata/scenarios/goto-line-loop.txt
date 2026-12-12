@@ -1,0 +1,88 @@
+# Go to line in the workspace: the jump is one step of back (ctrl--,
+# as a definition's); the slot closes when its tab is no longer shown;
+# another writer's edit while it is open is counted at enter; an unsaved
+# file is not changed; a multibuffer excerpt and the review pane refuse
+# with one line (ui/gotoline.go).
+size 90 16
+loop a.go
+goto "Helper"
+key ctrl-g
+type "7"
+key enter
+expect sel == 7:1
+expect hints ~ "back"
+key ctrl--
+expect sel == 4:2
+expect hints !~ "back"
+
+# another tab shown closes it; dt open PATH:LINE lands as before
+key ctrl-g
+type "3"
+control open b.go:2
+wait file == b.go
+expect hints !~ "enter go"
+expect sel == 2:1
+control open a.go
+wait file == a.go
+expect hints !~ "enter go"
+expect sel == 4:2
+
+# the agent edits while it is open: the line is of the text at enter
+key ctrl-g
+type "3"
+agent edit "package a" "package a\n// one\n// two"
+key enter
+expect sel == 3:1
+expect line 3 == "// two"
+
+# an unsaved file: the jump changes nothing in the text
+type "x"
+expect modified == true
+key ctrl-g
+type "10:6"
+key enter
+expect sel == 10:6
+expect line 3 == "x// two"
+expect modified == true
+
+# another kind over go to line: quick open (cmd-P) and find (cmd-F) take
+# the slot; ctrl-G over them takes it back, empty
+key ctrl-g
+type "4"
+key cmd-p
+expect caret-in == open
+key ctrl-g
+expect caret-in == goto
+key enter
+expect message == "Enter a line number or line:column"
+key ctrl-g
+key cmd-f
+expect caret-in == find
+key esc
+expect caret-in == file
+expect modified == true
+
+# a multibuffer's excerpt and the review pane: one line, nothing opens
+mb-open a.go:3-5
+mb-goto "Helper"
+key ctrl-g
+expect message == "Go to line: file pane only — open the file"
+expect hints !~ "enter go"
+mb-close
+key cmd-alt-R
+key ctrl-g
+expect message == "Go to line: file pane only — open the file"
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+
+// tail
+func Helper() {}
+-- b.go --
+package a
+
+var B = 1

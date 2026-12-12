@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Refuse a commit made in the main worktree (its git dir is the common dir) while HEAD is the
+# editor branch: editor takes commits only through scripts/land, which commits in its own land
+# tree (a detached linked worktree) and fast-forwards editor. Also run as pre-merge-commit, so
+# `git merge --no-ff` onto editor there is refused too; `--amend` is a commit like any other.
+# Allowed: any linked worktree, any other branch, a detached HEAD (even at editor's sha), and any
+# repo without this core.hooksPath (temp test repos have none; `scripts/hooks install` sets it).
+# KAAGAZ_EDITOR_COMMIT=1 lets it through: the owner by hand, and the front, which still
+# commits notes on editor in the main checkout. Builders and managers never set it.
+# Not a wall: git commit --no-verify, cherry-pick, revert, rebase, am, a fast-forward merge and
+# git commit-tree + update-ref run no pre-commit hook. Installed via core.hooksPath (scripts/hooks).
+# Three git calls at most (one off editor), no go, no network.
+[ "${KAAGAZ_EDITOR_COMMIT:-}" = 1 ] && exit 0
+head=$(git symbolic-ref -q HEAD) || exit 0 # detached (a rebase, a land tree): not the branch
+[ "$head" = refs/heads/editor ] || exit 0
+# One value per git call: a path may hold a newline (review round 2). The same directory, not the
+# same string: the common dir is printed relative to this cwd (".git"), and a shell may spell the
+# path in another case (macOS ignores case); -ef compares the files, and no cd means no CDPATH.
+gd=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0
+common=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
+[ "$gd" -ef "$common" ] || exit 0 # a linked worktree
+echo "refused: editor takes commits only through scripts/land; make a worktree and commit there: git worktree add <path> -b <branch> editor" >&2
+exit 1

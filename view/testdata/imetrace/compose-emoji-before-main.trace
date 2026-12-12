@@ -1,0 +1,73 @@
+# kaagaz input-method trace "compose-emoji-before-main"; format: backend/giosurface/imetrace.go.
+# Recorded by backend/giosurface TestIMETraces (DT_UPDATE_TRACES=1 records again) from this
+# package's frame code on Gio v0.10.3's input.Router and editor state, with Gio's macOS entry
+# points transcribed and pinned (ime_gio_test.go). Not recorded from a keyboard.
+doc "😀a\n😀b\n😀c\n"
+cursors 5 11 17
+main 2
+# frame
+# report
+Selection = 8 8
+Len = 9
+TextForRange 0 9 = "😀a\n😀b\n😀c\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.EditEvent
+ReplaceText 8 8 "k"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "😀a\n😀b\n😀ck\n"
+# gio key.CompositionEvent
+SetMarkedRange 8 9
+# gio key.SelectionEvent
+SetSelection 9 9
+# report
+Selection = 9 9
+Len = 10
+TextForRange 0 10 = "😀a\n😀b\n😀ck\n"
+CaretGeom
+MarkedRange = 8 9 true
+# frame
+# gio key.EditEvent
+ReplaceText 8 9 "か"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "😀a\n😀b\n😀cか\n"
+# gio key.CompositionEvent
+SetMarkedRange 8 9
+# gio key.SelectionEvent
+SetSelection 9 9
+# report
+Selection = 9 9
+Len = 10
+TextForRange 0 10 = "😀a\n😀b\n😀cか\n"
+CaretGeom
+MarkedRange = 8 9 true
+# frame
+# gio key.EditEvent
+ReplaceText 8 9 "か"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "😀a\n😀b\n😀cか\n"
+# gio key.CompositionEvent
+SetMarkedRange -1 -1
+# gio key.SelectionEvent
+SetSelection 9 9
+# report
+Selection = 11 11
+Len = 12
+TextForRange 0 12 = "😀aか\n😀bか\n😀cか\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.CompositionEvent
+SetMarkedRange -1 -1
+# report
+Selection = 11 11
+Len = 12
+TextForRange 0 12 = "😀aか\n😀bか\n😀cか\n"
+CaretGeom
+MarkedRange = 0 0 false
+want "😀aか\n😀bか\n😀cか\n"
+wantcursors 3

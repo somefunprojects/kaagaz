@@ -1,0 +1,30 @@
+# Undo and redo of a toggle over whole lines (the selection ends at the
+# start of the next line) restore the selection and bring the change into
+# view (R51, R52: out of sight, the first press shows, the second undoes);
+# redo brings it into view too.
+size 60 8
+numbered a.go 200
+editor a.go
+goto "line 150"
+key shift-down x2
+key cmd-/
+expect line 150 == "// line 150"
+expect line 152 == "line 152"
+expect sel == 150:1-152:1
+key cmd-up
+expect top == 1
+key cmd-z
+key cmd-z
+expect line 150 == "line 150"
+expect sel == 150:1-152:1
+expect top >= 146
+expect top <= 151
+key cmd-up
+key cmd-shift-z
+key cmd-shift-z
+expect line 151 == "// line 151"
+# a redo puts a caret after each change, as any redo (the selection before
+# its undo was elsewhere)
+expect sel == "150:4 151:4"
+expect top >= 146
+expect top <= 151

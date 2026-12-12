@@ -1,0 +1,27 @@
+# R43 and R34, layer B: the editor was killed inside a save, after the text
+# was complete in its temporary file and before the rename. This is the
+# next start. A killed save is not recovered: what it left beside the file
+# (here in the name of an earlier version and in the current one) is
+# deleted when the file is opened, the buffer is the file's text, and
+# nothing is said about it.
+size 200 6
+editor a.txt
+expect text == "on disk\n"
+expect modified == false
+expect status !~ "recovered"
+expect status !~ "did not finish"
+expect disk .dtsave-18b7cb099a9ea3f5-00000000000000000000000000000000-f830dec8707adb2198fbc9292692af6a-0000beef-c ~ "no such file"
+expect disk .dtsave-18b7cb099a9ea3f5-0000beef ~ "no such file"
+expect disk a.txt == "on disk\n"
+
+key cmd-s
+wait idle
+expect disk a.txt == "on disk\n"
+expect modified == false
+
+-- a.txt --
+on disk
+-- .dtsave-18b7cb099a9ea3f5-00000000000000000000000000000000-f830dec8707adb2198fbc9292692af6a-0000beef-c --
+the text of the killed save
+-- .dtsave-18b7cb099a9ea3f5-0000beef --
+the text of another killed save

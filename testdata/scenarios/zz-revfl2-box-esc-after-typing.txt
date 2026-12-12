@@ -1,0 +1,23 @@
+# Reviewer (rev-fl2-box): "an esc after any other key is the file's: the
+# draft stays" (draft-no-hidden-mode). Typed text is another key: esc kept
+# a draft, the person types into the file, then presses esc (to drop a
+# selection, say): the draft is not deleted.
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "second line"
+key cmd-k
+type "keep me"
+key esc
+expect composing == false
+expect comment "keep me" count == 1
+type "X"
+expect line 2 ~ "X"
+key esc
+expect comment "keep me" count == 1
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line

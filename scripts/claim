@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# scripts/claim landed <sha>: is that commit on `editor`? Prints the evidence and exits 0
+# only if it is; exit 1 otherwise. For a manager's "X is on editor" before it says so
+# (a false "on editor" was told on 2026-11-26).
+#
+# The evidence is two commands and what they printed:
+#     git merge-base --is-ancestor <sha> editor; echo $?
+#     git log --oneline -1 editor
+# A sha that is not an ancestor may have been rebased (scripts/land rebases): then a
+# commit on editor with the same patch-id (the same change) counts, and the line says
+# so, naming the commit it found. The subject and the author are no evidence: every agent
+# commits as one author here and subjects repeat.
+#
+# Environment: CLAIM_BRANCH (default editor) names the branch, for the script's own test.
+set -u
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+usage() { echo "usage: scripts/claim landed <sha>" >&2; exit 2; }
+[ $# -eq 2 ] && [ "$1" = landed ] || usage
+branch=${CLAIM_BRANCH:-editor}
+sha=$2
+top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "claim: not in a git repository" >&2; exit 2; }
+cd "$top" || exit 2
+if ! c=$(git rev-parse --verify --quiet "$sha^{commit}"); then
+	echo "claim: no such commit: $sha (exit 1: not landed)"
+	exit 1
+fi
+if ! git rev-parse --verify --quiet "$branch" >/dev/null; then
+	echo "claim: no branch $branch here" >&2
+	exit 2
+fi
+git merge-base --is-ancestor "$c" "$branch"
+rc=$?
+echo "\$ git merge-base --is-ancestor $c $branch; echo \$?"
+echo "$rc"
+echo "\$ git log --oneline -1 $branch"
+git log --oneline -1 "$branch"
+if [ $rc -eq 0 ]; then
+	echo "claim: $(git log --oneline -1 "$c") is an ancestor of $branch"
+	exit 0
+fi
+if [ $rc -ne 1 ]; then
+	echo "claim: git merge-base failed (exit $rc)"
+	exit 1
+fi
+# not an ancestor: was it rebased (scripts/land does that)? A rebased commit has a new sha and
+# the same change: match by patch-id (git patch-id --stable), not by subject or author, which
+# repeat ("gofmt" six times, one author for every agent here). A merge commit and an empty
+# commit have no patch, so they only count by sha.
+subject=$(git log -1 --format=%s "$c")
+pid=$(git log -p -1 --no-merges --no-renames "$c" | git patch-id --stable | awk '{print $1; exit}')
+twin=""
+if [ -n "$pid" ]; then
+	mb=$(git merge-base "$c" "$branch" 2>/dev/null || true)
+	range=$branch
+	[ -n "$mb" ] && range="$mb..$branch"
+	twin=$(git log -p -n 5000 --no-merges --no-renames "$range" | git patch-id --stable | awk -v p="$pid" '$1 == p {print $2; exit}')
+fi
+if [ -n "$twin" ]; then
+	echo "claim: $c is NOT an ancestor of $branch, but $(git log --oneline -1 "$twin") has the same change (patch-id $pid): it was rebased (matched by patch-id, not by sha)"
+	exit 0
+fi
+echo "claim: $c ($subject) is NOT on $branch: not an ancestor, and no commit there has the same change (patch-id)"
+exit 1

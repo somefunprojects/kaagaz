@@ -1,0 +1,39 @@
+# Reviewer (rev-fl2-box): a comment being typed in a multibuffer excerpt,
+# then the multibuffer is opened again on other excerpts (a host or `dt`
+# does that while the person types). The excerpt the box was in is gone:
+# the box must not stay open with the keys and no place on screen (the
+# hidden mode fl-a removed); what was typed is kept as a draft, as
+# closing the multibuffer keeps it.
+size 120 30
+redact "c_[0-9a-f]{8}"
+loop a.go
+mb-open b.go:3-5
+wait mb ~ "B() int"
+mb-goto "B() int"
+key cmd-k
+expect composing == true
+expect mb ~ "(comment box)"
+type "half typed"
+mb-open c.go:1-2
+wait mb ~ "c line 2"
+expect mb !~ "B() int"
+# no box anywhere on screen: then there is no box with the keys
+expect composing == false
+expect comment "half typed" count == 1
+type "Q"
+expect comment "half typedQ" count == 0
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}
+-- c.go --
+c line 1
+c line 2
+c line 3

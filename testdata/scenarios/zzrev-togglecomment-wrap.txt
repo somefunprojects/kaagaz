@@ -1,0 +1,15 @@
+# Reviewer (rev-be-comment): a wrapped line, caret on its second row:
+# cmd-/ comments the whole line once and the caret stays on its character.
+size 30 10
+wrap
+editor a.py
+goto "zeta"
+key cmd-/
+expect line 1 == "# alpha beta gamma delta epsilon zeta eta theta iota kappa"
+expect sel == "1:34"
+key cmd-/
+expect line 1 == "alpha beta gamma delta epsilon zeta eta theta iota kappa"
+expect sel == "1:32"
+
+-- a.py --
+alpha beta gamma delta epsilon zeta eta theta iota kappa

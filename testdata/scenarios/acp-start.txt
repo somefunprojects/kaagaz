@@ -1,0 +1,25 @@
+# dt -acp: the agent is a child process (testrig/fakeacp behind
+# ui/agentproc). It starts slowly: the strip says so, a batch sent meanwhile
+# is held, and goes once the agent is ready. The start ends when the
+# scenario says (acp-release), not after a time: under load a 1.5 s start
+# could end before the send sealed (it once did, at load ~25).
+acp ok -held
+size 120 30
+loop
+expect agentline ~ "starting"
+wait agent-procs == 1
+goto "func (r Rect) Area"
+key cmd-k
+type "say done"
+key ctrl-alt-enter
+# Changed (job G, R84: a send seals after it has read the files, off the UI goroutine): expect -> wait
+wait comment "say done" state == sent
+expect comment "say done" delivery == held
+expect agentline ~ "starting"
+expect agentline ~ "batch waiting"
+acp-release
+wait agentline ~ "ready"
+wait comment "say done" delivery == done
+expect agentline == "agent (fake-acp): ready"
+expect question == ""
+expect panics == 0

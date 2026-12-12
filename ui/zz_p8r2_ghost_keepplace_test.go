@@ -1,0 +1,223 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/somefunprojects/kaagaz/port"
+	"github.com/somefunprojects/kaagaz/view"
+)
+
+// BIG (changeHold / ReaderRow disagreement loses ghost off-screen):
+// When the reader is at the first item of a file (ScrollToItem(itemText)),
+// HeadFile sits whole at y=0, so holdRow() holds HeadFile while ReaderRow()
+// skips HeadFile/HeadItem and reports the item's TextWindow.
+// On reload:
+//  1. If that first item reverts to base while a second item remains in the
+//     same file, leaveGhost emits the ghost BEFORE HeadFile, and HeadFile
+//     stays in the new snapshot (for the second item). changeHold only falls
+//     back to holdRowSkip(true) when !hasItem(now, hd.id), so it holds
+//     HeadFile at y=0 and scrolls the ghost completely off-screen above y=0.
+//  2. If a single-item file moves to another section (e.g. Code -> Generated),
+//     leaveGhost leaves a ghost at the reader's place while the moved file
+//     keeps the same HeadFile ID ("file|<title>") in its new section.
+//     changeHold sees hasItem(now, HeadFile) == true and jumps the viewport
+//     to the new section, abandoning the ghost.
+func TestZZP8R2GhostKeepPlaceWhenHeaderSurvives(t *testing.T) {
+	waitReload := func(t *testing.T, r *tintRig, loads int) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !(r.w.rv.loads > loads && !r.w.Busy() && !r.w.codeBuilding()) {
+			r.frame()
+			if time.Now().After(deadline) {
+				t.Fatal("reload timed out")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		r.frame()
+	}
+
+	hasGhostRow := func(w *Workspace, substr string) bool {
+		snap := w.ReviewComposite()
+		for i := range snap.Len() {
+			it := snap.Item(i)
+			if it.Kind == view.Header && it.Head != nil {
+				for _, cl := range it.Head.Cells {
+					if strings.Contains(cl.Text, substr) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+
+	t.Run("first-item-of-two-reverted-to-ghost", func(t *testing.T) {
+		pad := strings.Repeat("// pad line\n", 30)
+		oldB := "package b\n\nfunc B1() int { return 1 }\n\n" + pad + "func B2() int { return 2 }\n"
+		bothB := "package b\n\nfunc B1() int { return 10 }\n\n" + pad + "func B2() int { return 20 }\n"
+		onlyB2 := "package b\n\nfunc B1() int { return 1 }\n\n" + pad + "func B2() int { return 20 }\n"
+
+		base := map[string]string{
+			"a/a.go": tintFile(1, false),
+			"b/b.go": oldB,
+			"c/c.go": tintFile(2, false),
+		}
+		now := map[string]string{
+			"a/a.go": tintFile(1, true),
+			"b/b.go": bothB,
+			"c/c.go": tintFile(2, true),
+		}
+		r := newTintRigFiles(t, base, now, 2)
+		r.toTop()
+
+		tb := r.w.tabs["b/b.go"]
+		if tb == nil {
+			t.Fatal("premise: b/b.go not open")
+		}
+		comp := r.w.ReviewComposite()
+		var b1Text, bFileHead view.ItemID
+		bTextCount := 0
+		for i := range comp.Len() {
+			it := comp.Item(i)
+			if it.Kind == view.Header && it.Head != nil && it.Head.Kind == view.HeadFile {
+				if ci := comp.ItemOf(it.ID); ci != nil && ci.Header.Title == "b/b.go" {
+					bFileHead = it.ID
+				}
+			}
+			if it.Text != nil && it.Text.Doc == tb.doc {
+				bTextCount++
+				if b1Text == 0 {
+					b1Text = it.ID
+				}
+			}
+		}
+		if bFileHead == 0 || b1Text == 0 || bTextCount < 2 {
+			t.Fatalf("premise: want b/b.go file head and >=2 text items, got head=%v b1=%v count=%d", bFileHead, b1Text, bTextCount)
+		}
+
+		// Scroll to B1's text: HeadFile(b/b.go) lands whole at y=0, B1 below it.
+		r.w.ReviewList().ScrollToItem(b1Text)
+		r.frame()
+		r.frame()
+
+		rr, ok := r.w.ReviewList().ReaderRow()
+		if !ok || rr != b1Text {
+			t.Fatalf("premise: ReaderRow = %v (%v), want %v", rr, ok, b1Text)
+		}
+		fhBefore, ok := r.w.ReviewList().ItemRect(bFileHead)
+		if !ok || fhBefore.Min.Y != 0 {
+			t.Fatalf("premise: b/b.go HeadFile rect = %v (%v), want Min.Y=0", fhBefore, ok)
+		}
+		b1Before, ok := r.w.ReviewList().ItemRect(b1Text)
+		if !ok {
+			t.Fatal("premise: B1 text not painted")
+		}
+
+		// Revert B1 back to base while B2 stays changed in b/b.go.
+		loads := r.w.rv.loads
+		if err := os.WriteFile(filepath.Join(r.root, "b", "b.go"), []byte(onlyB2), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r.w.CheckDisk("b/b.go")
+		waitReload(t, r, loads)
+
+		if !hasGhostRow(r.w, "removed from review since last viewed") {
+			t.Fatal("premise: expected a ghost for reverted B1 in snapshot")
+		}
+		b1After, ok := r.w.ReviewList().ItemRect(b1Text)
+		if !ok {
+			fhAfter, fhOK := r.w.ReviewList().ItemRect(bFileHead)
+			t.Fatalf("BIG: after reverting B1 while B2 stays in b/b.go, ghost B1 (%v, was at %v) was scrolled off-screen because changeHold kept HeadFile (%v) at %v (ok=%v)",
+				b1Text, b1Before, bFileHead, fhAfter, fhOK)
+		}
+		if b1After.Min.Y != b1Before.Min.Y {
+			t.Errorf("ghost B1 moved from y=%v to y=%v", b1Before.Min.Y, b1After.Min.Y)
+		}
+	})
+
+	t.Run("single-item-file-moves-section-to-ghost", func(t *testing.T) {
+		oldB := "package b\n\nfunc B() int { return 1 }\n"
+		codeB := "package b\n\nfunc B() int { return 2 }\n"
+		genB := "// Code generated by tool. DO NOT EDIT.\n\npackage b\n\nfunc B() int { return 3 }\n"
+
+		base := map[string]string{
+			"a/a.go":      tintFile(1, false),
+			"b/b.go":      oldB,
+			"c/c.go":      tintFile(2, false),
+			"d/d.go":      tintFile(3, false),
+			"t/t_test.go": tintFile(4, false),
+			"u/u_test.go": tintFile(5, false),
+		}
+		now := map[string]string{
+			"a/a.go":      tintFile(1, true),
+			"b/b.go":      codeB,
+			"c/c.go":      tintFile(2, true),
+			"d/d.go":      tintFile(3, true),
+			"t/t_test.go": tintFile(4, true),
+			"u/u_test.go": tintFile(5, true),
+		}
+		r := newTintRigFiles(t, base, now, 6)
+		r.size = port.Point{X: 1100, Y: 400}
+		r.toTop()
+
+		tb := r.w.tabs["b/b.go"]
+		if tb == nil {
+			t.Fatal("premise: b/b.go not open")
+		}
+		comp := r.w.ReviewComposite()
+		var bText, bFileHead view.ItemID
+		for i := range comp.Len() {
+			it := comp.Item(i)
+			if it.Kind == view.Header && it.Head != nil && it.Head.Kind == view.HeadFile {
+				if ci := comp.ItemOf(it.ID); ci != nil && ci.Header.Title == "b/b.go" {
+					bFileHead = it.ID
+				}
+			}
+			if it.Text != nil && it.Text.Doc == tb.doc {
+				bText = it.ID
+			}
+		}
+		if bFileHead == 0 || bText == 0 {
+			t.Fatalf("premise: missing b/b.go head=%v text=%v", bFileHead, bText)
+		}
+
+		r.w.ReviewList().ScrollToItem(bText)
+		r.frame()
+		r.frame()
+
+		rr, ok := r.w.ReviewList().ReaderRow()
+		if !ok || rr != bText {
+			t.Fatalf("premise: ReaderRow = %v (%v), want %v", rr, ok, bText)
+		}
+		bBefore, ok := r.w.ReviewList().ItemRect(bText)
+		if !ok {
+			t.Fatal("premise: b/b.go text not painted")
+		}
+
+		// Move b/b.go from Code section to Generated section: leaveGhost keeps
+		// a ghost in Code while b/b.go's HeadFile keeps the same ID in Generated.
+		loads := r.w.rv.loads
+		if err := os.WriteFile(filepath.Join(r.root, "b", "b.go"), []byte(genB), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r.w.CheckDisk("b/b.go")
+		waitReload(t, r, loads)
+
+		if !hasGhostRow(r.w, "moved to") {
+			t.Fatal("premise: expected a 'moved to' ghost for b/b.go in snapshot")
+		}
+		bAfter, ok := r.w.ReviewList().ItemRect(bText)
+		if !ok {
+			fhAfter, fhOK := r.w.ReviewList().ItemRect(bFileHead)
+			t.Fatalf("BIG: after b/b.go moved to Generated section, ghost (%v, was at %v) was abandoned off-screen because changeHold chased surviving HeadFile (%v) to %v (ok=%v)",
+				bText, bBefore, bFileHead, fhAfter, fhOK)
+		}
+		if bAfter.Min.Y != bBefore.Min.Y {
+			t.Errorf("ghost moved from y=%v to y=%v", bBefore.Min.Y, bAfter.Min.Y)
+		}
+	})
+}

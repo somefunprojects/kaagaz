@@ -1,0 +1,87 @@
+# Multibuffer step 5 with R40(a): a comment made in an excerpt is on the
+# file's text, so when a plain process writes the file on disk and moves
+# the commented lines (two lines added above them), the quiet merge into
+# the person's unsaved edit carries the comment with its text: the file's
+# tab and the excerpt both show its mark on the moved line, and its box
+# under it. Then the agent changes the commented line itself: the comment
+# says its text changed, in both views.
+size 120 26
+redact "c_[0-9a-f]{8}"
+loop e.go
+mb-open e.go:4-7
+wait mb ~ "e line 7"
+
+# an unsaved edit in the excerpt, and a comment on line 6 made there
+mb-goto "e line 5"
+key end
+type " typed"
+mb-goto "e line 6"
+key cmd-k
+type "on six"
+key enter
+wait idle
+expect comment "on six" lines == 6
+expect mb-marks == "1:6 on six"
+expect modified == true
+
+# the disk write adds two lines above: merged quietly, the comment moves
+disk write e.go @two-above
+wait doc e.go ~ "added 2"
+wait idle
+expect doc e.go == "e line 1\nadded 1\nadded 2\ne line 2\ne line 3\ne line 4\ne line 5 typed\ne line 6\ne line 7\ne line 8\n"
+expect status ~ "agent changed"
+expect comment "on six" lines == 8
+expect comment "on six" status == moved
+# (the head is above the view: opening the box brought it into view)
+expect mb == "file: e.go lines 4-7 ↑ ↓ − zoom fold\n    6\te line 4\n    7\te line 5 typed\n    8\te line 6\n    9\te line 7"
+expect mb-marks == "1:8 on six"
+mb-mark click "on six"
+expect mb ~ "    8\te line 6\n  ┆ \tyou · draft\n  ┆ \t  on six\n    9\te line 7"
+key cmd-alt-\
+expect file == e.go
+expect box-text "on six" == "you · draft\n  on six"
+frame-is moved
+
+# the agent changes the commented line: the comment's text changed, and
+# both views say so (the mark, the box), on the same line
+disk write e.go @rewritten
+wait doc e.go ~ "LINE 6"
+wait idle
+expect doc e.go ~ "e line 5 typed\ne LINE 6\n"
+expect comment "on six" lines == 8
+expect mark "on six" == changed
+expect mb-marks == "1:8 on six"
+expect mb ~ "  ┆ \tyou · draft · text changed"
+expect panics == 0
+
+-- e.go --
+e line 1
+e line 2
+e line 3
+e line 4
+e line 5
+e line 6
+e line 7
+e line 8
+-- @two-above --
+e line 1
+added 1
+added 2
+e line 2
+e line 3
+e line 4
+e line 5
+e line 6
+e line 7
+e line 8
+-- @rewritten --
+e line 1
+added 1
+added 2
+e line 2
+e line 3
+e line 4
+e line 5
+e LINE 6
+e line 7
+e line 8

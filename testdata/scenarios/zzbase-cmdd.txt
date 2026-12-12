@@ -1,0 +1,11 @@
+size 60 10
+editor d.go
+select "foo"
+key cmd-d
+expect sel == "1:1-1:4 2:1-2:4"
+type "bar"
+expect text == "bar\nbar\n"
+
+-- d.go --
+foo
+foo

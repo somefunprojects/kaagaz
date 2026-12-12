@@ -1,0 +1,54 @@
+# R51: cmd-Z in a multibuffer undoes the person's latest edit in the view,
+# whichever excerpt shows it: two excerpts of one file share its one stack,
+# and an undo asked in A of a change B shows is made in B (B's own edit:
+# B's counts follow it) and B gets the caret. Redo likewise, in the order
+# the undos were made.
+size 120 30
+loop d.go
+mb-open d.go:2-3 d.go:9-10
+wait mb == "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\tline 2\n    3\tline 3\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+# A: a line typed at its top; B: a word typed inside
+mb-goto "line 2"
+type "a top\n"
+mb-goto "line 9"
+type "b "
+mb-reveal 1
+expect mb == "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\ta top\n    3\tline 2\n    4\tline 3\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    10\tb line 9\n    11\tline 10"
+# undo asked in A: the latest change is B's word, undone in B on first press
+mb-goto "line 3"
+key cmd-z
+mb-reveal 1
+expect doc d.go ~ "a top\nline 2"
+expect doc d.go ~ "\nline 9"
+expect mb == "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\ta top\n    3\tline 2\n    4\tline 3\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    10\tline 9\n    11\tline 10"
+# again: A's line, undone in A (its count with it); B moves up a line
+key cmd-z
+mb-reveal 1
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\n"
+expect mb == "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\tline 2\n    3\tline 3\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+# redo: the last undone first (A's line, in A), then B's word, in B
+key cmd-shift-z
+mb-reveal 1
+expect doc d.go ~ "a top\nline 2"
+expect doc d.go ~ "\nline 9"
+expect mb == "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\ta top\n    3\tline 2\n    4\tline 3\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    10\tline 9\n    11\tline 10"
+key cmd-shift-z
+mb-reveal 1
+expect doc d.go ~ "b line 9"
+expect mb == "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\ta top\n    3\tline 2\n    4\tline 3\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    10\tb line 9\n    11\tline 10"
+# the caret went with the redo, to B, after its word
+type "Z"
+expect doc d.go ~ "b Zline 9"
+expect panics == 0
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11

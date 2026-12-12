@@ -1,0 +1,35 @@
+# Reviewer R42 (multibuffer step 2), LOW (the builder's own doubt, attacked):
+# the file title's "N files open" counts records a multibuffer holds, not
+# the person's tabs. The person opened one file; the title says three, and
+# no tab list shows the other two (nor lets them be closed: `close` refuses
+# a file that is not a tab). It should count the person's tabs.
+size 120 22
+loop a.go
+mb-open b.go:3-4 c.go:3-3
+wait mb ~ "// C is"
+expect file-state b.go == "held 1"
+expect file-state c.go == "held 1"
+expect frame !~ "3 files open"
+expect panics == 0
+
+-- a.go --
+package a
+
+// A is the first.
+func A() int {
+	return 1
+}
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}
+-- c.go --
+package c
+
+// C is the third.
+func C() int {
+	return 3
+}

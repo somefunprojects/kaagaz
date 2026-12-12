@@ -1,0 +1,48 @@
+# R95 with R84: the close modal's Discard all discards a tab's unsaved
+# text, never a comment draft. A draft on a line the edit did not touch stays placed
+# there when the file is opened again; one on the discarded text is kept
+# (never lost), shown as having lost its place.
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop a.go
+control open notes.txt
+wait file == notes.txt
+goto "fifth line"
+key cmd-k
+type "about five"
+key esc
+goto "second line"
+type "TYPED "
+select "TYPED"
+key cmd-k
+type "about typed"
+key esc
+expect comment "about five" lines == 5
+expect comment "about typed" lines == 2
+key cmd-w
+expect modal ~ "notes.txt: unsaved"
+discard
+wait file == a.go
+expect file-state notes.txt == "closed 0"
+expect comment "about five" count == 1
+expect comment "about typed" count == 1
+control open notes.txt
+wait file == notes.txt
+wait idle
+expect text !~ "TYPED"
+expect comment "about five" lines == 5
+expect mark "about five" == draft
+expect comment "about typed" lines == none
+expect row 20 ~ "notes.txt:5  about five"
+expect row 21 ~ "notes.txt:2 gone  about typed"
+expect panics == 0
+
+-- a.go --
+package a
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

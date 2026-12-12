@@ -1,0 +1,31 @@
+# Review of the pane, round 2 (adversarial; R36 "nothing is hidden", and the
+# receipt: reviewdoc.Shown.Meta is "the Text of each LineMeta line shown").
+# The code view puts an item's fact line (path, mode change, kind of
+# content) and its reasons on header rows of one line each, cut at the
+# pane's edge: no wrap, no sideways scroll, no sign that more follows. With
+# a pane 50 cells wide and a file name of 60, the row ends inside the path:
+# "mode=0→100644 content=1(text)" is never on the screen. The receipt names
+# the whole line as shown (reviewcomp itemState.meta is the document's
+# text, not what the row painted) and the mark is accepted. The plain text
+# of the review wraps the same line and shows all of it.
+size 100 70
+loop a.go
+
+disk write affine_matrix_transformation_helpers_for_the_geometry_package.go @new
+key ctrl-alt-l
+wait idle
+wait items == 3
+expect code ~ "item: (open) whole file"
+expect code ~ "note: new file, 3 lines"
+# the fact row as the frame has it: all of it is on the screen
+expect frame ~ "new file, 3 lines"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+-- @new --
+package transformations
+
+func Helper() int { return 1 }

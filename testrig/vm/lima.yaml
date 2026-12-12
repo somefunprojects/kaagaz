@@ -1,0 +1,20 @@
+# Lima definition for the kaagaz test rig (scripts/vm picks it up).
+# Ubuntu 24.04 LTS arm64 under Apple Virtualization.framework.
+# plain: no host mounts, no port forwarding, no containerd. The repo goes in
+# as a tar stream (scripts/vm sync), so nothing in the guest can see or write
+# the Mac's tree. Provisioning is testrig/vm/provision.sh, run by `scripts/vm up`.
+vmType: vz
+arch: aarch64
+cpus: 4
+memory: 8GiB
+disk: 20GiB
+plain: true
+mounts: []
+ssh:
+  forwardAgent: false
+  forwardX11: false
+  loadDotSSHPubKeys: false
+propagateProxyEnv: false
+images:
+  - location: https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img
+    arch: aarch64

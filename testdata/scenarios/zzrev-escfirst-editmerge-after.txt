@@ -1,0 +1,16 @@
+# an edit merges two cursors added before the first one: esc still keeps the first
+size 60 10
+editor d.go
+goto "x "
+key right right shift-right shift-right shift-right
+key cmd-d
+key cmd-d
+expect sel == "1:1-1:4 1:4-1:7 2:3-2:6"
+key backspace
+expect text == "\nx \n"
+key esc
+expect sel == 2:3
+
+-- d.go --
+foofoo
+x foo

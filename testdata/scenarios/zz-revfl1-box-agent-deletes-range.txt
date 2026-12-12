@@ -1,0 +1,27 @@
+# fl-comment review: the box is open on line 4 and the agent deletes the
+# lines around it (the file's caret was on the deleted text). Enter keeps
+# what was typed; the caret comes back inside the file, and typing goes
+# to the file, never lost, never into a closed box.
+size 80 16
+loop notes.txt
+goto "fourth line"
+key cmd-k
+expect caret-in == comment
+type "kept"
+agent edit "third line\nfourth line\nfifth line\n" ""
+wait idle
+key enter
+wait idle
+expect caret-in == file
+type "Y"
+expect text ~ "Y"
+expect composing == false
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

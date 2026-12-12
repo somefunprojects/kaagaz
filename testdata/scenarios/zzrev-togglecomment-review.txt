@@ -1,0 +1,24 @@
+# Reviewer (rev-be-comment): cmd-/ in a live excerpt of the review pane
+# comments the file's line, one undo step.
+size 150 40
+redact "[0-9a-f]{12}"
+redact "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d"
+loop
+
+goto "// Point is"
+type "// Edited by hand.\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+code-goto " by hand."
+expect focus == review
+key cmd-/
+expect text ~ "\nEdited by hand.\n// Point is"
+expect modified == true
+key cmd-/
+expect text ~ "\n// Edited by hand.\n// Point is"
+key cmd-z
+key cmd-z
+expect text ~ "\nEdited by hand.\n// Point is"
+expect panics == 0

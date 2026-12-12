@@ -1,0 +1,19 @@
+# The audit's probe (zzbase-gotoline), on the workspace: go to line is an
+# input of the workspace's slot (ui/gotoline.go) since be-goto2, and the
+# bare text view has no slot. The expectation is the probe's.
+size 60 10
+loop a.go
+key ctrl-g
+type "5"
+key enter
+expect sel == 5:1
+
+-- a.go --
+package a
+
+func A() {
+	x := 1
+	return
+}
+
+// tail

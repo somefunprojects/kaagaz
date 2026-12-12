@@ -1,0 +1,63 @@
+# R62: `dt show --refs REF REF...` (what a person types in a terminal, or an
+# agent sends) opens a multibuffer over the references, in the order given,
+# in the review pane's place, with the keys. One reference opens its file.
+# A bad reference (missing, out of range, repeated, overlapping lines of
+# another) refuses the whole request, and the editor stays as it was. (A
+# read that fails after the check, R59a: ui/control_refs_test.go.)
+size 120 30
+loop a.go
+control show c.go:5-6 b.go:2 d.go:1-2
+wait mb ~ "d line 2"
+expect mb == "file: c.go lines 5-6 ↑ ↓ − zoom fold\n    5\tc line 5\n    6\tc line 6\nfile: b.go lines 2-2 ↑ ↓ − zoom fold\n    2\tb line 2\nfile: d.go lines 1-2 ↑ ↓ − zoom fold\n    1\td line 1\n    2\td line 2"
+expect focus == results
+expect mb-caret == "c.go:5"
+expect file == a.go
+# the strip says who asked (the caret put in its first excerpt is not news)
+expect message == "3 references shown (asked from dt show in session rig)"
+
+# the person types in an excerpt: it is the file
+type "X"
+expect doc c.go ~ "Xc line 5"
+
+# bad references: an error naming each, nothing changes
+control try show b.go:1 nope.go:3 c.go:40 b.go:1 c.go:2-4 c.go:3
+expect control-error ~ "4 of 6 references cannot be shown; nothing was shown"
+expect control-error ~ "missing      nope.go:3: no such file"
+expect control-error ~ "out-of-range c.go:40: the file has 10 line(s)"
+expect control-error ~ "overlap      b.go:1: repeats reference 1 (b.go:1)"
+expect control-error ~ "overlap      c.go:3: overlaps reference 5 (c.go:2-4)"
+expect mb == "file: c.go lines 5-6 ↑ ↓ − zoom fold\n    5\tXc line 5\n    6\tc line 6\nfile: b.go lines 2-2 ↑ ↓ − zoom fold\n    2\tb line 2\nfile: d.go lines 1-2 ↑ ↓ − zoom fold\n    1\td line 1\n    2\td line 2"
+expect mb-caret == "c.go:5"
+expect doc c.go ~ "Xc line 5"
+expect focus == results
+expect file == a.go
+
+# one reference: its file, in the file pane, as dt open
+control show d.go:3-4
+wait file == d.go
+expect selected == "d line 3\nd line 4"
+expect mb == "file: c.go lines 5-6 ↑ ↓ − zoom fold\n    5\tXc line 5\n    6\tc line 6\nfile: b.go lines 2-2 ↑ ↓ − zoom fold\n    2\tb line 2\nfile: d.go lines 1-2 ↑ ↓ − zoom fold\n    1\td line 1\n    2\td line 2"
+
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+b line 1
+b line 2
+b line 3
+-- c.go --
+c line 1
+c line 2
+c line 3
+c line 4
+c line 5
+c line 6
+c line 7
+c line 8
+c line 9
+-- d.go --
+d line 1
+d line 2
+d line 3
+d line 4

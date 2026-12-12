@@ -1,0 +1,22 @@
+ a.go  ×   b.go  ×                                            Review ×    Results ×
+
+     ws   b.go             Ln 2, Col 1   agent: idle    ?      Results                 3 excerpts · 3 files live    ?
+
+     1   b1
+     2   b2                                                    a.go lines 2-3                              ↑ ↓ − zoom
+     3   b3                                                      2 a2
+     4   b4                                                      3 a3
+     5
+                                                               b.go lines 2-3                              ↑ ↓ − zoom
+                                                                 2 b2
+   cmd-alt-shift-enter open full file   ctrl-alt-up / ctrl-alt-down more lines               back to results: Results
+-- legend --
+00 fg:dim 7  fg:dim 17  fg:dim 69  fg:dim 82  under:text2 10-19  under:accent 72-84
+02 fg:dim 5-6  fg:dim 27-37  fg:dim 41-51  fg:dim 87-111  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56  keycap:border 115-116
+04 bg:title 60-119
+05 bg:curline 9-59  bg:title 60-119  chevron:down:text2 61-62  scroll:thumb:pill 119  tick-find:square:#474849 119
+06 bg:curline 67-119  caret:accent 67  bar:bad 67  expand:above:dim 60
+07 expand:below:dim 60  tick-find:square:#474849 119
+09 bg:title 60-119  chevron:down:text2 61-62  tick-find:square:#474849 119
+10 expand:above:dim 60
+11 fg:dim 23-36  fg:dim 68-77  fg:warn 93-116

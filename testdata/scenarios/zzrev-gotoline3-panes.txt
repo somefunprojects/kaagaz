@@ -1,0 +1,55 @@
+# Reviewer (be-goto, round 3): ctrl-G where the keys are not the file
+# pane's code: the comment box and the review pane. In the review pane it
+# opens nothing; what is typed next goes where it always went. In the box
+# (keys-fix, R86: the standalone keys are VS Code's, where ctrl-G is go to
+# line) it does what every command does in the box in every keymap: the
+# box is left, its words kept as a draft, and go to line opens.
+size 90 16
+loop a.go
+goto "Helper"
+
+# the comment box has the keys
+key cmd-k
+type "why"
+expect hints ~ "add comment"
+key ctrl-g
+expect composing == false
+expect hints ~ "enter go"
+expect comment "why" count == 1
+type "7"
+key esc
+expect text !~ "7"
+expect text !~ "why"
+
+# go to line open, then cmd-K: the box takes the keys, the input closes
+key ctrl-g
+type "5"
+key cmd-k
+expect hints ~ "add comment"
+expect hints !~ "enter go"
+type "z"
+key esc
+expect text !~ "z"
+expect hints !~ "enter go"
+
+# the review pane has the keys
+key cmd-alt-R
+expect focus == review
+key ctrl-g
+expect hints !~ "enter go"
+type "3"
+key enter
+key cmd-alt-\
+expect focus == file
+expect hints !~ "enter go"
+expect modified == false
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+
+// tail
+func Helper() {}

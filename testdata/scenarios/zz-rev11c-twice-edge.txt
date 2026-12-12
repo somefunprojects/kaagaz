@@ -1,0 +1,15 @@
+# Review 11c (fix-expand). DECISIONS (ui/mbuf, FASTLANE 2): "An edge press
+# grows by min(GrowStep, remaining): it shows only lines no item shows."
+# Two excerpts of c.go with an excerpt of another file between them: the
+# first's bottom edge row counts to the file's end, and one press shows
+# lines 25-26 a second time (the third item shows them already).
+size 120 60
+numbered c.go 100
+numbered d.go 99
+loop c.go
+mb-open c.go:10-11 d.go:1-2 c.go:25-26
+wait mb ~ "line 26"
+expect mb ~ "    11\tline 11\nfile: d.go"
+mb-edge down 1
+expect mb ~ "    24\tline 24\nfile: d.go"
+expect panics == 0

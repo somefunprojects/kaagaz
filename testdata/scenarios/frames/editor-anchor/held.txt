@@ -1,0 +1,11 @@
+   104 line 101
+   105 line 102
+   106 line 103
+   107 line 104
+   108 line 105
+   109 line 106
+   110 line 107
+ Ln 1, Col 1  ·  ● modified  ·  last …
+-- legend --
+00 tick-caret:square:accent 39
+01 scroll:thumb:pill 39

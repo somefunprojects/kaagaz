@@ -1,0 +1,32 @@
+# Review 7 of the save path (R35 bound 4), layer B: the editor was killed
+# inside a save right after the one call that commits, before it had looked
+# at the file that came out from under the name. This is the next start.
+# The name holds the saved text; the file beside it holds what the user had
+# been shown when that save was made, and no program has it open. Bound 3:
+# nothing is said about it, at no moment (it does not differ from what was
+# shown). Bound 2: it is gone without a key, and nothing of a save is left
+# beside the file. (The first seconds it is too young to judge.)
+size 150 6
+editor a.txt
+expect text == "the text that was saved\n"
+expect status !~ "kept"
+expect status !~ "SAVED OVER"
+
+wait disk .dtsave-18b7cb099a9ea3f5-7536a4d8f152c831803f649c391b75f1-b61e696fecddee84998b6876f992f703-0000beef-c ~ "no such file"
+expect status !~ "kept"
+expect status !~ "SAVED OVER"
+expect status !~ "could not be deleted"
+expect modified == false
+expect text == "the text that was saved\n"
+expect disk a.txt == "the text that was saved\n"
+
+# and the editor is as it was: a key reaches the text, a save is a save
+type "x"
+key cmd-s
+wait disk a.txt == "xthe text that was saved\n"
+expect status !~ "kept"
+
+-- a.txt --
+the text that was saved
+-- .dtsave-18b7cb099a9ea3f5-7536a4d8f152c831803f649c391b75f1-b61e696fecddee84998b6876f992f703-0000beef-c --
+on disk

@@ -1,0 +1,206 @@
+# No invisible comment mode, no mode that swallows save (Piyush on the real
+# Mac, 2026-11-21: after a range comment and a second comment on its first
+# line, he clicked the gutter marks open in turn and ended in a comment box
+# nobody could see; the strip said "finish the comment first", and typing,
+# cmd-Z, cmd-S and clicks in the text did nothing). The comment box is not
+# modal any more: a click elsewhere closes it, nothing typed: cancelled,
+# something typed: kept as a draft (its draft mark, "N draft" in the strip,
+# reopened by its mark with the caret at the end, never sent until the
+# person sends), and the click does what it does there.
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+# his sequence: a comment on a range, sent and answered ...
+select "second line\nthird line\nfourth line"
+key cmd-k
+type "range one"
+key ctrl-alt-enter
+wait idle
+agent run 1
+wait idle
+wait mark "range one" == answered
+# ... a second one on the first line of that range, sent and answered
+goto "second line"
+key cmd-k
+type "line two"
+key ctrl-alt-enter
+wait idle
+agent run 1
+wait idle
+wait mark "line two" == answered
+
+
+# each mark opened in turn, then again: boxes open and close, no comment
+# box, the caret stays in the file
+mark click "range one"
+expect box "range one" == open
+expect composing == false
+mark click "line two"
+expect composing == false
+mark click "range one"
+expect composing == false
+mark click "line two"
+expect composing == false
+expect caret-in == file
+expect hints !~ "esc"
+# then type, cmd-Z, cmd-S, a click in the text: all the file's
+goto "fifth line"
+type "X"
+expect line 7 == "Xfifth line"
+key cmd-z
+expect line 7 == "fifth line"
+type "Y"
+key cmd-s
+wait modified == false
+expect disk notes.txt ~ "Yfifth line"
+click 10:16
+expect caret-in == file
+expect sel == 9:10
+expect message !~ "finish the comment"
+
+# a press on the commented line's comment button (beside its marks, where
+# a slightly missed click on a mark lands) opens a box: it is in view,
+# the caret in it
+move 5:20
+button click
+expect composing == true
+expect caret-in == comment
+expect frame ~ "Comment on line 4"
+# a click in the text with nothing typed: the box is gone, nothing kept,
+# the caret where the click was
+click 10:16
+expect composing == false
+expect caret-in == file
+expect sel == 6:10
+expect frame ~ "0 draft"
+
+# something typed and a click out: a draft, its mark, counted, not sent
+goto "sixth line"
+key cmd-k
+type "half a thought"
+click 15:16
+expect composing == false
+expect caret-in == file
+expect sel == 11:10
+expect comment "half a thought" count == 1
+expect comment "half a thought" state == open
+expect mark "half a thought" == draft
+expect box "half a thought" == closed
+expect frame ~ "1 draft"
+# its mark opens it again, the caret at the end of its text
+mark click "half a thought"
+expect composing == true
+expect caret-in == comment
+type ", finished"
+key enter
+expect comment "half a thought, finished" count == 1
+expect comment "half a thought, finished" state == open
+
+# esc: nothing typed cancels; something typed keeps it; esc never deletes
+# a draft (R56)
+goto "eighth line"
+key cmd-k
+key esc
+expect composing == false
+expect message == "Comment cancelled"
+key cmd-k
+type "esc keeps me"
+key esc
+expect composing == false
+expect comment "esc keeps me" count == 1
+expect mark "esc keeps me" == draft
+key esc
+expect comment "esc keeps me" count == 1
+# the comment key again on the draft's line goes on with that draft (no
+# second box, front's ruling 2026-11-21); esc keeps the edit, esc again
+# deletes nothing
+key cmd-k
+expect frame ~ "Draft on line"
+expect frame !~ "Comment on line"
+type " still here"
+key esc
+key down
+key esc
+expect comment "esc keeps me still here" count == 1
+
+# cmd-S in the box saves the file and leaves the box as it was; cmd-Z
+# there undoes in the box, not in the file
+goto "ninth line"
+type "Z"
+expect modified == true
+key cmd-k
+type "abc"
+key cmd-s
+wait modified == false
+expect disk notes.txt ~ "Zninth line"
+expect composing == true
+expect caret-in == comment
+# R60b: the first press goes there, the next makes it
+key cmd-z
+key cmd-z
+expect line 11 == "Zninth line"
+type "def"
+key enter
+expect comment "def" count == 1
+expect comment "abcdef" count == 0
+
+# a key into a box scrolled out of view brings it back into view
+goto "first line"
+key cmd-k
+wheel 6:20 100
+expect frame !~ "Comment on line 1"
+type "q"
+expect frame ~ "Comment on line 1"
+key esc
+expect comment "q" count == 1
+
+# a draft survives switching files: the box open when another file is
+# shown is kept as a draft; back, its mark opens it with its text
+goto "tenth line"
+key cmd-k
+type "across files"
+control open other.txt
+wait file == other.txt
+expect composing == false
+expect comment "across files" count == 1
+control open notes.txt
+wait file == notes.txt
+expect mark "across files" == draft
+mark click "across files"
+expect composing == true
+type "!"
+key enter
+expect comment "across files!" count == 1
+
+# (C) cmd-alt-R (was cmd-2) from an open box: the review gets the keys, what was typed is
+# a draft, and the review's marks (reviewed) work
+goto "third line"
+key cmd-k
+type "before the review"
+key cmd-alt-R
+expect composing == false
+expect focus == review
+expect comment "before the review" count == 1
+wait items >= 1
+expect composing == false
+# a press while a reload is in flight is refused ("Review reloading — mark
+# again after"); under load the reload after the cmd-S above can still run
+wait idle
+code-mark 1
+expect summary Reviewed == 1
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line
+seventh line
+eighth line
+ninth line
+tenth line
+-- other.txt --
+another file

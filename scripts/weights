@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# scripts/weights [JSON...] — regenerate scripts/check.weights, the per-test seconds that balance
+# check fast's shards. With no arguments it measures each sharded package (ui, embed) through
+# scripts/bprobe (queued on the machine-wide check lock): `go test -short -count=1 -json`. With
+# arguments ([--whole] JSON...) it reads those `go test -json` outputs instead. Every top-level test that passed,
+# failed or skipped gets a line (at least 0.1 s), so check fast can count the tests added since, which have
+# no weight (its WARNING says to run this). A test the input has no time for keeps its old
+# line. Commit the result.
+set -eu
+cd "$(dirname "$0")/.."
+pkgs=${WEIGHTS_PKGS:-ui embed}
+# whole=1: the input is whole-package runs (no -run) of this very checkout, so a test go test -list
+# names that never ran was skipped by name. True when this script measures; --whole says so for
+# given JSON. Otherwise absence proves nothing (a -run filter, another commit) and adds no line.
+whole=0
+if [ "${1:-}" = --whole ]; then
+	whole=1
+	shift
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if [ $# -eq 0 ]; then
+	whole=1
+	for p in $pkgs; do
+		echo "weights: measuring $p (scripts/bprobe; waits for the check lock)" >&2
+		scripts/bprobe "./$p" . -short -count=1 -json -timeout 120m >"$tmp/$(echo "$p" | tr / _).json" || true # a failing test still has its time
+	done
+	set -- "$tmp"/*.json
+fi
+mod=$(go list -m)
+cat "$@" | jq -R -r --arg mod "$mod" '
+	fromjson? | select((.Action == "pass" or .Action == "fail" or .Action == "skip") and .Test != null and (.Test | contains("/") | not) and .Elapsed != null)
+	| [(.Package | ltrimstr($mod) | ltrimstr("/") | if . == "" then "." else . end), .Test, .Elapsed] | @tsv' |
+	awk -F'\t' '{ s = $3 + 0; if (s < 0.1) s = 0.1; printf "%s %s %.1f\n", $1, $2, s }' |
+	sort -k1,1 -k3,3rn -k2,2 >"$tmp/lines"
+if [ ! -s "$tmp/lines" ]; then
+	echo "weights: no test times in the input; scripts/check.weights unchanged" >&2
+	exit 1
+fi
+# a package whose run passed whole: a test go test -list names that never ran was skipped by name
+# (each package's zz_skips_test.go TestMain) and costs nothing in check, so it weighs 0.1 s. A
+# package that failed or panicked adds none (a test it never reached keeps its old line, below).
+cat "$@" | jq -R -r --arg mod "$mod" 'fromjson? | select(.Action == "pass" and .Test == null and .Package != null)
+	| .Package | ltrimstr($mod) | ltrimstr("/") | if . == "" then "." else . end' | sort -u >"$tmp/passed"
+[ $whole = 1 ] || : >"$tmp/passed" # not whole runs of this checkout: absence proves nothing
+while read -r p; do
+	[ -n "$p" ] || continue
+	go test -short -list . "./$p" 2>/dev/null | grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$' |
+		awk -v p="$p" 'NR == FNR { if ($1 == p) have[$2] = 1; next } !($1 in have) { print p, $1, "0.1" }' "$tmp/lines" - >>"$tmp/lines"
+done <"$tmp/passed"
+# an old line the input has no time for keeps its weight: a package not measured (one package
+# at a time), or a test a panic or timeout never reached. A line for a test since deleted only
+# lingers: weights are looked up by the names go test -list gives, so it is never used.
+awk 'NR == FNR { seen[$1 " " $2] = 1; next } !/^#/ && NF >= 3 && !(($1 " " $2) in seen)' "$tmp/lines" scripts/check.weights >>"$tmp/lines"
+sort -k1,1 -k3,3rn -k2,2 -o "$tmp/lines" "$tmp/lines"
+{
+	echo "# scripts/check fast: seconds per top-level test of the sharded packages, to balance the shards"
+	echo "# ($(date +%Y-%m-%d), load $(uptime | awk -F'load averages?: ' '{print $2}' | awk '{print $1}' | tr -d ,), scripts/weights). Only balance depends on it: a test missing here weighs 1 s, still runs, and is counted in check fast's WARNING."
+	echo "# Format: PKG TEST SECONDS (top-level Elapsed of a \`go test -short -count=1 -json\` run), every test (at least 0.1 s)."
+	cat "$tmp/lines"
+} >scripts/check.weights
+echo "weights: $(wc -l <"$tmp/lines" | tr -d ' ') tests in scripts/check.weights; per package, total seconds:" >&2
+awk '{ t[$1] += $3; n[$1]++ } END { for (p in t) printf "  %s %d tests, %.0f s\n", p, n[p], t[p] }' "$tmp/lines" >&2

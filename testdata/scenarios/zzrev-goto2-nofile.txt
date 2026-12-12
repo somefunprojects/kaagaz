@@ -1,0 +1,13 @@
+# Reviewer (be-goto2): no file open in the workspace. ctrl-G opens
+# nothing it cannot use, or says one line; nothing panics; typed digits
+# and enter change nothing.
+size 60 10
+loop
+key ctrl-g
+type "3"
+key enter
+key ctrl-g
+key ctrl-g
+type "x"
+key esc
+expect panics == 0

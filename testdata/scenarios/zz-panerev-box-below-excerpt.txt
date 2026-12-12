@@ -1,0 +1,48 @@
+# Review of the pane (adversarial; R33: "the review pane follows the same
+# rule"): a comment whose range starts on a line an excerpt shows and ends
+# below the excerpt. Its mark is in the excerpt; a press on it must show the
+# comment there. Today the press flips the mark to "open" and the pane shows
+# nothing: the box is under the range's last line, which the excerpt does
+# not hold (it opens in the file's tab only, possibly out of view).
+size 150 60
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "func Two"
+type "// changed by hand\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+# a comment from the changed line down to far below the excerpt
+goto "// changed by hand"
+key shift-down x12
+key cmd-k
+type "long range"
+key enter
+wait idle
+mark code-click "long range"
+expect box "long range" == open
+expect code ~ "┆"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }
+
+func F4() int { return 4 }
+
+func F5() int { return 5 }
+
+func F6() int { return 6 }
+
+func F7() int { return 7 }
+
+func F8() int { return 8 }
+
+func F9() int { return 9 }

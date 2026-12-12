@@ -1,0 +1,34 @@
+# Reviewer (rev3-fl2-box): the same window as
+# zz-rev3fl2-box-sent-emptied-deleted: a draft opened in the box while a
+# send waits for its save is sealed while in the box. Text typed there and
+# a click out: writeDraft's EditBody is refused (the comment is sent, not
+# open), parkComposer says "draft not kept" and closes the box: what was
+# typed is only in a log line, nowhere the person can see or get it back.
+# Typed text is never lost (no modal box: a click out keeps it).
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "second line"
+key cmd-k
+type "first words"
+key enter
+goto "fourth line"
+type "x"
+goto "second line"
+key ctrl-alt-enter ctrl-alt-shift-k
+wait idle
+expect comment "first words" state == sent
+key end
+type " and more i typed"
+click 8:30
+expect composing == false
+expect comment "first words and more i typed" count == 1
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

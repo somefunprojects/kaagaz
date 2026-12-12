@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# scripts/stage2-l0 OUTDIR [FIXTURE ...] — Stage 2 L0 baseline: where the
+# review load's time goes, per fixture (notes/experiments/
+# review-boring-first-advice-2026-11-26.md, "Stage 2 L0 baseline").
+#
+# Per fixture (a git working tree; the review is its uncommitted changes
+# against HEAD; default the five under $FIXTURES, ~/.cache/kaagaz/fixtures, made by
+# scripts/bigrepo-fixtures; genproto-apiv2 runs only if named, it is slow):
+#   1. review/changeset TestZZStage2Phases, RUNS runs (default 3) in one
+#      process: the loader's calls (ui/review.go) one after another, each
+#      phase's wall and CPU (getrusage) time. The table shows the median run
+#      (by total wall). CPU profile: OUTDIR/NAME.cpu; finish's and
+#      reviewdoc's parts are split from it (CPU, sampled; "cum" of the named
+#      functions under that phase's label).
+#   2. ui TestZZBigrepoBench, one run, review mode: first_rows_ms (New -> a
+#      frame painting review rows) and page1_ms (New -> `kgz review text`
+#      page 1's text, asked as soon as the loaded review is shown;
+#      page1_text_ms is making the text alone).
+# KAAGAZ_PHASES_SHARE=0: the loader's path before Stage 2 L1 (each Go file
+# parsed twice: Split and the document build each parse it).
+# Output: OUTDIR/table.md (fixed columns), OUTDIR/NAME.phases.json, NAME.ui.json.
+# Machine-wide: run it alone (no scripts/check fast at the same time).
+set -euo pipefail
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+[ $# -ge 1 ] || { sed -n '2,20p' "$0"; exit 0; }
+out=$1; shift
+mkdir -p "$out"; out=$(cd "$out" && pwd)
+fx=${FIXTURES:-$HOME/.cache/kaagaz/fixtures}
+runs=${RUNS:-3}
+here=$(cd "$(dirname "$0")/.." && pwd)
+specs=("$@")
+[ ${#specs[@]} -gt 0 ] || specs=("$fx/kaagaz-owner" "$fx/genproto-regen" "$fx/bun-restructure" "$fx/bun-zig2rust")
+export GOFLAGS=-trimpath GOROOT=$(go env GOROOT)
+(cd "$here" && go test -c -o "$out/changeset.test" ./review/changeset && go test -c -o "$out/ui.test" ./ui)
+sha=$(git -C "$here" rev-parse --short HEAD)
+cum() { # PHASE REGEX: CPU ms (cum, max over matching functions) under label phase=PHASE
+	go tool pprof -tagfocus="phase=^$1\$" -top -cum -nodecount=100000 "$out/changeset.test" "$out/$name.cpu" 2>/dev/null |
+		grep -E "$2" | awk '{v=$4; if (v ~ /ms$/) {sub(/ms$/,"",v)} else {sub(/s$/,"",v); v=v*1000}; if (v+0>m) m=v+0} END {printf "%d", m}'
+}
+for f in "${specs[@]}"; do
+	name=$(basename "$f")
+	[ -d "$f/.git" ] || [ -f "$f/.git" ] || { echo "$name: no fixture at $f (scripts/bigrepo-fixtures)"; continue; }
+	echo "== $name" >&2
+	sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $1, $2, $3}' >"$out/$name.load" || uptime | sed 's/.*averages*: *//' >"$out/$name.load"
+	(cd "$out" && KAAGAZ_PHASES=$f KAAGAZ_PHASES_RUNS=$runs KAAGAZ_PHASES_OUT=$out/$name.phases.json KAAGAZ_PHASES_CPU=$out/$name.cpu \
+		./changeset.test -test.run '^TestZZStage2Phases$' -test.timeout 60m >"$out/$name.phases.log" 2>&1) || { tail -5 "$out/$name.phases.log"; exit 1; }
+	(cd "$here/ui" && KAAGAZ_BIGREPO=$f KAAGAZ_BIGREPO_OUT=$out/$name.ui.json \
+		"$out/ui.test" -test.run '^TestZZBigrepoBench$' -test.timeout 60m >"$out/$name.ui.log" 2>&1) || { tail -5 "$out/$name.ui.log"; exit 1; }
+	printf '%s diffcore=%s renames=%s gitreads=%s loadSides=%s analyze=%s study=%s coverage=%s gounitsSplit=%s\n' "$name" \
+		"$(cum finish 'diffcore\.')" "$(cum finish 'pairRenames$')" "$(cum finish 'gitobj\.\(\*Store\)\.Read$')" "$(cum finish 'changeset\.loadSides$')" \
+		"$(cum reviewdoc 'gounits\.Analyze$')" "$(cum reviewdoc 'reviewdoc\.study$')" "$(cum reviewdoc 'reviewdoc\.coverage$')" \
+		"$(cum gounits 'gounits\.Split$')" >"$out/$name.cpuparts"
+done
+python3 - "$out" "$sha" "$runs" "${specs[@]}" >"$out/table.md" <<'PY'
+import json, os, sys
+out, sha, runs, specs = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4:]
+share = os.environ.get("KAAGAZ_PHASES_SHARE", "")
+print(f"HEAD {sha}; median of {runs} in-process runs (by total wall); CPU = process getrusage over the phase; compare CPU and shares, not wall (wall swings with machine load)" + ("; KAAGAZ_PHASES_SHARE=0 (Go files parsed twice, the old path)" if share == "0" else "") + "\n")
+print("| fixture | phase | wall ms | cpu ms | % of total wall | first rows ms | text page 1 ms |")
+print("|---|---|--:|--:|--:|--:|--:|")
+parts = []
+for f in specs:
+    n = os.path.basename(f)
+    try:
+        allruns = json.load(open(f"{out}/{n}.phases.json"))
+        ui = json.load(open(f"{out}/{n}.ui.json"))
+    except OSError:
+        continue
+    allruns.sort(key=lambda r: r[-1]["wall_ms"])
+    r = allruns[len(allruns) // 2]
+    tot = r[-1]["wall_ms"]
+    for i, p in enumerate(r):
+        fr = f'{ui["first_rows_ms"]:.0f}' if i == 0 else ""
+        pg = f'{ui["page1_ms"]:.0f} (text {ui["page1_text_ms"]:.0f})' if i == 0 else ""
+        if i == 0:
+            try:
+                print(f'| {n} | load average at start: {open(f"{out}/{n}.load").read().strip()} | | | | | |')
+            except OSError:
+                pass
+        print(f'| {n} | {p["name"]}{" ("+p["extra"]+")" if p.get("extra") else ""} | {p["wall_ms"]:.0f} | {p["cpu_ms"]:.0f} | {100*p["wall_ms"]/tot:.0f}% | {fr} | {pg} |')
+    try:
+        parts.append(open(f"{out}/{n}.cpuparts").read().strip())
+    except OSError:
+        pass
+print("\nCPU-profile split (ms, summed over the runs, sampled; finish: diffcore, renames, git object reads, loadSides; reviewdoc: gounits.Analyze inside study; coverage; gounits: Split):\n")
+for p in parts:
+    print("    " + p)
+PY
+cat "$out/table.md"

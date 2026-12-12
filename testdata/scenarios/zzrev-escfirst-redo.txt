@@ -1,0 +1,31 @@
+# redo of a multi-cursor edit, after the caret went elsewhere: esc keeps the cursor
+# the edit was made from (the first), not the top one
+size 60 10
+editor a.go
+goto "return"
+key cmd-alt-up
+key cmd-alt-up
+type "Z"
+expect line 5 == "	Zreturn"
+key esc
+expect sel == 5:3
+key cmd-up
+key cmd-z
+expect line 5 == "	return"
+key esc
+key cmd-up
+key cmd-shift-z
+expect line 5 == "	Zreturn"
+expect sel == "3:6 4:3 5:3"
+key esc
+expect sel == 5:3
+
+-- a.go --
+package a
+
+func A() {
+	x := 1
+	return
+}
+
+// tail

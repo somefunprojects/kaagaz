@@ -1,0 +1,15 @@
+     3 third line
+     4 fourth line
+         you · sent · agent working
+          by the button
+         Comment on line 4 of notes.txt
+
+
+     5 fifth line
+-- legend --
+04 tick-comment:square:accent 39
+05 bg:pending 7-17  bar:accent 6  bar:warn 6  mark:disc:accent 1  scroll:thumb:pill 39
+06 fg:accent 9-34  rule:accent 7
+07 fg:accent 10-22  rule:accent 7
+08 fg:warn 9-38
+09 bg:curline 8-37  caret:accent 10

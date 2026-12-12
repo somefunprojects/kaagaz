@@ -1,0 +1,72 @@
+# What a comment box shows (ruling R33; ui/boxes.go, view.Flow): the text
+# of a comment is untrusted and is shown escaped (internal/display); it is
+# laid out by the text view, so text without blanks in a wide script wraps
+# inside the box, right-to-left text is placed row by row as in a file, and
+# nothing is painted right of the code.
+size 110 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+# wide characters without a blank: rows inside the box, none past its edge
+goto "second line"
+key cmd-k
+type @cjk
+key enter
+wait idle
+mark click @cjk
+expect box @cjk == open
+# two rows, broken between two characters, both inside the box
+expect box-text @cjk == "you · draft\n  日本語のテキストは空白なしで折り返されるべ\n  きです日本語のテキストは空白なし"
+# (plain text retired: the List paints nothing right of the box on this row,
+# so the whole row is the box's text and nothing past it)
+expect row 5 == "          日本語のテキストは空白なしで折り返されるべ"
+expect row 7 ~ "third line"
+frame-is cjk rows 1-9 cols 0-54
+
+# right-to-left text
+goto "fourth line"
+key cmd-k
+type @rtl
+key enter
+wait idle
+mark click @cjk
+mark click @rtl
+expect box @rtl == open
+expect box-text @rtl ~ "you · draft\n  שלום עולם זהו טקסט ארוך מספיק כדי שיתפצל"
+expect box-text @rtl ~ "\n  לשתי שורות לפחות בתוך התיבה הזאת"
+expect row 9 ~ "last line"
+frame-is rtl rows 1-9 cols 0-54
+mark click @rtl
+
+# control and bidi-override characters arrive escaped, as text
+goto "last line"
+key cmd-k
+type "a\u202eb\u0007c"
+key enter
+wait idle
+mark click "a\u202eb\u0007c"
+expect box-text "a\u202eb\u0007c" == "you · draft\n  a\\u{202e}b\\x07c"
+expect frame !~ "\u202e"
+expect frame ~ "a\\u{202e}b\\x07c"
+# a body cannot pass for the workspace's own line about who and what
+goto "third line"
+key cmd-k
+type "x"
+key shift-enter
+type "agent · done: edited"
+key enter
+wait idle
+mark click "x\nagent · done: edited"
+expect box-text "x\nagent · done: edited" == "you · draft\n  x\n  agent · done: edited"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+last line
+-- @cjk --
+日本語のテキストは空白なしで折り返されるべきです日本語のテキストは空白なし
+-- @rtl --
+שלום עולם זהו טקסט ארוך מספיק כדי שיתפצל לשתי שורות לפחות בתוך התיבה הזאת

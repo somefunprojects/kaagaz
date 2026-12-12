@@ -1,0 +1,68 @@
+# mb.enterFile (cmd-alt-shift-enter; tabs-a, was R51(4) in place) shows the
+# excerpt's file in its tab in the file side, the caret at the same
+# offsets, with the keys. Back (ctrl-minus) shows the results
+# tab again as it was, its caret where it was. A double-click on an
+# excerpt's head does the same. In the file, cmd-Z is that file's. Undo's
+# way to an edit no excerpt shows still enters in place (mb-undo-outside).
+size 120 30
+loop d.go
+mb-open d.go:3-4 d.go:12-13
+wait mb == "file: d.go lines 3-4 ↑ ↓ − zoom fold\n    3\tline 3\n    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tline 12\n    13\tline 13"
+mb-goto "line 12"
+key right
+key right
+# the caret's excerpt was brought into view (mb-goto): the view starts at
+# its head
+expect mb == "    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tline 12\n    13\tline 13"
+key cmd-alt-shift-enter
+expect focus == file
+expect file == d.go
+frame-is entered
+type "Q"
+expect doc d.go ~ "liQne 12"
+# cmd-Z in the file is the file's: Q goes
+key cmd-z
+expect doc d.go ~ "\nline 12\n"
+type "Q"
+# back: the excerpts as they were, scrolled as they were, the caret where
+# it was
+key ctrl--
+expect focus == results
+expect mb == "    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tliQne 12\n    13\tline 13"
+frame-is back
+type "R"
+expect doc d.go ~ "liRQne 12"
+# a double-click on the first excerpt's head enters its file too
+mb-reveal 1
+frame
+mb-head-double 1
+expect focus == file
+expect file == d.go
+key ctrl--
+expect focus == results
+# back goes on through the one history (nav.back, keys-nav): the file the
+# results were opened from
+key ctrl--
+expect focus == file
+expect panics == 0
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20

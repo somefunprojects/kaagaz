@@ -1,0 +1,38 @@
+# Reviewer (rev3-fl2-box): emptying a box deletes through writeDraft ->
+# removeComment -> Book.Delete, which does not check the comment's state.
+# ctrl-alt-enter waits for the saves before it seals (finishSend at a later
+# frame); a draft opened in the box in that window (ctrl-alt-shift-K, or a click
+# on its mark, before the save lands) is sealed and sent while in the box.
+# Emptying the box then deletes a SENT comment, and the batch the agent
+# has refers to a comment that is gone. A sent comment is never deleted
+# by emptying (only a draft is: R56).
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "second line"
+key cmd-k
+type "keep me"
+key enter
+expect comment "keep me" count == 1
+goto "fourth line"
+type "x"
+goto "second line"
+# send (waits for the save), and the draft opened in the box at once
+key ctrl-alt-enter ctrl-alt-shift-k
+wait idle
+expect comment "keep me" state == sent
+key cmd-a
+key backspace
+click 8:30
+expect composing == false
+expect comment "keep me" count == 1
+expect comment "keep me" state == sent
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

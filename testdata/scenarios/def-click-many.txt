@@ -1,0 +1,39 @@
+# Several definitions (an interface method's) open as a multibuffer (R62)
+# with the keys; back returns to the file. None, or outside the workspace,
+# is one line saying so, with the answer's notes; nothing opens.
+size 100 20
+loop a.go
+lookup def b.go:3:6 c.go:3:6
+click 5:13 cmd
+wait mb ~ "file: c.go"
+expect mb ~ "file: b.go lines 3-3"
+expect focus == results
+expect message == "2 definitions of Helper"
+key ctrl--
+expect focus == file
+expect file == a.go
+
+lookup none gopls is loading
+click 5:13 cmd
+wait message == "no definition found for Helper · gopls is loading"
+expect file == a.go
+
+lookup def ext:/usr/local/go/src/fmt/print.go:10
+click 5:13 cmd
+wait message ~ "Helper defined outside workspace: /usr/local/go/src/fmt/print.go:10 (not opened)"
+expect file == a.go
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+-- b.go --
+package a
+
+func Helper() {}
+-- c.go --
+package a
+
+func Helper() {} // the other build

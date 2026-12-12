@@ -1,0 +1,81 @@
+# corpus case 15-comments-across-files (pinned 4db7e8e), rendered with root /home/dev/doctalk
+# route acp: session/prompt with one text block (the rich text), then resource_link file:///home/dev/doctalk/agentport/textsink/textsink.go file:///home/dev/doctalk/comments/types.go file:///home/dev/doctalk/agentport/port.go
+# route harness: Prompt.Text (the rich text) and Prompt.Files agentport/textsink/textsink.go:160 comments/types.go:98 agentport/port.go:82
+# route text: the compact text, typed into the terminal or put on the clipboard; ends handed over
+# ---- compact text (route text), 22 lines
+[note: naming pass on the text route; keep the promises numbered as they are]
+agentport/textsink/textsink.go:160-163 (c_9e3779b1)
+> }
+> 
+> // state sets what the route can say of a session: handed over while it is
+> // claimed (promise 3), disconnected if its holder says so, otherwise idle
+| Say here that idle does not mean the agent is idle, only that the terminal is free.
+
+comments/types.go:98-102 (c_3c6ef362)
+> 	// HandedOver: given to something that cannot report arrival (text typed
+> 	// into a terminal, the clipboard). Final: nothing more will be heard of
+> 	// it on its route, it is never resent, and its comments stay Sent until
+> 	// a human resolves or reopens them. It is never "delivered".
+> 	HandedOver DeliveryState = "handed-over"
+| Rename HandedOver to TypedOrCopied? "handed over" reads like delivered to people who skim.
+
+agentport/port.go:82-84 (c_daa66d13)
+> type Port interface {
+> 	// Sessions lists the sessions that can be addressed now.
+> 	Sessions(ctx context.Context) ([]SessionInfo, error)
+| List the three routes in the Port doc comment with one line each.
+End with one line per comment: <id>: done|reply|declined | note. Questions get a reply, not an edit. Paths are relative to /home/dev/doctalk.
+# ---- rich text (routes acp and harness; route text when set to rich), 53 lines
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/dev/doctalk`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_78dde6c4" comments="3" note="naming pass on the text route; keep the promises numbered as they are">
+
+<comment id="c_9e3779b1" file="agentport/textsink/textsink.go" lines="160-163" status="current">
+<code_as_commented>
+```go
+}
+
+// state sets what the route can say of a session: handed over while it is
+// claimed (promise 3), disconnected if its holder says so, otherwise idle
+```
+</code_as_commented>
+<ask>Say here that idle does not mean the agent is idle, only that the terminal is free.</ask>
+</comment>
+
+<comment id="c_3c6ef362" file="comments/types.go" lines="98-102" status="current">
+<code_as_commented>
+```go
+	// HandedOver: given to something that cannot report arrival (text typed
+	// into a terminal, the clipboard). Final: nothing more will be heard of
+	// it on its route, it is never resent, and its comments stay Sent until
+	// a human resolves or reopens them. It is never "delivered".
+	HandedOver DeliveryState = "handed-over"
+```
+</code_as_commented>
+<ask>Rename HandedOver to TypedOrCopied? "handed over" reads like delivered to people who skim.</ask>
+</comment>
+
+<comment id="c_daa66d13" file="agentport/port.go" lines="82-84" status="current">
+<code_as_commented>
+```go
+type Port interface {
+	// Sessions lists the sessions that can be addressed now.
+	Sessions(ctx context.Context) ([]SessionInfo, error)
+```
+</code_as_commented>
+<ask>List the three routes in the Port doc comment with one line each.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_9e3779b1, c_3c6ef362, c_daa66d13.
+</how_to_answer>
+</review>

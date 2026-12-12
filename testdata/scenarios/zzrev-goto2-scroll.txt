@@ -1,0 +1,140 @@
+# Reviewer (be-goto2): the jump scrolls the line into view, far down and
+# back up, and with wrap on (long lines wrapped into many rows).
+size 60 12
+loop a.txt
+key ctrl-g
+type "100"
+key enter
+expect sel == 100:1
+frame
+expect frame ~ "L100 text"
+key ctrl-g
+type "3"
+key enter
+expect sel == 3:1
+frame
+expect frame ~ "L003 text"
+expect frame !~ "L100"
+expect modified == false
+expect panics == 0
+-- a.txt --
+L001 text
+L002 text
+L003 text
+L004 text
+L005 text
+L006 text
+L007 text
+L008 text
+L009 text
+L010 text
+L011 text
+L012 text
+L013 text
+L014 text
+L015 text
+L016 text
+L017 text
+L018 text
+L019 text
+L020 text
+L021 text
+L022 text
+L023 text
+L024 text
+L025 text
+L026 text
+L027 text
+L028 text
+L029 text
+L030 text
+L031 text
+L032 text
+L033 text
+L034 text
+L035 text
+L036 text
+L037 text
+L038 text
+L039 text
+L040 text
+L041 text
+L042 text
+L043 text
+L044 text
+L045 text
+L046 text
+L047 text
+L048 text
+L049 text
+L050 text
+L051 text
+L052 text
+L053 text
+L054 text
+L055 text
+L056 text
+L057 text
+L058 text
+L059 text
+L060 text
+L061 text
+L062 text
+L063 text
+L064 text
+L065 text
+L066 text
+L067 text
+L068 text
+L069 text
+L070 text
+L071 text
+L072 text
+L073 text
+L074 text
+L075 text
+L076 text
+L077 text
+L078 text
+L079 text
+L080 text
+L081 text
+L082 text
+L083 text
+L084 text
+L085 text
+L086 text
+L087 text
+L088 text
+L089 text
+L090 text
+L091 text
+L092 text
+L093 text
+L094 text
+L095 text
+L096 text
+L097 text
+L098 text
+L099 text
+L100 text
+L101 text
+L102 text
+L103 text
+L104 text
+L105 text
+L106 text
+L107 text
+L108 text
+L109 text
+L110 text
+L111 text
+L112 text
+L113 text
+L114 text
+L115 text
+L116 text
+L117 text
+L118 text
+L119 text
+L120 text

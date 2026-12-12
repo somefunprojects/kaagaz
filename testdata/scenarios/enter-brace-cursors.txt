@@ -1,0 +1,29 @@
+# Several cursors (be-enter, promise 4): each gets its own line's rule, all
+# in one undo step. A paste of several lines after an opener is not an enter:
+# it is inserted as it is.
+size 60 12
+editor a.go
+goto "{"
+key right
+key cmd-alt-down
+expect sel == "1:11 2:8"
+key enter
+expect line 1 == "func A() {"
+expect line 2 == "\t"
+expect line 3 == "\tx := 1"
+expect line 4 == "\t"
+expect sel == "2:2 4:2"
+key cmd-z
+expect text == "func A() {\n\tx := 1\n\treturn\n}\n"
+key esc
+goto "{"
+key right
+paste "y\nz"
+expect line 1 == "func A() {y"
+expect line 2 == "z"
+
+-- a.go --
+func A() {
+	x := 1
+	return
+}

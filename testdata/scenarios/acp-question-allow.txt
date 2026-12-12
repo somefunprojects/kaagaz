@@ -1,0 +1,29 @@
+# An agent's permission request (EvQuestion) over dt's ACP route: the strip
+# names it and the file the request is about (its own tool call's location,
+# not the last place the agent reported), the tray shows it, the keys are
+# offered; ctrl-alt-Y allows once and the agent goes on (it edits the file).
+acp ask
+size 140 30
+loop
+wait agentline ~ "ready"
+goto "func (r Rect) Area"
+key cmd-k
+type "edit if allowed"
+key ctrl-alt-enter
+wait question ~ "agent asks: Edit geometry.go"
+expect question ~ " · on geometry.go:21"
+expect question !~ "last at"
+expect tray-note ~ "on geometry.go:21"
+expect agentline ~ "agent asks: Edit geometry.go"
+expect hints ~ "ctrl-alt-Y allow once | ctrl-alt-shift-N deny"
+expect tray-note ~ "agent asks: Edit geometry.go"
+expect tray-note ~ "ctrl-alt-Y allows once"
+expect comment "edit if allowed" delivery == delivered
+key ctrl-alt-y
+wait comment "edit if allowed" delivery == done
+expect message == "allowed once: Edit geometry.go"
+expect question == ""
+expect hints !~ "allow once"
+wait disk geometry.go ~ "// edited with permission"
+expect agentline == "agent (fake-acp): ready"
+expect panics == 0

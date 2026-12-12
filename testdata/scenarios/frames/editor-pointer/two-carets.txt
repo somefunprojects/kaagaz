@@ -1,0 +1,9 @@
+     1 fXoo bar baz
+     2 sXecond line
+     3
+
+
+ Ln 2, Col 3  ·  2 cursors  ·  ● modi…
+-- legend --
+00 caret:accent 9
+01 bg:curline 7-39  caret:accent 9

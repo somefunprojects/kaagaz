@@ -1,0 +1,55 @@
+# Piyush's walk-through (R51, R52, R110): mb-open over A, B, C; edit A and B;
+# enter B: cmd-Z undoes B's edit in one press; back; edit C; cmd-Z undoes C's
+# edit in one press; cmd-Z goes to A's edit and undoes it in one press,
+# highlighting the change. B's file is unchanged by the last two presses.
+size 120 12
+loop a.go
+mb-open a.go:2-3 b.go:2-3 c.go:2-3
+wait mb ~ "file: a.go"
+mb-goto "a2"
+type "A "
+mb-goto "b2"
+type "B "
+expect doc a.go == "a1\nA a2\na3\na4\n"
+expect doc b.go == "b1\nB b2\nb3\nb4\n"
+
+# enter B (tabs-a: its file tab): one press undoes B's edit
+key cmd-alt-shift-enter
+expect focus == file
+expect file == b.go
+key cmd-z
+expect doc b.go == "b1\nb2\nb3\nb4\n"
+expect doc a.go == "a1\nA a2\na3\na4\n"
+key ctrl--
+expect mb ~ "file: b.go"
+
+# edit C; first press undoes it
+mb-goto "c2"
+type "C "
+expect doc c.go == "c1\nC c2\nc3\nc4\n"
+key cmd-z
+expect doc c.go == "c1\nc2\nc3\nc4\n"
+
+# A: first press goes there, undoes it, and highlights
+key cmd-z
+expect doc a.go == "a1\na2\na3\na4\n"
+expect mb ~ "a2"
+frame-is goneToA
+expect doc b.go == "b1\nb2\nb3\nb4\n"
+expect doc c.go == "c1\nc2\nc3\nc4\n"
+expect panics == 0
+-- a.go --
+a1
+a2
+a3
+a4
+-- b.go --
+b1
+b2
+b3
+b4
+-- c.go --
+c1
+c2
+c3
+c4

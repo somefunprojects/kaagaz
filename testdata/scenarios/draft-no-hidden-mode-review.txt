@@ -1,0 +1,70 @@
+# No invisible comment mode, in the review pane's code view (Piyush,
+# 2026-11-21): a press on a removed row opens the comment box in the file
+# pane; a press on a mark only opens or closes its box. Whatever opened the
+# box, it is in view with the caret in it, and a press elsewhere (the review
+# included) closes it: nothing typed, cancelled; something typed, a draft.
+size 150 60
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "func Two"
+key shift-down x2
+key backspace
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+expect code ~ "  − \tfunc Two() int { return 2 }"
+
+# a comment on the removed line, added
+code-removed "func Two"
+expect composing == true
+expect caret-in == comment
+expect frame ~ "Comment on removed line 5"
+type "why is Two gone?"
+key enter
+wait idle
+expect mark "why is Two gone?" == draft
+# its mark, pressed in turn: its box opens and closes, no comment box
+mark code-click "why is Two gone?"
+expect box "why is Two gone?" == open
+expect composing == false
+mark code-click "why is Two gone?"
+expect box "why is Two gone?" == closed
+expect composing == false
+expect message !~ "finish the comment"
+
+# a press on the removed row again opens the box (in view, the caret in
+# it); a press back in the review with nothing typed cancels it, and the
+# review has the keys
+code-removed "func Two"
+expect composing == true
+expect caret-in == comment
+mark code-click "why is Two gone?"
+expect composing == false
+expect focus == review
+expect caret-in == review
+expect box "why is Two gone?" == open
+expect comment "why is Two gone?" count == 1
+
+# typed, then cmd-S (saves; the box stays), then a press in the review:
+# kept as a draft on the removed line
+code-removed "func Two"
+type "and Three?"
+key cmd-s
+expect composing == true
+mark code-click "why is Two gone?"
+expect composing == false
+expect comment "and Three?" count == 1
+expect mark "and Three?" == draft
+expect frame ~ "2 draft"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }

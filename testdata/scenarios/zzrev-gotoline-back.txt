@@ -1,0 +1,32 @@
+# Reviewer (be-goto): go to the line the caret is already on moves nothing,
+# so it leaves no step back that goes nowhere; and two jumps step back one
+# at a time to where each started.
+size 90 14
+loop a.go
+goto "Helper"
+expect sel == 4:2
+key ctrl-g
+type "4:2"
+key enter
+expect sel == 4:2
+expect hints !~ "back"
+key ctrl-g
+type "8"
+key enter
+key ctrl-g
+type "1"
+key enter
+expect sel == 1:1
+key ctrl--
+expect sel == 8:1
+key ctrl--
+expect sel == 4:2
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+
+// tail
+func Helper() {}

@@ -1,0 +1,19 @@
+OpenDir /w/
+Fstatat f.txt
+Fstat 3
+Fstatfs
+Fstatat f.txt
+Openat TEMP 2
+Fstat 4
+TryLock 4 false
+Pwrite 4 @0 +67
+FullSync 4
+Fstat 4
+Fstatat f.txt
+Renameat TEMP f.txt 1
+FullSync 3
+Fstat 4
+Pread 4 @0
+Pread 4 @67
+Fstat 4
+Fstatat f.txt

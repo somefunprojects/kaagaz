@@ -1,0 +1,34 @@
+# Review (revmbms): the person grows an excerpt, puts the caret on a grown
+# line, and shrinks it again (cmd-alt--). The caret's line is no longer
+# shown; what the person types next must not vanish.
+size 120 30
+loop a.go
+mb-open d.go:4-5 e.go:1-1
+wait mb ~ "e one"
+mb-goto "line 4"
+key ctrl-alt-down
+mb-goto "line 7"
+# (fix-expand: a grow is 20 lines now, to the file's end here; a shrink is
+# still 3, so two take line 7 out again)
+key cmd-alt-- x2
+expect mb !~ "line 7"
+type "S"
+expect doc d.go ~ "S"
+expect mb ~ "S"
+expect panics == 0
+
+-- a.go --
+package a
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+-- e.go --
+e one

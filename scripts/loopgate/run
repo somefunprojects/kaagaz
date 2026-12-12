@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# scripts/loopgate/run [AGENT COMMAND...]: the loop gate, headless, against a
+# real ACP agent (default: opencode acp). See scripts/loopgate/README.md.
+# Prints the steps after the send and one LOOPGATE TIMINGS line; exit 0 = green.
+set -u
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/internal/gitenv.sh" || exit 2
+cd "$(git rev-parse --show-toplevel)" || exit 1
+agent=${*:-opencode acp}
+command -v "${agent%% *}" >/dev/null || { echo "loopgate: ${agent%% *} is not installed" >&2; exit 2; }
+KAAGAZ_LOOPGATE_AGENT="$agent" go test ./testrig -run '^TestLoopGate$' -count=1 -v -timeout 20m

@@ -1,0 +1,228 @@
+Pinned corpus snapshot 54109b8 (converted from loose files to txtar).
+-- agentport/render.go --
+package agentport
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/somefunprojects/doctalk/comments"
+)
+
+// RenderOptions tunes Render.
+type RenderOptions struct {
+	// Root is the directory the agent resolves paths against, if known.
+	Root string
+}
+
+var langs = map[string]string{
+	".go": "go", ".py": "python", ".js": "js", ".jsx": "jsx", ".ts": "ts", ".tsx": "tsx",
+	".rs": "rust", ".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".hpp": "cpp",
+	".java": "java", ".kt": "kotlin", ".swift": "swift", ".rb": "ruby", ".sh": "sh",
+	".md": "markdown", ".json": "json", ".yaml": "yaml", ".yml": "yaml", ".toml": "toml",
+	".html": "html", ".css": "css", ".sql": "sql", ".proto": "proto",
+}
+
+func attr(s string) string {
+	return strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;",
+		"\n", "&#10;", "\r", "&#13;", "\t", "&#9;").Replace(s)
+}
+
+var ownTags = regexp.MustCompile(`(?i)<(/?)(ask|comment|review|thread|now|code_as_commented|my_edits_since_last_turn|how_to_answer)\b`)
+
+// prose keeps free text from opening or closing one of the prompt's own
+// tags: it puts a backslash after the "<".
+func prose(s string) string { return ownTags.ReplaceAllString(s, `<\$1$2`) }
+
+// fenced writes text as a fenced code block whose fence is longer than any
+// run of backticks inside it.
+func fenced(w *strings.Builder, lang, text string) {
+	run, longest := 0, 0
+	for _, r := range text {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	w.WriteString(fence + lang + "\n" + text)
+	if !strings.HasSuffix(text, "\n") {
+		w.WriteByte('\n')
+	}
+	w.WriteString(fence + "\n")
+}
+
+// code writes a possibly cut text: its head, a line saying how much is
+// missing, and its tail.
+func code(w *strings.Builder, lang, head, tail string, total int) {
+	fenced(w, lang, head)
+	if total > len(head) {
+		fmt.Fprintf(w, "[%d bytes not shown]\n", total-len(head)-len(tail))
+		fenced(w, lang, tail)
+	}
+}
+
+func lineRange(l comments.Lines) string {
+	switch {
+	case l.First == 0:
+		return ""
+	case l.First == l.Last:
+		return fmt.Sprint(l.First)
+	}
+	return fmt.Sprintf("%d-%d", l.First, l.Last)
+}
+
+// Render turns a sealed batch into the prompt for an agent. The format is
+// documented in DECISIONS.md and fixed by the golden files in testdata.
+func Render(b comments.Batch, o RenderOptions) Prompt {
+	p := Prompt{Key: string(b.ID)}
+	var w strings.Builder
+	w.WriteString("Review from the human, sent from the editor. Act on each comment; do not do unrelated work.\n")
+	if o.Root != "" {
+		fmt.Fprintf(&w, "Paths are relative to %s. ", o.Root)
+	} else {
+		w.WriteString("Paths are relative to the workspace root. ")
+	}
+	w.WriteString("Line numbers are as of sending unless marked \"was\"; the quoted code is the truth, lines are hints.\n\n")
+	fmt.Fprintf(&w, "<review id=\"%s\" comments=\"%d\"", attr(string(b.ID)), len(b.Items))
+	if b.Note != "" {
+		fmt.Fprintf(&w, " note=\"%s\"", attr(b.Note))
+	}
+	w.WriteString(">\n")
+	seen := map[string]bool{}
+	for _, it := range b.Items {
+		p.Comments = append(p.Comments, it.Comment)
+		lang := langs[strings.ToLower(path.Ext(it.Path))]
+		was, now := lineRange(it.Anchor.Lines), lineRange(it.Now)
+		line := it.Now.First
+		if line == 0 {
+			line = it.Anchor.Lines.First
+		}
+		if !seen[it.Path] {
+			seen[it.Path] = true
+			p.Files = append(p.Files, FileRef{Path: it.Path, Line: line})
+		}
+		fmt.Fprintf(&w, "\n<comment id=\"%s\" file=\"%s\"", attr(string(it.Comment)), attr(it.Path))
+		switch it.Status {
+		case comments.Current:
+			fmt.Fprintf(&w, " lines=\"%s\"", now)
+		case comments.Moved, comments.Changed:
+			fmt.Fprintf(&w, " lines=\"%s\" was_lines=\"%s\"", now, was)
+		default:
+			fmt.Fprintf(&w, " was_lines=\"%s\"", was)
+		}
+		fmt.Fprintf(&w, " status=\"%s\"", attr(string(it.Status)))
+		if it.Author != comments.Human {
+			fmt.Fprintf(&w, " author=\"%s\"", attr(string(it.Author)))
+		}
+		w.WriteString(">\n")
+		if it.Anchor.QuoteLen == 0 {
+			w.WriteString("<code_as_commented point=\"true\"/>\n")
+		} else {
+			w.WriteString("<code_as_commented>\n")
+			code(&w, lang, it.Anchor.Quote, it.Anchor.QuoteTail, it.Anchor.QuoteLen)
+			w.WriteString("</code_as_commented>\n")
+		}
+		switch it.Status {
+		case comments.Changed:
+			fmt.Fprintf(&w, "<now lines=\"%s\">\n", now)
+			code(&w, lang, it.NowText, it.NowTail, it.NowLen)
+			w.WriteString("</now>\n")
+		case comments.Orphaned:
+			fmt.Fprintf(&w, "<!-- anchor lost (%s); find the code by the quote if it is still relevant -->\n", it.Reason)
+		case comments.Unchecked:
+			w.WriteString("<!-- file was not open in the editor; position not checked -->\n")
+		}
+		if len(it.Notes) > 0 {
+			w.WriteString("<thread>\n")
+			for _, n := range it.Notes {
+				who := "me"
+				if n.Author == comments.Agent {
+					who = "agent"
+				}
+				fmt.Fprintf(&w, "%s: %s\n", who, prose(strings.Join(strings.Fields(n.Text), " ")))
+			}
+			w.WriteString("</thread>\n")
+		}
+		fmt.Fprintf(&w, "<ask>%s</ask>\n</comment>\n", prose(it.Body))
+	}
+	if b.EditDiff != "" {
+		w.WriteString("\n<my_edits_since_last_turn>\n")
+		fenced(&w, "diff", b.EditDiff)
+		w.WriteString("</my_edits_since_last_turn>\n")
+	}
+	w.WriteString("\n<how_to_answer>\n" +
+		"For each comment, make the change in the files, or if no change is right, reply.\n" +
+		"After the work, end with one line per comment, each in one of these forms, and nothing after them:\n" +
+		"<comment id>: done | <short note>\n" +
+		"<comment id>: reply | <answer>\n" +
+		"<comment id>: declined | <why>\n" +
+		"The comment ids are:")
+	for i, it := range b.Items {
+		if i > 0 {
+			w.WriteByte(',')
+		}
+		w.WriteString(" " + string(it.Comment))
+	}
+	w.WriteString(".\n")
+	if b.EditDiff != "" {
+		w.WriteString("The edits shown above were made by me; keep them and build on them.\n")
+	}
+	w.WriteString("</how_to_answer>\n</review>\n")
+	p.Text = w.String()
+	return p
+}
+
+var replyLine = regexp.MustCompile("^\\s*(?:[-*]\\s+)?`?([A-Za-z0-9_.-]+)`?\\s*:\\s*(done|reply|declined)\\s*(?:\\|\\s*(.*?))?\\s*$")
+
+var fenceLine = regexp.MustCompile("^\\s*`{3,}\\s*$")
+
+// ParseReplies reads the answer lines an agent was asked to end its message
+// with ("c_01: done | note"). It takes only the unbroken run of such lines
+// at the very end of text (blank lines and a closing code fence aside), only
+// for ids in want, and leaves out any id that occurs more than once in that
+// run. Replies are returned in the order of the text.
+func ParseReplies(text string, want []comments.ID) []Reply {
+	wanted := map[comments.ID]bool{}
+	for _, id := range want {
+		wanted[id] = true
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	end := len(lines)
+	for end > 0 && (strings.TrimSpace(lines[end-1]) == "" || fenceLine.MatchString(lines[end-1])) {
+		end--
+	}
+	var out []Reply
+	count := map[comments.ID]int{}
+	for i := end - 1; i >= 0; i-- {
+		if strings.TrimSpace(lines[i]) == "" {
+			continue
+		}
+		m := replyLine.FindStringSubmatch(lines[i])
+		if m == nil || !wanted[comments.ID(m[1])] {
+			break
+		}
+		r := Reply{Comment: comments.ID(m[1]), Note: m[3]}
+		switch m[2] {
+		case "done":
+			r.Outcome = comments.Edited
+		case "reply":
+			r.Outcome = comments.Replied
+		case "declined":
+			r.Outcome = comments.Declined
+		}
+		count[r.Comment]++
+		out = append(out, r)
+	}
+	var kept []Reply
+	for i := len(out) - 1; i >= 0; i-- {
+		if count[out[i].Comment] == 1 {
+			kept = append(kept, out[i])
+		}
+	}
+	return kept
+}

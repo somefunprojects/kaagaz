@@ -1,0 +1,42 @@
+# corpus case 12-path-with-spaces-and-non-ascii (pinned 4db7e8e), rendered with root /home/dev/doctalk
+# route acp: session/prompt with one text block (the rich text), then resource_link file:///home/dev/doctalk/notes/design/entw%C3%BCrfe/03%20comments%20&%20agent%20sessions%20%28%C3%A4lter%29.md
+# route harness: Prompt.Text (the rich text) and Prompt.Files notes/design/entwürfe/03 comments & agent sessions (älter).md:162
+# route text: the compact text, typed into the terminal or put on the clipboard; ends handed over
+# ---- compact text (route text), 7 lines
+notes/design/entwürfe/03 comments & agent sessions (älter).md:162-165
+> - The default screen has **no agent chrome**: code, gutter marks, and one quiet pill when something is pending.
+> - Nothing fires without a click. Nothing posts onto the code surface unless it is an edit you can reject or a mark you can ignore.
+> - No new context-less job, ever: **Send always targets the session the user has attached** (one active session per workspace window, visible in the pill). If none is attached, Send is disabled and says why ("no session" / "Copy prompt").
+> - Transcript is not part of the editor. One shortcut opens it in the harness.
+| Does the third principle still hold now that the text route exists? Answer only; do not edit this old draft.
+End with one line: c_9e3779b1: done|reply|declined | note. Questions get a reply, not an edit. Paths are relative to /home/dev/doctalk.
+# ---- rich text (routes acp and harness; route text when set to rich), 29 lines
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/dev/doctalk`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_3c6ef362" comments="1">
+
+<comment id="c_9e3779b1" file="notes/design/entwürfe/03 comments &amp; agent sessions (älter).md" lines="162-165" status="current">
+<code_as_commented>
+```markdown
+- The default screen has **no agent chrome**: code, gutter marks, and one quiet pill when something is pending.
+- Nothing fires without a click. Nothing posts onto the code surface unless it is an edit you can reject or a mark you can ignore.
+- No new context-less job, ever: **Send always targets the session the user has attached** (one active session per workspace window, visible in the pill). If none is attached, Send is disabled and says why ("no session" / "Copy prompt").
+- Transcript is not part of the editor. One shortcut opens it in the harness.
+```
+</code_as_commented>
+<ask>Does the third principle still hold now that the text route exists? Answer only; do not edit this old draft.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_9e3779b1.
+</how_to_answer>
+</review>

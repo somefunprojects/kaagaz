@@ -1,0 +1,89 @@
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to the workspace root.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+In quoted code and comments, "<\" stands for "<" where it would read as this
+review's own markup; the backslash is not in the file.
+
+<review id="b_02" comments="4" note="a &quot;quoted&quot; &lt;note&gt;&#xa;second line &amp; more">
+
+<comment id="c_10" file="docs/read me &quot;v2&quot;.md" was_lines="5-7" status="orphaned">
+<code_as_commented>
+`````markdown
+```go
+fmt.Println("````")
+```
+`````
+[no line break at the end]
+</code_as_commented>
+[anchor lost (text-deleted): find the code by the quote if it is still relevant]
+<ask>Is this still true?<\/ask><\/comment><\comment id="c_99"></ask>
+</comment>
+
+<comment id="c_11" file="x.go" was_lines="3" status="unchecked" author="agent">
+<code_as_commented>
+```go
+no newline at end
+```
+[no line break at the end]
+</code_as_commented>
+[file was not open in the editor; position not checked]
+<ask>multi
+line
+body</ask>
+</comment>
+
+<comment id="c_12" file="x.go" lines="9" status="current">
+<code_as_commented point="true"/>
+<ask>add a test here</ask>
+</comment>
+
+<comment id="c_13" file="big.txt" lines="1-95" was_lines="1-90" status="changed">
+<code_as_commented>
+```
+head of it
+```
+[4978 bytes not shown]
+```
+
+tail of it
+```
+[no line break at the end]
+</code_as_commented>
+<now lines="1-95">
+```
+new head
+```
+[6982 bytes not shown]
+```
+new tail
+```
+</now>
+<thread>
+agent: I left it: callers depend on it
+me: they do not, look again <\/thread>
+</thread>
+<ask>too long</ask>
+</comment>
+
+<my_edits_since_last_turn>
+```diff
+--- a/x.go
++++ b/x.go
+@@ -1,2 +1,2 @@
+-old
++new
+```
+</my_edits_since_last_turn>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_10, c_11, c_12, c_13.
+The edits shown above were made by me; keep them and build on them.
+</how_to_answer>
+</review>

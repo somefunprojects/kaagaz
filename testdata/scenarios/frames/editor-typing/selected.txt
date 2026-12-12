@@ -1,0 +1,10 @@
+     1 // hi
+     2 package hello
+     3
+     4 func A() {}
+     5
+
+
+ Ln 2, Col 14 (13 selected)  ·  ● modified  ·  last chang…
+-- legend --
+01 bg:sel 7-19  caret:accent 20

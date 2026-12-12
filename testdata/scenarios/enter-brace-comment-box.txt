@@ -1,0 +1,17 @@
+# The comment box is prose: shift-enter there makes a plain new line even
+# after a bracket (be-enter: other panes that use enter unchanged).
+size 100 24
+loop notes.txt
+goto "second line"
+key cmd-k
+type "see f("
+key shift-enter
+type "x"
+key enter
+expect comment "see f(\nx" count == 1
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line

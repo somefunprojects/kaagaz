@@ -1,0 +1,24 @@
+# Reviewer (rev-be-comment): a multibuffer with a Go and a Python excerpt;
+# cmd-/ in each uses that file's marker.
+size 120 20
+loop a.go
+mb-open a.go:4-4 b.py:2-2
+wait mb ~ "y = 2"
+mb-goto "y = 2"
+key cmd-/
+expect doc b.py == "def f():\n    # y = 2\n"
+expect doc a.go == "package a\n\nfunc A() {\n\tx := 1\n}\n"
+mb-goto "x := 1"
+key cmd-/
+expect doc a.go == "package a\n\nfunc A() {\n\t// x := 1\n}\n"
+expect doc b.py == "def f():\n    # y = 2\n"
+
+-- a.go --
+package a
+
+func A() {
+	x := 1
+}
+-- b.py --
+def f():
+    y = 2

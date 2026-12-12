@@ -1,0 +1,3 @@
+# scripts/check fast: tests NOT run, PKG TEST per line, then the date, the owner and why.
+# A test belongs here only if it fails some of the time when run ALONE on `editor`.
+# Only the front adds a line. The commit that fixes the cause removes the line.

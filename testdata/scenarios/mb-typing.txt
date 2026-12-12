@@ -1,0 +1,58 @@
+# Multibuffer step 3 (note 06 plan §1): the person types from three
+# places into one file: in an excerpt, in the file's tab, and in another
+# excerpt of the same file. Only typing in an excerpt moves its own counts
+# (OwnEdit): a line typed at its last line stays in it. Text typed
+# elsewhere is another writer's to it: above, it moves the excerpt down;
+# at its edge it stays out.
+size 120 30
+loop d.go
+mb-open d.go:4-5 e.go:1-1 d.go:9-10
+wait mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: e.go lines 1-1 ↑ ↓ − zoom fold\n    1\te one\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+
+# in the excerpt: a new line after its last one stays in it
+mb-goto "line 5"
+key end
+type "\nmine"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tmine\nfile: e.go lines 1-1 ↑ ↓ − zoom fold\n    1\te one\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    10\tline 9\n    11\tline 10"
+expect text ~ "line 5\nmine\nline 6"
+frame-is excerpt
+
+# in the file's tab: a line above the excerpt moves it down, a line put in
+# just above its first line and one just below its last stay out
+key cmd-alt-\
+goto "line 2"
+type "tab above\n"
+goto "line 4"
+type "edge above\n"
+goto "line 6"
+type "edge below\n"
+expect focus == file
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    6\tline 4\n    7\tline 5\n    8\tmine\nfile: e.go lines 1-1 ↑ ↓ − zoom fold\n    1\te one\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    13\tline 9\n    14\tline 10"
+expect text ~ "tab above\nline 2\nline 3\nedge above\nline 4\nline 5\nmine\nedge below\nline 6"
+frame-is tab
+
+# in the other excerpt of d.go: foreign to the first
+mb-goto "line 9"
+type "other "
+key end
+type "\nother line"
+mb-reveal 1
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    6\tline 4\n    7\tline 5\n    8\tmine\nfile: e.go lines 1-1 ↑ ↓ − zoom fold\n    1\te one\nfile: d.go lines 9-10 ↑ ↓ − zoom fold\n    13\tother line 9\n    14\tother line\n    15\tline 10"
+expect doc d.go ~ "other line 9\nother line\nline 10"
+expect panics == 0
+
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+-- e.go --
+e one
+e two

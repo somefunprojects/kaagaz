@@ -1,0 +1,41 @@
+# FASTLANE 3: ctrl-minus is "back", the mirror of cmd-alt-shift-enter "enter"
+# (tabs-a: the excerpt's file in its tab, the keys there; back: the results
+# tab again); the note after entering names it as the back key, and so does
+# the key strip. ctrl-minus still works.
+size 120 20
+loop d.go
+mb-open d.go:3-4 d.go:8-9
+wait mb ~ "file: d.go lines 3-4"
+mb-goto "line 8"
+key cmd-alt-shift-enter
+expect focus == file
+expect file == d.go
+expect message ~ "ctrl-minus goes back"
+key ctrl--
+expect focus == results
+expect mb ~ "lines 8-9"
+key cmd-alt-shift-enter
+expect focus == file
+# in the file pane, back is shown first while there is a step back
+expect hints ~ "ctrl-minus back | cmd-K comment"
+expect hints ~ "cmd-alt-R review"
+key ctrl--
+expect focus == results
+expect mb ~ "lines 8-9"
+key cmd-alt-\
+# the file the results were opened from is still a step back (nav.back, keys-nav)
+expect hints ~ "back"
+expect panics == 0
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12

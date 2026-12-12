@@ -1,0 +1,36 @@
+# Multibuffer step 3 (note 06 plan): a plain process writes the file of an
+# excerpt on disk, above the excerpt. b.go has no tab and no unsaved
+# edits: it is reloaded (R39), the reload is a refined edit, and the
+# excerpt's markers follow it: it shows the same lines, now further down.
+size 120 22
+loop a.go
+mb-open b.go:4-5
+wait mb ~ "func B"
+expect mb ~ "    4\tfunc B() int {"
+expect mb ~ "    5\t\treturn 2"
+
+disk write b.go @above
+wait mb ~ "    6\tfunc B() int {"
+expect mb ~ "    7\t\treturn 2"
+expect mb !~ "added above"
+expect doc b.go ~ "// added above"
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}
+-- @above --
+package b
+
+// added above
+// and again
+// B is the second.
+func B() int {
+	return 2
+}

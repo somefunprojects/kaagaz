@@ -1,0 +1,55 @@
+# The multibuffer (note 06 plan, step 2): excerpts of two files in one
+# scroll, in the review pane's place, each a windowed editor on the file's
+# own document. b.go is not open: it is read for the excerpt, off the UI
+# goroutine, and is not the person's tab. Typing in an excerpt edits the
+# file, and the file pane (a.go's tab) shows it at once.
+size 120 22
+loop a.go
+mb-open a.go:3-5 b.go:3-4
+wait mb ~ "func B"
+expect mb ~ "file: a.go lines 3-5 ↑ ↓ − zoom fold"
+expect mb ~ "file: b.go lines 3-4 ↑ ↓ − zoom fold"
+expect mb !~ "package"
+expect file-state a.go == "tab 1"
+expect file-state b.go == "held 1"
+expect focus == results
+frame-is two
+
+# type in a.go's excerpt: the file's document changes, its tab shows it
+mb-goto "func A"
+type "// typed in the excerpt\n"
+expect doc a.go ~ "// typed in the excerpt\nfunc A"
+expect text ~ "// typed in the excerpt\nfunc A"
+expect modified == true
+expect mb ~ "// typed in the excerpt"
+expect same-doc a.go == true
+frame-is typed
+
+# and in b.go's: a file with no tab
+mb-goto "func B"
+type "X"
+expect doc b.go ~ "Xfunc B"
+expect disk b.go !~ "Xfunc B"
+
+# a second open with the same excerpts keeps their items: the caret stays
+mb-open a.go:3-5 b.go:3-4
+type "Y"
+expect doc b.go ~ "XYfunc B"
+expect panics == 0
+
+-- a.go --
+package a
+
+// A is the first.
+func A() int {
+	return 1
+}
+
+// end of a
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}

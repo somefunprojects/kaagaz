@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# scripts/hooks install: point the repository's --local core.hooksPath at the main checkout's
+# tracked scripts/githooks directory (absolute canonical path, so it applies in the main
+# checkout and every linked worktree, even worktrees on older commits before scripts/githooks
+# existed). Idempotent; refuses without clobbering if core.hooksPath is set elsewhere in
+# --local or global/system config, or if extensions.worktreeConfig is true and any
+# config.worktree file sets core.hooksPath.
+set -eu
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+
+usage() {
+	echo "usage: scripts/hooks install" >&2
+	exit 2
+}
+
+[ $# -eq 1 ] && [ "$1" = install ] || usage
+
+main=$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10); exit}')
+if [ -z "$main" ]; then
+	echo "hooks: not in a git repository" >&2
+	exit 2
+fi
+main_p=$(cd "$main" && pwd -P)
+common=$(cd "$main_p" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+want="$main_p/scripts/githooks"
+
+if [ ! -x "$want/reference-transaction" ]; then
+	echo "hooks: missing executable hook at $want/reference-transaction (land scripts/githooks onto editor first)" >&2
+	exit 1
+fi
+
+# When extensions.worktreeConfig is true, refuse if any config.worktree file sets core.hooksPath
+# (read files directly under the shared git dir; never run git inside worktree directories).
+wt_cfg=$(git -C "$main_p" config --local --bool extensions.worktreeConfig 2>/dev/null || true)
+if [ "$wt_cfg" = true ]; then
+	for wf in "$common/config.worktree" "$common"/worktrees/*/config.worktree; do
+		[ -f "$wf" ] || continue
+		if val=$(git config --file "$wf" --get core.hooksPath 2>/dev/null); then
+			echo "hooks: refusing to clobber core.hooksPath: $wf sets core.hooksPath='${val:-}' (unset it first)" >&2
+			exit 1
+		fi
+	done
+fi
+
+# Check --local core.hooksPath first.
+if local_cur=$(git -C "$main_p" config --local --get core.hooksPath 2>/dev/null); then
+	if [ "$local_cur" = "$want" ]; then
+		echo "hooks: already installed ($want)"
+		exit 0
+	fi
+	echo "hooks: refusing to clobber existing core.hooksPath '$local_cur' (want '$want')" >&2
+	exit 1
+fi
+
+# Refuse to shadow a global/system/included core.hooksPath pointing elsewhere.
+if cur=$(git -C "$main_p" config --get core.hooksPath 2>/dev/null) && [ "$cur" != "$want" ]; then
+	echo "hooks: refusing to clobber existing core.hooksPath '$cur' (want '$want')" >&2
+	exit 1
+fi
+
+git -C "$main_p" config --local core.hooksPath "$want"
+echo "hooks: installed ($want)"

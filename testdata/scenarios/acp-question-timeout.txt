@@ -1,0 +1,22 @@
+# A question nobody answers does not stall the session silently: after
+# question-wait dt declines it (the agent's own reject option) and says so.
+acp ask
+question-wait 2m
+size 140 30
+loop
+wait agentline ~ "ready"
+goto "func (r Rect) Area"
+key cmd-k
+type "edit if allowed"
+key ctrl-alt-enter
+wait question ~ "agent asks: Edit geometry.go"
+tick 1m
+frame
+expect question ~ "waiting 1m"
+tick 61s
+frame
+wait comment "edit if allowed" delivery == done
+expect message ~ "Declined \"Edit geometry.go\": no answer in 2m0s (denied)"
+expect question == ""
+expect disk geometry.go !~ "edited with permission"
+expect panics == 0

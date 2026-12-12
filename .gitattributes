@@ -1,0 +1,21 @@
+# Append-mostly logs written by many agents at once: keep both sides instead of conflicting (front, 2026-11-24).
+**/DECISIONS.md merge=union
+notes/NEXT.md merge=union
+notes/experiments/brief-styles-log.md merge=union
+# Each branch appends its wall-clock tests (scripts/land adds them too): keep both sides' lines.
+# Known limit (front, 2026-12-05): a branch's removal of a line next to a line editor added is
+# dropped by the union, so that test stays serial until removed again (it only runs alone);
+# scripts/zz_lf_land_clockscan_test.sh case "removal" fails for this and is kept as the record.
+scripts/check.serial merge=union
+# Host notes are appended to by use (front, 2026-12-05): 2 of 15 land conflicts 12-03..05.
+notes/to-host-*.md merge=union
+# notes/land-runs.log is a copy of the shared run log that scripts/land writes whole into each
+# landing's CHECK commit: never merged line by line. Land's rebase keeps editor's copy (the driver
+# is defined there only; elsewhere this is git's plain text merge).
+notes/land-runs.log merge=kaagaz-landruns
+# Append-only rulings and lead state logs (front, 2026-12-08: waiting lands ended in one-second
+# conflicts on appended rows). Never edit a row on both sides: union keeps both, so add a
+# correcting row instead. Not notes/FLAKES.md: its lines are removed when a fix lands, and a
+# union can bring a removed line back.
+notes/LEAD-RULINGS.md merge=union
+notes/streams/*-state.md merge=union

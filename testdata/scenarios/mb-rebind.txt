@@ -1,0 +1,77 @@
+# Multibuffer step 7 (note 06 plan §1, rebind): in a live buffer a deleted
+# excerpt only says so and is never placed again; once its file was let go
+# and read again, the excerpt is found by the whole-line anchor of its first
+# bind, not by its line numbers: lines moved on disk while the file was
+# closed are followed.
+size 120 22
+loop a.go
+mb-open b.go:4-5 c.go:2-3
+wait mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
+expect mb-states == "live live"
+
+# live: c.go's excerpt deleted on disk, then the same text written back
+# further down: flagged, the window stays, nothing is bound again
+disk write c.go @c-gone
+wait mb ~ "text deleted"
+disk write c.go @c-back
+wait doc c.go ~ "beta\ngamma\nend"
+wait idle
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tdelta\n  · text deleted · was: beta"
+expect mb-states == "live deleted"
+
+# the source sets its entries again without b.go: the file is let go and
+# closed; lines are put above b.go's excerpt on disk meanwhile
+mb-open c.go:2-3
+expect file-state b.go == "closed 0"
+disk write b.go @moved
+# set again with it: b.go is read again and its excerpt found where its
+# text is now (lines 7-8), under the source's label
+mb-open b.go:4-5 c.go:2-3
+wait mb-states == "live deleted"
+# the reader's place stays on c.go's excerpt, which was in view: b.go's
+# items come in above it
+mb-reveal 1
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    7\tline 4\n    8\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tdelta\n  · text deleted · was: beta"
+expect mb-states == "live deleted"
+# it is live: typing in it edits the file
+mb-goto "line 5"
+key End
+type " typed"
+expect doc b.go ~ "line 5 typed\n"
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+-- @moved --
+line 1
+new 1
+new 2
+new 3
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+-- c.go --
+alpha
+beta
+gamma
+delta
+-- @c-gone --
+alpha
+delta
+-- @c-back --
+alpha
+delta
+beta
+gamma
+end

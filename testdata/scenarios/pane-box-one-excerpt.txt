@@ -1,0 +1,69 @@
+# The pane fix of findings 4 to 6 as the frame shows it (ui/DECISIONS.md,
+# "Pane fix"). Two items of one file whose context lines overlap both show
+# the commented line; the comment's gutter mark is in one of them (the one
+# whose change is nearest: the lower), and so is its box. Opening it moves
+# neither the line pressed nor the upper excerpt, and a second press on the
+# mark, which has not moved, closes it.
+#
+# The setup is zz-panerev-box-two-excerpts's, with the rows as the frame has
+# them: a gutter mark is in the legend of the row its line begins in, and
+# the line's text one row further down when the line begins in the lower
+# half of a cell (as here: 416 px is 19.8 rows; the legend says 19, the
+# text is in 20).
+# Changed (rev-textpane: every row of words wraps): the items' notes take more rows (12 is 23, 14 is 24, 23 is 36, 24 is 37)
+size 150 44
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "return 1"
+key end
+type " // one"
+goto "return 2"
+key end
+type " // two"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 2
+goto "func Two"
+key cmd-k
+type "on two"
+key enter
+wait idle
+key cmd-up
+# Changed (R77: the base and workspace notes are behind More): scrolled 5 (was 18), and 24 is 25; positional only
+# Changed (R77 amended: an item's why lines are behind More): 23 is 14, 25 is 16, 36 is 19, 37 is 20; positional only
+wheel 20:100 5
+
+# the line twice, the mark once
+expect row 14 ~ "     7 func Two() int {"
+expect row 19 ~ "     7 func Two() int {"
+expect legend 14 !~ "mark:ring:warn 76"
+expect legend 19 ~ "mark:ring:warn 76"
+mark code-click "on two"
+expect box "on two" == open
+expect row 14 ~ "     7 func Two() int {"
+expect row 16 ~ "func Two() int +1"
+expect row 19 ~ "     7 func Two() int {"
+expect row 20 ~ "you · draft"
+# Changed (comment +: the review has the gutter's comment button): the pointer left on the mark's line shows its +, which shares the cell (R47.7), the mark its left half; positional only
+expect legend 19 ~ "mark:ring:warn 75"
+mark code-click "on two"
+expect box "on two" == closed
+expect row 20 !~ "you · draft"
+expect row 19 ~ "     7 func Two() int {"
+
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int {
+	return 1
+}
+
+func Two() int {
+	return 2
+}
+
+func Three() int { return 3 }

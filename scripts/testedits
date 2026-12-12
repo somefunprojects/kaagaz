@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""scripts/testedits BASE HEAD: blunt check on edited test files at land.
+
+Every pre-existing *_test.go modified, deleted, or renamed in BASE..HEAD — and
+any added *_test.go whose name contains "skips" or whose diff adds a t.Skip
+line — must be named in a new LANDED row of notes/NEXT.md by its full repo
+path, as a whole token, after "Tests edited:". A row saying "Tests edited: none"
+must have no edited test files. Mechanical sweeps list their paths in full.
+
+Run by scripts/land beside scripts/nextrows. Exit 0 pass, 1 fail, 2 usage/git.
+"""
+import os
+import re
+import subprocess
+import sys
+
+# gitenv: cleared (drop inherited GIT_DIR and other GIT_* except the 4 kept by internal/testgit and review/gitguard)
+_KEEP_GIT_ENV = {"GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_EXEC_PATH"}
+for _k in [k for k in os.environ if k.startswith("GIT_") and k not in _KEEP_GIT_ENV]:
+    os.environ.pop(_k, None)
+
+_PUNCT = "`\"'()[],;:."
+_TESTS_EDITED_RE = re.compile(r"(?i)\btests edited\s*:\s*([^\n]+)")
+_TSKIP_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\.Skip(?:f|Now)?\s*\(")
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", top] + list(args), capture_output=True, text=True, errors="replace")
+
+
+def parse_name_status_z(raw):
+    parts = raw.split("\0")
+    i, n, out = 0, len(parts), []
+    while i < n:
+        st = parts[i]
+        if not st:
+            i += 1
+            continue
+        if st[0] in ("R", "C"):
+            if i + 2 >= n:
+                break
+            out.append((st, parts[i + 1], parts[i + 2]))
+            i += 3
+        else:
+            if i + 1 >= n:
+                break
+            out.append((st, parts[i + 1], parts[i + 1]))
+            i += 2
+    return out
+
+
+def has_added_tskip(top, base, head, path):
+    diff = git(top, "diff", "--unified=0", "--no-color", base, head, "--", path).stdout
+    for line in diff.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            code = line[1:].split("//", 1)[0]
+            if _TSKIP_RE.search(code):
+                return True
+    return False
+
+
+def added_landed_rows(top, base, head):
+    diff = git(top, "diff", "--unified=0", "--no-color", base, head, "--", "notes/NEXT.md").stdout
+    candidates = [
+        l[1:] for l in diff.splitlines()
+        if l.startswith("+") and not l.startswith("+++") and re.match(r"^\s*- LANDED\b", l[1:])
+    ]
+    if not candidates:
+        return []
+    old_res = git(top, "show", f"{base}:notes/NEXT.md")
+    old_lines = set(old_res.stdout.splitlines()) if old_res.returncode == 0 else set()
+    return [r for r in candidates if r not in old_lines]
+
+
+def tests_edited_clauses(rows):
+    """Return (tokens_after_tests_edited, says_none) across all added LANDED rows."""
+    tokens = set()
+    says_none = False
+    for row in rows:
+        for m in _TESTS_EDITED_RE.finditer(row):
+            rest = m.group(1)
+            end_m = re.search(r";|\.(?:\s|$)", rest)
+            clause = rest[: end_m.start()] if end_m else rest
+            words = [w.strip(_PUNCT) for w in clause.split()]
+            words = [w for w in words if w]
+            if words and words[0].lower() == "none":
+                says_none = True
+            tokens.update(words)
+    return tokens, says_none
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.stderr.write("usage: scripts/testedits BASE HEAD\n")
+        return 2
+    base, head = sys.argv[1], sys.argv[2]
+
+    r_top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if r_top.returncode != 0:
+        sys.stderr.write("testedits: not in a git repository\n")
+        return 2
+    top = r_top.stdout.strip()
+
+    for rev in (base, head):
+        if git(top, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").returncode != 0:
+            sys.stderr.write(f"testedits: no such revision: {rev}\n")
+            return 2
+
+    ns_res = git(top, "-c", "core.quotePath=false", "diff", "--name-status", "-M", "-z", base, head)
+    if ns_res.returncode != 0:
+        sys.stderr.write(f"testedits: git diff failed: {ns_res.stderr.strip()}\n")
+        return 2
+
+    # Required files: list of (kind, old_path, new_path)
+    required = []
+    for st, old_p, new_p in parse_name_status_z(ns_res.stdout):
+        code = st[0]
+        if code in ("A", "C"):
+            if new_p.endswith("_test.go") and (
+                "skips" in os.path.basename(new_p).lower() or has_added_tskip(top, base, head, new_p)
+            ):
+                required.append(("added-skip", new_p, new_p))
+        elif code == "D":
+            if old_p.endswith("_test.go"):
+                required.append(("deleted", old_p, None))
+        elif code == "R":
+            if old_p.endswith("_test.go"):
+                required.append(("renamed", old_p, new_p))
+            elif new_p.endswith("_test.go") and (
+                "skips" in os.path.basename(new_p).lower() or has_added_tskip(top, base, head, new_p)
+            ):
+                required.append(("added-skip", new_p, new_p))
+        elif code in ("M", "T"):
+            if new_p.endswith("_test.go"):
+                required.append(("modified", new_p, new_p))
+
+    if not required:
+        return 0
+
+    rows = added_landed_rows(top, base, head)
+    tokens, says_none = tests_edited_clauses(rows)
+
+    missing = []
+    for kind, old_p, new_p in required:
+        if kind == "renamed":
+            ok = old_p in tokens or new_p in tokens
+        else:
+            ok = old_p in tokens
+        if not ok:
+            missing.append((kind, old_p, new_p))
+
+    if not missing and not says_none:
+        return 0
+
+    if not rows:
+        sys.stderr.write(
+            f"testedits: {base[:9]}..{head[:9]} edits test files without adding a LANDED row to notes/NEXT.md:\n"
+        )
+    elif says_none:
+        sys.stderr.write(
+            f"testedits: notes/NEXT.md LANDED row says 'Tests edited: none' but {base[:9]}..{head[:9]} edits test files:\n"
+        )
+    else:
+        sys.stderr.write(
+            f"testedits: notes/NEXT.md LANDED row after 'Tests edited:' does not name full repo path(s):\n"
+        )
+
+    to_show = missing if missing else required
+    for kind, old_p, new_p in to_show:
+        if kind == "renamed":
+            sys.stderr.write(f"  renamed {old_p} -> {new_p}\n")
+        else:
+            sys.stderr.write(f"  {kind} {old_p}\n")
+    sys.stderr.write(
+        "testedits: list every edited/deleted/renamed *_test.go (and any added skip file) by full repo path after 'Tests edited:'\n"
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

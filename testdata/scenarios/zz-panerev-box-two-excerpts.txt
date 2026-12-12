@@ -1,0 +1,58 @@
+# Review of the pane (adversarial; R33: a box opens "without moving the
+# line under the pointer", "the review pane follows the same rule"). Two
+# items of one file whose context lines overlap both show the commented
+# line. The reader presses the gutter mark in the LOWER excerpt: the box
+# opens in both, and the one in the upper excerpt pushes the line he
+# pressed (and its mark, so the next press to close it misses) two rows
+# down. Only the lower excerpt of the two shows the mark, so this is the
+# press he makes.
+# Changed (rev-textpane: every row of words wraps): the notes above the lower excerpt take two more rows (23 is 36, 24 is 37); positional only
+size 150 44
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "return 1"
+key end
+type " // one"
+goto "return 2"
+key end
+type " // two"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 2
+goto "func Two"
+key cmd-k
+type "on two"
+key enter
+wait idle
+key cmd-up
+# Changed (merge of R37 stream-b): items are no longer demoted, so heads carry more rows; scrolled 18 (was 12) to keep the lower excerpt's line at row 20
+# Changed (note 14 step 3): the 40 px header moves these rows down one (20 is 21, 21 is 22); positional only
+# Changed (note 14 step 4): the 40 px lane strip above the list moves the review's rows down two (21 is 23, 22 is 24); positional only
+# Changed (R77: the base and workspace notes are behind More): scrolled 5 (was 18); positional only
+# Changed (R77 amended: an item's why lines are behind More): 36 is 19, 37 is 20; positional only
+wheel 20:100 5
+
+expect row 19 ~ "     7 func Two() int {"
+# Changed (manager, note 14 step 2): the draft mark is a named control now, not a box of fills
+expect legend 19 ~ "mark:ring:warn 76"
+mark code-click "on two"
+expect box "on two" == open
+expect row 19 ~ "     7 func Two() int {"
+expect row 20 ~ "you · draft"
+
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int {
+	return 1
+}
+
+func Two() int {
+	return 2
+}
+
+func Three() int { return 3 }

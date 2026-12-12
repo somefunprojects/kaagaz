@@ -1,0 +1,14 @@
+# A file indented by two spaces gets two more (be-enter, promise 2); text
+# after the caret that is not the closer stays on the new line.
+size 60 10
+editor a.js
+goto "x)"
+key enter
+expect line 2 == "  f("
+expect line 3 == "    x)"
+expect sel == 3:5
+
+-- a.js --
+function g() {
+  f(x)
+}

@@ -1,0 +1,27 @@
+# The comment button of the bare text view (R47.7; view/commentbutton.go),
+# with no workspace around it: what any pane that sets OnComment gets. The
+# gutter is columns 0-5, the button column 5; "commented" is the range
+# (line:column, from 1) the button asked the pane to comment on.
+size 40 6
+comment-button
+editor t.txt
+
+move 1:12
+expect button == 2
+button click
+expect commented == 2:1-2:12
+button drag 3:20
+expect commented == 2:1-4:6
+# a selection: the button sits at its last line and names it
+click 0:8
+drag 0:8 1:10
+expect button == "2 sel"
+button click
+expect commented == 1:2-2:4
+frame-is selection
+
+-- t.txt --
+foo bar baz
+second line
+third
+last!

@@ -1,0 +1,34 @@
+# Paste in the go-to-line box is the box's (it is a text field like find's);
+# a paste one box asked for and the host answers after that box closed is
+# dropped with a line, never put in the code nor in a box opened since
+# (ui/frame.go, boxHost). The reviewer's round-2 cancelled-input case.
+size 80 12
+loop a.go
+paste "6"
+key cmd-z
+key ctrl-g
+paste "6"
+key enter
+expect sel == 6:1
+expect modified == false
+key ctrl-g
+key cmd-v esc ctrl-g
+type "3"
+frame
+expect message == "Paste cancelled: focus moved"
+key enter
+expect sel == 3:1
+expect modified == false
+key cmd-v
+frame
+expect line 3 == "6func A() {"
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	x := 1
+	return
+}
+
+// tail

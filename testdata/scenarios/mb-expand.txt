@@ -1,0 +1,125 @@
+# Multibuffer step 6 (note 06 plan §7, step 6), FASTLANE 2: the reader grows,
+# shrinks and zooms an excerpt in place from its head's cells (↑ more above,
+# ↓ more below, − fewer on each side, zoom the whole file and back), or by
+# key with the caret in it. A grow is GrowStep (20) lines, or to the file's
+# edge if fewer. Only the counts change, never a marker: what is bound stays
+# bound (typing and the focus go on as before). Growing is where the reader
+# reads: the excerpt's last line (growing down) or first line (growing up)
+# stays on its row and the new lines come in on the far side, whatever was
+# pressed; a shrink or zoom keeps the row pressed at or typed at.
+size 120 30
+loop a.go
+mb-open c.go:9-10
+wait mb ~ "line 10"
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+expect row 5 ~ "c.go lines 9-10"
+expect row 7 ~ "line 10"
+
+# ↓: to the file's end (fewer than a step remain): the last line shown
+# stays on its row, the lines come in under it, ▼ goes
+mb-head ↓
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10\n    11\tline 11\n    12\tline 12\n    13\tline 13\n    14\tline 14\n    15\tline 15\n    16\tline 16\n    17\tline 17\n    18\tline 18\n    19\tline 19\n    20\tline 20\n    21\t"
+expect row 5 ~ "c.go lines 9-10"
+expect row 7 ~ "line 10"
+
+# ↑: to the file's start: the first line shown stays on its row (the head
+# pressed goes up with what is above it), the lines come in above, out of
+# view
+mb-head ↑
+expect row 6 ~ "line 9"
+expect row 5 ~ "line 8"
+expect row 4 ~ "line 7"
+frame-is grown rows 3-13 cols 60-119
+mb-reveal 1
+expect mb ~ "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    1\tline 1\n    2\tline 2\n    3\tline 3"
+
+# −: three fewer on each side ({8, 11} counts less 3), the head stays
+mb-head −
+expect mb ~ "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11\n    12\tline 12\n    13\tline 13\n    14\tline 14\n    15\tline 15\n    16\tline 16\n    17\tline 17\n    18\tline 18"
+expect row 5 ~ "c.go lines 9-10"
+mb-head −
+mb-head −
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10\n    11\tline 11\n    12\tline 12"
+mb-head −
+# never fewer than the focus
+mb-head −
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+
+# by key, with the caret in the excerpt: its line stays on its row, and the
+# caret does not move
+mb-goto "line 10"
+expect row 7 ~ "line 10"
+expect mb-caret == "c.go:10"
+key ctrl-alt-up
+expect row 7 ~ "line 10"
+expect row 6 ~ "line 9"
+expect mb-caret == "c.go:10"
+# the lines it grew by are above the view now (lines 1-8): the view did
+# not push the caret's line down to show them
+expect row 4 ~ "     7 line 7"
+key ctrl-alt-down
+# (the key stops before the empty line after the last line break, as the control does)
+expect mb ~ "\n    10\tline 10\n    11\tline 11\n    12\tline 12\n    13\tline 13\n    14\tline 14\n    15\tline 15\n    16\tline 16\n    17\tline 17\n    18\tline 18\n    19\tline 19\n    20\tline 20"
+expect row 7 ~ "line 10"
+expect mb-caret == "c.go:10"
+mb-reveal 1
+expect mb ~ "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    1\tline 1\n    2\tline 2\n    3\tline 3"
+mb-goto "line 10"
+expect row 13 ~ "line 10"
+key cmd-alt--
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11\n    12\tline 12\n    13\tline 13\n    14\tline 14\n    15\tline 15\n    16\tline 16\n    17\tline 17"
+expect row 12 ~ "line 10"
+key cmd-alt-- x5
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+# all of it fits the view now: it rests at the top
+expect row 7 ~ "line 10"
+
+# zoom: the whole file, in place; the caret's line stays on its row
+key cmd-alt-=
+expect mb ~ "    6\tline 6\n"
+expect row 7 ~ "line 10"
+expect row 6 ~ "line 9"
+mb-reveal 1
+expect mb ~ "file: c.go lines 9-10 ↑ ↓ − unzoom fold\n    1\tline 1\n    2\tline 2\n"
+mb-goto "line 20"
+expect mb ~ "    20\tline 20"
+# typing in a zoomed excerpt keeps it whole
+key end
+type "\nline 21"
+wait doc c.go ~ "line 21\n"
+expect mb ~ "    21\tline 21"
+# unzoom: back to what it was (the focus, lines 9-10), from the head
+mb-reveal 1
+mb-head unzoom
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10"
+
+# the focus is the same bytes all along: typing in it still grows it
+mb-goto "line 10"
+key end
+type "\nten and a half"
+expect mb == "file: c.go lines 9-10 ↑ ↓ − zoom fold\n    9\tline 9\n    10\tline 10\n    11\tten and a half"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20

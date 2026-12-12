@@ -1,0 +1,21 @@
+
+   b.go lines 3-6                              ↑ ↓ − zoom
+     3 // B is the second.
+     4 func B() int {
+         Comment on line 4 of b.go
+
+
+     5     x := 2
+     6     return x
+
+
+
+new line  esc  keep as draft
+-- legend --
+10 bg:title 60-119  chevron:down:text2 61-62
+11 expand:above:dim 60
+12 bg:pending 67-80  bar:warn 66
+13 fg:warn 69-93
+14 bg:curline 69-117  caret:accent 70
+17 expand:below:dim 60
+21 fg:dim 60-67  fg:dim 75-87

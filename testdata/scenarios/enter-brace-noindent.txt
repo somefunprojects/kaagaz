@@ -1,0 +1,15 @@
+# A Go file with no indented line: the unit is a tab, as the tab key's
+# (be-enter, promise 2). Non-ASCII text before the brace changes nothing.
+size 60 10
+editor a.go
+goto "}"
+key enter
+expect line 3 == "var é = []string{"
+expect line 4 == "\t"
+expect line 5 == "}"
+expect sel == 4:2
+
+-- a.go --
+package a
+
+var é = []string{}

@@ -1,0 +1,126 @@
+# Multibuffer step 5 (note 06 plan §5, R47.7): commenting in an excerpt
+# works as in the file's tab. The pointer over an excerpt's line shows the
+# comment button in its gutter; a click opens the comment box on that line
+# of the FILE, in the excerpt itself (step 6: under the line, the one
+# comment box; the file is not made a tab; the keys come back to the
+# multibuffer when it closes); a drag down the gutter
+# comments on the lines it covers; a selection in an excerpt has its own
+# button; cmd-K with the caret in an excerpt does the same. The comment
+# lands on the file's text, at the file's lines: the tab shows it there.
+# Rows (tabs-a: under the right strip): the excerpt of a.go is rows 6-8 (lines 3-5), of b.go rows 11-14
+# (lines 3-6; no edge rows since piece 9); the review pane's gutter is columns 60-65, text from 66.
+size 120 22
+redact "c_[0-9a-f]{8}"
+loop a.go
+mb-open a.go:3-5 b.go:3-6
+wait mb ~ "func B"
+
+# hover line 4 of b.go (row 12): the button, in that excerpt, on that line
+move 12:75
+expect mb-button == "2:4"
+frame-is hover rows 9-15 cols 60-100
+# onto line 3 of a.go: it moves there, and goes from b.go's excerpt
+move 7:75
+expect mb-button == "1:4"
+move 12:75
+
+# click: the comment box opens on line 4 of b.go, in b.go's excerpt; b.go
+# stays the multibuffer's (held, not the person's tab)
+mb-button click
+expect composer == 4
+expect composing == true
+expect caret-in == comment
+expect file == a.go
+expect file-state b.go == "held 1"
+expect mb ~ "    4\tfunc B() int {\n  ┆ \t(comment box)\n    5\t"
+frame-is composing rows 9-21 cols 60-119
+# while the box is open no excerpt offers the button (it is modal)
+expect mb-button == none
+type "why B"
+key enter
+wait idle
+expect composing == false
+expect focus == results
+expect caret-in == results
+# on the file's text, at the file's line: the tab and the excerpt both show it
+expect comment "why B" lines == 4
+expect comment "why B" quote == "func B() int {"
+expect mb-marks == "2:4 why B"
+frame-is commented
+
+# a drag down the gutter of b.go's excerpt, from line 5 to line 6
+move 13:75
+expect mb-button == "2:5"
+mb-button drag 14:64
+expect composer == 5-6
+type "these two"
+key enter
+wait idle
+expect comment "these two" lines == 5-6
+expect comment "these two" quote == "\tx := 2\n\treturn x"
+expect mb-marks == "2:4 why B | 2:5 these two"
+
+# a selection in a.go's excerpt: its button sits at it
+mb-goto "A() int"
+key shift-end
+expect mb-button == "1:4 sel"
+move 15:75
+expect mb-button == "1:4 sel"
+mb-button click
+expect composer == 4
+expect file == a.go
+type "on the selection"
+key enter
+wait idle
+expect comment "on the selection" quote == "A() int {"
+expect comment "on the selection" lines == 4
+
+# cmd-K with the caret in an excerpt: the caret's line
+mb-goto "return 1"
+key cmd-k
+expect composer == 5
+expect caret-in == comment
+type "by the key"
+key enter
+wait idle
+expect focus == results
+expect comment "by the key" lines == 5
+expect mb-marks == "1:4 on the selection | 1:5 by the key | 2:4 why B | 2:5 these two"
+
+# the pointer leaves: no button. No hover (touch): a tap on a line's
+# gutter (b.go line 5, row 12 now that the tray is taller) shows the
+# button there, and a tap on it comments: line 5 holds the draft "these
+# two", so the box opens on that draft, not a second box (front's ruling,
+# 2026-11-21)
+leave
+expect mb-button == none
+click 12:63
+expect mb-button == "2:5"
+mb-button click
+expect composer == 5-6
+expect frame ~ "Draft on lines 5–6"
+expect caret-in == comment
+expect file == a.go
+key esc
+expect focus == results
+expect panics == 0
+
+-- a.go --
+package a
+
+// A is the first.
+func A() int {
+	return 1
+}
+
+// end of a
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	x := 2
+	return x
+}
+
+// end of b

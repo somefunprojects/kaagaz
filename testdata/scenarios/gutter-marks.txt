@@ -1,0 +1,97 @@
+# Gutter marks of comments (note 12, Revision R7; ui/codeview.go fileMarks):
+# a mark on every commented line whose shape says the state (draft, with the
+# agent, answered, changed, orphaned); a press on the mark selects the
+# comment in the tray and a press on the tray row goes to the line; only the
+# comment looked at has its range tinted; marks stay on lines of
+# right-to-left and CJK text.
+size 110 30
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+# two drafts
+goto "second line"
+key cmd-k
+type "first"
+key enter
+goto "fourth line"
+key cmd-k
+type "why this one?"
+key enter
+wait idle
+expect mark first == draft
+expect mark "why this one?" == draft
+expect ranges == 2
+# the comment added last is selected in the tray, and the caret is on its line
+expect tinted == "why this one?"
+frame-is drafts rows 0-8 cols 0-40
+
+# mark -> tray: the press selects the comment and leaves the caret
+mark click first
+expect tray-selected == first
+expect tinted ~ first
+expect sel == 4:1
+# the pointer on a mark tints its range without a press
+key up
+mark click first
+mark hover "why this one?"
+expect tinted == "first | why this one?"
+# tray -> line
+tray click "why this one?"
+expect tray-selected == "why this one?"
+expect selected == "fourth line"
+
+# with the agent, then answered
+key ctrl-alt-enter
+wait idle
+expect mark first == "with the agent"
+expect mark "why this one?" == "with the agent"
+agent run 1
+wait idle
+wait mark "why this one?" == answered
+
+# the agent's edit (a note under the first comment's line) is in the
+# buffer: "agent run" looks at the disk as a watch event would
+expect line 2 == "// NOTE(agent): first"
+
+# marks move with the text
+goto "first line"
+type "a line above\n"
+expect line 6 == "fourth line"
+expect mark "why this one?" == answered
+frame-is moved rows 0-8 cols 0-40
+
+# a comment on right-to-left text and one on CJK text: marks on their lines
+goto "שלום"
+key cmd-k
+type "rtl"
+key enter
+goto "日本語"
+key cmd-k
+type "cjk"
+key enter
+wait idle
+expect mark rtl == draft
+expect mark cjk == draft
+mark click rtl
+expect tray-selected == rtl
+tray click cjk
+expect selected == "日本語のテキスト cjk line"
+frame-is scripts rows 0-10 cols 0-50
+
+# changed: the commented text is edited; orphaned: it is deleted
+goto "cjk line"
+type "X"
+expect mark cjk == changed
+select "日本語のテキスト Xcjk line"
+key backspace
+frame
+expect mark cjk == orphaned
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+שלום עולם rtl line
+日本語のテキスト cjk line
+last line

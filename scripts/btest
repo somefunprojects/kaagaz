@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# scripts/btest PKG RUN — one builder test run at a time, machine-wide (front, R-ruling 2026-12-02).
+# Allowed while scripts/check or scripts/land runs: a single package, -short, -run. No -race, no ./..., no benchmarks.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$here/internal/lock.sh" # lock_full_held (reads $LOCK; set per call below), lock_pkg, lock_runline
+# One line in land's run log per run, a refusal too (Machinery lead, 2026-12-09; round 2: written just
+# before the exec, so no outcome): "btest", the package (lock_pkg) and run or refused, seconds from
+# the start to that line, held 0. A run stopped before go test starts writes none. Its git calls
+# drop inherited GIT_* (a subshell). A private KAAGAZ_BTEST_LOCK keeps it out of the shared log.
+runline() { local t; t=$(date +%s); (. "$here/internal/gitenv.sh" && lock_runline btest "$(lock_pkg "${1:-}") $2" "${t0:-$t}" "$t") || :; }
+refused() { runline "${1:-}" refused; exit 2; }
+. "$here/internal/btestrule.sh" # what btest accepts; bprobe refuses the same
+[ $# -gt 2 ] && btest_noflags "${@:3}" && set -- "$1" "$2" # -short, -count=1: btest runs with those
+if [ $# -ne 2 ]; then
+	echo "usage: scripts/btest ./pkg 'TestRegexp'" >&2
+	echo "btest: narrow single-package runs only; use scripts/bprobe for extra flags or heavy runs" >&2
+	refused "$@"
+fi
+if ! btest_pkg_ok "$1"; then
+	echo "btest: one package without flags, not '$1'; use scripts/bprobe for whole packages or flags" >&2
+	refused "$1"
+fi
+if ! btest_run_ok "$2"; then
+	echo "btest: narrow -run only, not '$2'; use scripts/bprobe for whole-package or flag runs" >&2
+	refused "$1"
+fi
+# Nothing runs beside a full-tier run (scripts/fulltier marks the check lock): btest waits while it
+# is the holder, before taking its own lock and again once it has it. Beside a fast check or a
+# land (no marker) it runs as before. BTEST_FULL_POLL: seconds between looks (a test hook).
+# btest is not in the check lock's fair queue (bprobe is): a waiting btest has no LOCK_ARRIVAL and no
+# place to keep (Machinery, 2026-12-12). When it is about to wait it says so, once; a stop while it
+# waits for the full tier says it again. A stop while lockf waits ends lockf (btest has exec'd it).
+notqueued() { echo "btest: $1; not in the fair queue (no LOCK_ARRIVAL, no place to keep): if stopped, rerun the same command" >&2; }
+full_held() { LOCK="${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}" lock_full_held; }
+wait_full() {
+	local n=0
+	full_held || return 0
+	trap 'notqueued "stopped while waiting for the full tier"; exit 130' INT TERM HUP
+	while full_held; do
+		[ $((n % 12)) = 0 ] && echo "btest: the full test tier is running (scripts/fulltier); waiting" >&2
+		[ $n != 0 ] || notqueued "waiting"
+		sleep "${BTEST_FULL_POLL:-10}"
+		n=$((n + 1))
+	done
+	trap - INT TERM HUP
+}
+LOCK="${KAAGAZ_BTEST_LOCK:-/tmp/kaagaz-btest.lock}" # one path machine-wide, whatever TMPDIR a worker has
+if [ -z "${BTEST_LOCKED:-}" ]; then
+	t0=$(date +%s)
+	wait_full
+	lockf -s -k -t 0 "$LOCK" true || notqueued "another btest or bprobe holds the btest lock (lockf); waiting" # a look only: the run takes it below
+	BTEST_LOCKED=1 BTEST_T0=$t0 exec lockf -t 3600 "$LOCK" "$0" "$@"
+fi
+wait_full
+t0=${BTEST_T0:-}
+unset BTEST_T0
+# At most BTEST_MAX (20) top-level tests beside a check (front, 2026-12-03): a land failed
+# beside btest runs whose -run listed 100+ ui tests. go test -list matches top-level
+# names only, so the pattern is cut at its first '/'.
+max=$(btest_max)
+trap 'btest_list_stop; exit 130' INT TERM HUP # the list runs in the background (btestrule.sh)
+btest_count "$1" "$2" || : # a package that won't build counts 0: go test below says why
+n=$btest_n
+if [ "$n" -gt "$max" ]; then
+	echo "btest: -run '$2' matches $n tests in $1; at most $max beside a check. Use scripts/bprobe for more" >&2
+	refused "$1"
+fi
+runline "$1" run
+exec go test -short -count=1 "$1" -run "$2"

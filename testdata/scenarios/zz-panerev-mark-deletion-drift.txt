@@ -1,0 +1,36 @@
+# Review of the pane (adversarial). An item that only removes lines: a line
+# that is not in the review is typed exactly where the lines were removed,
+# unsaved. It shows as drift (the item is "changed"), and a tick of it is
+# refused until it is saved (R115 restated; it was "marked, not read").
+size 150 40
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "func Two"
+key shift-down x2
+key backspace
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+code-goto "func Three"
+type "func Sneaky() { panic(1) }\n"
+expect code ~ "func Sneaky"
+# R115 restated: the insert is drift; a tick of the item is refused until
+# it is saved (it was "marked, not read")
+expect code ~ "item: (changed)"
+code-mark 1
+expect message ~ "save to tick"
+expect item-states !~ ":reviewed"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }
+
+func Four() int { return 4 }

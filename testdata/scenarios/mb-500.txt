@@ -1,0 +1,43 @@
+# 500 excerpts over 200 files in one multibuffer (note 06 plan, step 2):
+# at most 64 files are live (the cap), the rest are read-only copies from
+# a read of the disk. The budget counts work, not time: the item editors
+# made (view.List.EditorsMade). A wheel or a jump across all 500 items lays
+# out only the items within two screens of where it starts and those of
+# the view it lands on; view.List.scrollTo crosses the rest on estimates.
+# Each text item here is at least two rows, so one screen of 30 rows shows
+# at most 15: the budgets below are in screens of 15. The wall-clock
+# numbers are BenchmarkMultibuffer500's (ui/mbuf/DECISIONS.md).
+size 120 30
+generated gen 200 8
+loop gen/f000.go
+mb-many 500 gen 200
+wait idle
+# (1308 heads, excerpts and notes; the 192 live excerpts' edge rows, 320
+# until piece 9, are the gutter's expand controls now, no items)
+expect mb-stat items == 1308
+expect mb-stat files == 64
+expect mb-stat live == 192
+expect mb-stat copies == 308
+expect mb ~ "file: gen/ f000.go lines 1-2 ↑ ↓ − zoom fold"
+# one screen
+expect mb-stat made <= 15
+frame-is open
+
+# a wheel across every item to the end: two screens near the start, the
+# view at the end, and that view again when its copies become live (their
+# file takes a place of the cap: a new document, a new editor)
+wheel 10:80 100000
+wait idle
+expect mb ~ "f099 line 8"
+expect mb-stat made <= 60
+expect mb-stat files == 64
+expect mb-stat editors <= 64
+
+# the first item to the top, then the last: only the items of each view
+# (the last excerpt's text: the last item is its bottom edge row)
+mb-reveal 1
+mb-reveal -1
+wait idle
+expect mb ~ "f099 line 7"
+expect mb-stat made <= 90
+expect panics == 0

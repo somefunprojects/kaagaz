@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# scripts/review-speed [SETS] [RUNS] — how fast the review pane is, headless (text surface, no window).
+# Measures open, scroll (and with 200 comments), a typed character in a live excerpt, save+reload,
+# and alt-F6 / next item, on change sets: a (a61555522 against a768e403a in this repo, 95 files),
+# b (synthetic 1,000 Go files, 5,000 items), c (one 8,000-line generated file changed throughout).
+# Default: SETS="a a-fresh b c", RUNS=3, then one profiled run per set (its timings are not used). Output: $OUT (default under $TMPDIR):
+# results.jsonl (one line per run with the load average), *.pprof, top5-*.txt.
+# Waits for a 1-minute load under QUIET (default 4) before each run; the load is recorded per run.
+# Each run holds the machine-wide check lock (no check, land or bprobe beside it); UNLOCKED=1 opts out.
+# Test: testrig/zz_reviewspeed_test.go (skipped unless KAAGAZ_REVIEW_SPEED is set).
+set -eu
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+SETS="${1:-a a-fresh b c}"
+RUNS="${2:-3}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${OUT:-${TMPDIR:-/tmp}/review-speed-$(date +%Y%m%d-%H%M%S)}"
+mkdir -p "$OUT"
+export GOFLAGS=-trimpath GOROOT="$(go env GOROOT)"
+# the lock is the default (the front, 2026-12-04); UNLOCKED=1 opts out and the output says so
+if [ "${UNLOCKED:-}" = 1 ]; then LOCKED=0; MODE="UNLOCKED (numbers carry whatever else ran)"; else LOCKED=1; MODE="locked"; fi
+# The machine-wide check lock (as scripts/bprobe takes it), so no check, land or heavy run shares
+# the machine with a measurement (the front, 2026-12-04: a baseline taken on a loaded machine is not
+# a baseline). It is held for the build and the first set, then taken once per set: a set's runs
+# (and its profiled run) are back to back, and another review-speed never compiles beside them.
+LOCK="${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}"
+. "$REPO/scripts/internal/lock.sh"
+HELD=0 PHASE=build T0="" T1=""
+locked() { # take the check lock unless UNLOCKED=1 or already held, waiting for it
+	[ "${LOCKED:-}" = 1 ] && [ "$HELD" = 0 ] || return 0
+	local waited=0
+	T0=$(date +%s)
+	while ! lock_take; do
+		[ $((waited % 120)) = 0 ] && echo "review-speed: check lock busy (pid $(cat "$LOCK/pid" 2>/dev/null)); waiting" >&2
+		sleep 5
+		waited=$((waited + 5))
+	done
+	T1=$(date +%s) HELD=1
+}
+unlocked() { # one line in land's run log per hold (lock.sh's lock_runline: "speed", the set; never a path), then the lock goes
+	if [ "$HELD" = 1 ]; then
+		(cd "$REPO" && lock_runline speed "$([ ${#PHASE} -le 20 ] && printf '%s' "$PHASE" | LC_ALL=C grep -Ex '[0-9-]*[A-Za-z][A-Za-z0-9-]*' || echo '(other)')" "$T0" "$T1")
+		lock_drop
+	fi
+	HELD=0
+	return 0
+}
+TREE=""
+rmtree() { [ -n "$TREE" ] && git -C "$REPO" worktree remove --force "$TREE" 2>/dev/null || true; }
+cleanup() { unlocked; rmtree; }
+trap cleanup EXIT # set before the lock is first taken, so a failed build drops it
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+locked
+BIN="$OUT/testrig.test"
+(cd "$REPO" && go test -c -o "$BIN" ./testrig)
+# the commit the harness and editor code were built from (a dirty tree says so)
+MEASURED="$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- . ':!notes' 2>/dev/null || echo '+dirty')"
+echo "review-speed: measuring editor code at $MEASURED, $MODE (out: $OUT)"
+BASE=a768e403a TIP=a61555522
+
+quiet() { # wait (up to 15 min) for a 1-minute load under $QUIET (default 4); lands queue all day
+	local q=${QUIET:-4}
+	for _ in $(seq 1 180); do
+		awk -v q="$q" '{exit !($2 < q)}' <<<"$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' || cat /proc/loadavg)" && return 0
+		sleep 5
+	done
+	echo "review-speed: load still over $q after 15 min; measuring anyway" >&2
+}
+
+prep_a() { # settle: a fresh tree at the tip; the loop opens with -base BASE (as cmd/dt -base)
+	rmtree # the lock stays held: a set's runs are back to back
+	TREE="$OUT/tree-a"
+	git -C "$REPO" worktree add -q --detach "$TREE" "$TIP"
+	# Set a settles the index (the front, 2026-12-04): files and index written in one second leave
+	# every entry racily clean, and each git diff then re-hashes all 3,515 files (first rows 250
+	# to 500 ms by chance). One second later, refresh the cached stat data as git status would.
+	# Set a-fresh skips this: "just checked out", what a user sees right after an agent's checkout.
+	if [ "$1" = 1 ]; then
+		sleep 1.1
+		git -C "$TREE" update-index -q --refresh >/dev/null 2>&1 || true
+	fi
+}
+
+one() { # set label [profdir]
+	local set=$1 label=$2 prof=${3:-}
+	local tset=$set # the harness set: a-fresh measures set a on an unsettled tree
+	case "$set" in a) prep_a 1 ;; a-fresh) prep_a 0; tset=a ;; esac
+	quiet
+	local load; load="$(sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg)"
+	local line
+	line="$(cd "$REPO/testrig" && KAAGAZ_REVIEW_SPEED=$tset KAAGAZ_REVIEW_ROOT="$TREE" \
+		KAAGAZ_REVIEW_BASE="$(git -C "$REPO" rev-parse "$BASE")" KAAGAZ_REVIEW_ROWMARK=' modified +' \
+		KAAGAZ_REVIEW_NEEDLE='data := f.New.Data' KAAGAZ_REVIEW_PROF="$prof" \
+		"$BIN" -test.run '^TestZZReviewSpeed$' -test.count=1 -test.timeout 40m 2>&1 | tee "$OUT/$set-$label.log" | grep '^REVIEWSPEED ' || true)"
+	if [ -z "$line" ]; then echo "review-speed: $set $label failed, see $OUT/$set-$label.log" >&2; return 0; fi
+	printf '{"set":"%s","run":"%s","commit":"%s","locked":%s,"load":"%s","r":%s}\n' "$set" "$label" "$MEASURED" "$([ "$LOCKED" = 1 ] && echo true || echo false)" "$load" "${line#REVIEWSPEED }" >>"$OUT/results.jsonl"
+	echo "$set $label load $load done"
+}
+
+for set in $SETS; do
+	PHASE=$set
+	locked # held since the build for the first set
+	i=1
+	while [ "$i" -le "$RUNS" ]; do one "$set" "run$i"; i=$((i + 1)); done # RUNS=0: the profiled run only
+	mkdir -p "$OUT/prof-$set" # one folder per set: a and a-fresh both profile harness set a
+	one "$set" prof "$OUT/prof-$set"
+	for p in "$OUT/prof-$set"/*.pprof; do
+		[ -s "$p" ] || continue
+		go tool pprof -top -nodecount=5 "$BIN" "$p" >"$OUT/top5-$set-$(basename "$p" .pprof).txt" 2>/dev/null || true
+		go tool pprof -top -cum -nodecount=25 "$BIN" "$p" >"$OUT/cum-$set-$(basename "$p" .pprof).txt" 2>/dev/null || true
+	done
+	unlocked
+done
+# Idle cost (the front, 2026-12-04): the 65-doc idle case of ui TestIdleAllocMeasure, its bar
+# (idleBar) checked; one line per speed run in idle.jsonl, and said here.
+if [ "${IDLE:-1}" = 0 ]; then unlocked; echo "results: $OUT/results.jsonl"; exit 0; fi # IDLE=0: no idle step
+PHASE=idle
+locked
+quiet
+idle="$(cd "$REPO" && go test -v ./ui -run '^TestIdleAllocMeasure$/^docs_65$' -count=1 -timeout 10m 2>&1 | tee "$OUT/idle.log")"
+iline="$(printf '%s\n' "$idle" | grep '^IDLECOST ' | head -1)"
+if [ -z "$iline" ]; then
+	echo "review-speed: idle cost failed, see $OUT/idle.log" >&2
+else
+	verdict=ok
+	printf '%s\n' "$idle" | grep -q '^--- FAIL' && verdict="OVER THE BAR"
+	printf '{"commit":"%s","load":"%s","bar":"%s","r":%s}\n' "$MEASURED" "$(sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg)" "$verdict" "${iline#IDLECOST }" >>"$OUT/idle.jsonl"
+	echo "idle, 65 docs: ${iline#IDLECOST } ($verdict)"
+fi
+unlocked
+echo "results: $OUT/results.jsonl"

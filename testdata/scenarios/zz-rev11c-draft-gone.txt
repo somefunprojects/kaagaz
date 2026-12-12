@@ -1,0 +1,34 @@
+# Review 11c (fix-draft): a draft whose text was deleted keeps its mark on
+# the line where its text was (boxGroups); draftFor then hands the comment
+# gesture on that line to that draft, openDraft refuses it ("this
+# comment's text is gone"), and no box opens: while the orphaned draft
+# stays, the person cannot comment on that line at all.
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "fifth line"
+key cmd-k
+type "about five"
+key esc
+expect comment "about five" count == 1
+select "fifth line\n"
+key backspace
+expect line 5 == "sixth line"
+goto "sixth line"
+key cmd-k
+expect message !~ "text is gone"
+expect composing == true
+type "about six"
+key enter
+wait idle
+expect comment "about six" count == 1
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line
+seventh line

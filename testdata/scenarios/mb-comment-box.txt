@@ -1,0 +1,113 @@
+# Multibuffer step 5 (note 06 plan §5, R33): comments made in the file's
+# tab show in the excerpts that show their lines, and the other way round
+# (one comment, stored per file, placed through its anchor in every view).
+# The excerpt has the highlight and the gutter mark; the mark, or
+# ctrl-alt-K with the caret in the range, opens the box under the last
+# line of the range the excerpt shows, without moving the line pointed at.
+# A range across an excerpt's edge has its mark on the first line shown and
+# its box under the last line shown. A range shown by two excerpts (not
+# consecutive: consecutive copies are clipped) has its mark in both and its
+# box under the first only (open question 2, the default).
+# Rows: excerpt 1 (c.go lines 4-6) is rows 4-6, excerpt 2 (d.go 1-2) rows
+# 10-11, excerpt 3 (c.go 5-7) rows 15-17.
+size 120 30
+redact "c_[0-9a-f]{8}"
+loop c.go
+mb-open c.go:4-6 d.go:1-2 c.go:5-7
+wait mb ~ "d line 2"
+
+# a comment made in the tab, on line 5: both excerpts of c.go show it
+key cmd-alt-\
+goto "c line 5"
+key cmd-k
+type "five"
+key enter
+wait idle
+expect mb-marks == "1:5 five | 3:5 five"
+expect box "five" == closed
+
+# the mark in the second copy opens the box: under the first copy only
+mb-mark click "five" 3
+expect box "five" == open
+expect mb ~ "    5\tc line 5\n  ┆ \tyou · draft\n  ┆ \t  five\n    6\tc line 6"
+expect mb ~ "file: c.go lines 5-7 ↑ ↓ − zoom fold\n    5\tc line 5\n    6\tc line 6"
+expect mb-marks == "1:5 five | 3:5 five"
+frame-is two-copies
+# the file's tab shows the same box: which boxes are open is the workspace's
+expect box-text "five" == "you · draft\n  five"
+mb-mark click "five" 1
+expect box "five" == closed
+expect mb !~ "┆"
+
+# the key, with the caret in the range in an excerpt
+mb-goto "c line 5"
+key ctrl-alt-k
+expect box "five" == open
+expect mb ~ "  ┆ \t  five"
+key ctrl-alt-k
+expect box "five" == closed
+
+# a range across the excerpt's top edge (lines 2-4 of c.go): the mark on
+# the first line shown, the box under the last line of the range shown
+key cmd-alt-\
+goto "c line 2"
+key shift-down shift-down shift-end
+key cmd-k
+type "top edge"
+key enter
+wait idle
+expect comment "top edge" lines == 2-4
+expect mb-marks == "1:4 top edge | 1:5 five | 3:5 five"
+mb-mark click "top edge"
+expect mb ~ "    4\tc line 4\n  ┆ \tyou · draft\n  ┆ \t  top edge\n    5\tc line 5"
+mb-mark click "top edge"
+
+# across the bottom edge of the first copy (lines 6-8): marks in both
+# copies (each on the first line it shows), the box under the first copy's
+# last line
+key cmd-alt-\
+goto "c line 6"
+key shift-down shift-down shift-end
+key cmd-k
+type "bottom edge"
+key enter
+wait idle
+expect mb-marks == "1:4 top edge | 1:5 five | 1:6 bottom edge | 3:5 five | 3:6 bottom edge"
+mb-mark click "bottom edge" 3
+expect mb ~ "    6\tc line 6\n  ┆ \tyou · draft\n  ┆ \t  bottom edge\nfile: d.go"
+expect mb ~ "    7\tc line 7"
+frame-is bottom-edge
+mb-mark click "bottom edge" 3
+expect mb !~ "┆"
+
+# made in an excerpt, shown in the tab: the file pane has its mark (line 7
+# is covered by the draft on 6-8, so a selection makes a new comment, R56a)
+mb-goto "c line 7"
+key shift-end
+key cmd-k
+type "seven"
+key enter
+wait idle
+key cmd-alt-\
+expect file == c.go
+expect comment "seven" lines == 7
+mark click "seven"
+expect box "seven" == open
+expect box-text "seven" == "you · draft\n  seven"
+expect mb ~ "    7\tc line 7\n  ┆ \tyou · draft\n  ┆ \t  seven"
+expect panics == 0
+
+-- c.go --
+c line 1
+c line 2
+c line 3
+c line 4
+c line 5
+c line 6
+c line 7
+c line 8
+c line 9
+-- d.go --
+d line 1
+d line 2
+d line 3

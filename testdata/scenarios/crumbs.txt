@@ -1,0 +1,74 @@
+# R71: the file header's crumbs and their dropdown, by clicks only.
+size 160 22
+loop top/mid/low/deep.go
+wait idle
+# 1: the file and its two nearest directories
+expect row 1 ~ "mid   low  deep.go"
+expect row 1 !~ "top"
+expect legend 1 ~ "chevron:left:text2"
+# 3: a crumb drops what it holds, directories first
+click 1:7
+wait idle
+expect row 2 ~ "low/"
+expect row 3 ~ "alpha.go"
+frame-is list rows 0-6 cols 0-40
+# a directory in the list shows its list in the same dropdown
+click 2:8
+wait idle
+expect row 2 ~ "sub/"
+expect row 3 ~ "deep.go"
+expect row 4 ~ "zeta.go"
+expect file == "top/mid/low/deep.go"
+click 2:8
+wait idle
+expect row 2 ~ "inner.go"
+# a file opens here; back returns
+click 2:8
+wait idle
+expect file == "top/mid/low/sub/inner.go"
+expect focus == "file"
+expect row 0 ~ "deep.go  ×   inner.go  ×"
+expect row 2 ~ "low   sub  inner.go"
+expect hints ~ "ctrl-minus back"
+key ctrl--
+wait idle
+expect file == "top/mid/low/deep.go"
+# R82: two files are two tabs: from here the header is row 2
+# and the "2 files open" counter that filled the width is gone: narrower
+size 130 22
+expect row 2 ~ "mid   low  deep.go"
+# 2: left reveals a parent; the width is full, so the file goes and right
+# takes the step back
+click 2:3
+expect row 2 ~ "top   mid  low"
+expect row 2 !~ "deep.go"
+expect legend 2 ~ "chevron:right:text2 20"
+click 2:20
+expect row 2 ~ "mid   low  deep.go"
+expect legend 2 !~ "chevron:right:text2"
+# left as far as the root
+click 2:3
+click 2:3
+expect row 2 ~ "ws"
+expect legend 2 ~ "chevron:left:border"
+# the root's list, without .git; esc closes it
+click 2:5
+wait idle
+expect row 4 ~ "top/"
+expect row 5 ~ "README"
+expect frame !~ ".git"
+key esc
+expect row 4 !~ "top/"
+expect focus == "file"
+expect panics == 0
+
+-- top/mid/low/deep.go --
+package low
+-- top/mid/low/zeta.go --
+package low // zeta
+-- top/mid/low/sub/inner.go --
+package sub
+-- top/mid/alpha.go --
+package mid
+-- README --
+hello

@@ -1,0 +1,123 @@
+# The comment button (ruling R47.7; view/commentbutton.go): commenting does
+# not depend on a key. The pointer over a line shows a button in its gutter
+# (the comment cell, a square at the gutter's left end, left of the number;
+# its target is the whole cell); a click on it opens the
+# comment box on the line, a drag down the gutter from it on the lines it
+# covers; with a selection the button sits at the selection. A line with a
+# comment shows its mark (left half of the cell) and the button (right
+# half), each its own target.
+# Nothing assumes hover: a tap on the gutter shows the button. A still
+# pointer, or one moving along its line, asks for no frame.
+# Rows: the file pane's header is row 1, line N is row N+1; the comment cell is
+# x 0-21 px (columns 0-2), the number ends at column 5, the marker column
+# fills column 6, the text starts at column 7.
+size 80 14
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+# hover line 3: the button at 3
+move 4:20
+expect button == 3
+frame-is hover rows 1-7 cols 0-30
+# a still pointer asks for no frame; nor does one moving along its line
+move 4:20
+expect asked == false
+move 4:9
+expect asked == false
+# onto the button's target (the whole comment cell) it turns hot: one
+# frame; along it, none
+move 4:2
+expect asked == true
+move 4:0
+expect asked == false
+# the number is not the button: it cools, one frame
+move 4:4
+expect asked == true
+# to the next line: one frame, the button moves
+move 5:20
+expect asked == true
+expect button == 4
+
+# click: the box opens on that line
+button click
+expect composer == 4
+expect composing == true
+# the caret and the keys are in the box, not in the code
+expect caret-in == comment
+type "x"
+expect line 4 == "fourth line"
+frame-is composing rows 4-9 cols 0-40
+# while the box is open there is no button
+expect button == none
+key esc
+expect composer == closed
+expect caret-in == file
+# esc kept what was typed as a draft (esc never deletes one, R56); the
+# tray's remove deletes it
+expect comment x count == 1
+key esc
+expect comment x count == 1
+key cmd-alt-shift-backspace
+expect comment x count == 0
+
+# drag down the gutter from line 2 to line 5: the box on 2..5
+move 3:20
+expect button == 2
+button drag 6:5
+expect composer == 2-5
+expect caret-in == comment
+frame-is drag rows 1-11 cols 0-30
+key esc
+# and up, from 5 to 3: the same lines either way round
+move 6:20
+button drag 4:5
+expect composer == 3-5
+key esc
+
+# a selection: the button sits at it, wherever the pointer is
+select "third line"
+expect button == "3 sel"
+move 7:20
+expect button == "3 sel"
+button click
+expect composer == 3
+type "on the selection"
+key enter
+wait idle
+expect mark "on the selection" == draft
+
+# the commented line keeps its mark, and hover still offers the button
+key right
+move 4:20
+expect button == 3
+frame-is mark-and-button rows 1-7 cols 0-30
+# each is hittable: the mark toggles the box, the button comments again
+mark click "on the selection"
+expect box "on the selection" == open
+mark click "on the selection"
+expect box "on the selection" == closed
+move 4:20
+button click
+expect composer == 3
+key esc
+
+# no hover (touch): the pointer leaves; a tap on a line's gutter shows the
+# button there, and a tap on the button comments
+leave
+expect button == none
+click 6:2
+expect button == 5
+button click
+expect composer == 5
+expect caret-in == comment
+key esc
+expect caret-in == file
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line
+seventh line

@@ -1,0 +1,67 @@
+
+     ws   geometry.go  ●                 Ln 13, Col 1   agent: idle    ?      Review                 0 reviewed · 3 open · 1 lapsed   By rank     ?
+     1   // Package geometry is a small sample for the kaagaz demo loop: ed   Code
+     2   // comment on it, send the comments to the stand-in agent, review
+     3   package geometry
+     4                                                                            geometry.go modified +4 −1
+     5   import "math"
+     6                                                                            type Point struct{ X, Y float64 } +1   small change
+     7   // Edited by the agent.                                              changed since tick **************** (geometry.go)
+     8   // Point is a position in logical pixels.                              4
+     9   type Point struct{ X, Y float64 }                                      5 import "math"
+    10                                                                          6
+    11   // שYלום עולם                                                          7 // Edited by the agent.
+    12   // X日本語のテキスト                                                   8 // Point is a position in logical pixels.
+    13   // Rect is an axis-aligned rectangle.                                  9 type Point struct{ X, Y float64 }
+    14   type Rect struct{ Min, Max Point }                                    10
+    15
+    16   // Dx returns the width of r.                                            type Rect struct{ Min, …  +2   small change  changed since loaded
+    17   func (r Rect) Dx() float64 { return r.Max.X - r.Min.X }                8 // Point is a position in logical pixels.
+    18                                                                          9 type Point struct{ X, Y float64 }
+    19   // Dy gives the height of r.                                          10
+    20   func (r Rect) Dy() float64 { return r.Max.Y - r.Min.Y }               11 // שYלום עולם
+    21                                                                         12 // X日本語のテキスト
+    22   // Area returns the area of r.                                        13 // Rect is an axis-aligned rectangle.
+    23   func (r Rect) Area() float64 {                                        14 type Rect struct{ Min, Max Point }
+    24       w := r.Dx()                                                       15
+    25       h := r.Dy()
+    26       return w * h                                                         func (r Rect) Dy() float64 +1 −1   small change
+    27   }                                                                     16 // Dx returns the width of r.
+    28                                                                         17 func (r Rect) Dx() float64 { return r.Max.X - r.Min.X }
+    29   // Contains reports whether p is inside r.                            18
+    30   func (r Rect) Contains(p Point) bool {                                  −// Dy returns the height of r.
+    31       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >= r.Min.Y && p.    19 // Dy gives the height of r.
+    32   }                                                                     20 func (r Rect) Dy() float64 { return r.Max.Y - r.Min.Y }
+    33                                                                         21
+    34   // Dist returns the distance between p and q.                         22 // Area returns the area of r.
+    35   func Dist(p, q Point) float64 {
+    36       return math.Hypot(q.X-p.X, q.Y-p.Y)
+    37   }
+   ctrl-alt-E mark   cmd-alt-[ fold   cmd-alt-shift-[ fold all  cmd-alt-G  in the file  alt-F5 / alt-shift-F5 items   cmd-S save   cmd-alt-\ file
+-- legend --
+01 fg:dim 5-6  fg:dim 41-52  fg:dim 56-66  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 70-71  dot:disc:warn 99  keycap:border 134-141  keycap:border 145-146
+02 fade:right:bg 72-74
+03 fade:right:bg 72-74  bar:lane:dim 78-146
+05 bg:title 75-149  fg:ok 103-104  fg:bad 106-107  tick-change:square:ok 74  chevron:down:text2 76-77  checkbox:open:border 78-79
+07 bg:item 75-149  fg:ok 116-117  chevron:down:text2 76-77  checkbox:open:border 78-79  dot:fact:dim 119
+08 bg:add 9-74  bar:ok 6  tick-change:square:ok 74
+09 tick-caret:square:accent 74  expand:above:dim 75
+12 bg:add 9-74  bg:add 82-149  bar:ok 6  bar:ok 81  tick-change:square:ok 74
+13 bg:add 9-74  bar:ok 6  scroll:thumb:pill 74
+14 bg:curline 9-74
+15 expand:below:dim 75  tick-change:square:ok 149
+17 bg:item 75-149  fg:ok 108-109  chevron:down:text2 76-77  checkbox:lapsed:warn 78-79  dot:fact:dim 111  dot:disc:warn 126
+18 expand:above:dim 75
+20 bg:add 9-74  bar:ok 6  change:triangle-right:bad 6
+21 bg:add 82-149  caret:accent 87  bar:ok 81
+22 bg:add 82-149  bar:ok 81
+23 scroll:thumb:pill 149  tick-change:square:ok 149
+24 chevron:down:dim 7-8
+25 expand:below:dim 75
+27 bg:item 75-149  fg:ok 109-110  fg:bad 112-113  chevron:down:text2 76-77  checkbox:open:border 78-79  dot:fact:dim 115
+28 expand:above:dim 75
+31 bg:del 75-149  fg:bad 81  chevron:down:dim 7-8
+32 bg:add 82-149  bar:ok 81  fade:right:bg 72-74  tick-change:square:ok 149
+35 expand:below:dim 75
+36 chevron:down:dim 7-8
+39 fg:dim 14-17  fg:dim 31-34  fg:dim 54-61  fg:dim 75-85  fg:dim 110-114  fg:dim 124-127  fg:dim 141-144

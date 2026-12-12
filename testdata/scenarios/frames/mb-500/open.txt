@@ -1,0 +1,54 @@
+                                                              Review ×    Results ×
+     ws   gen  f000.go     Ln 1, Col 1   agent: idle    ?
+     1   f000 line 1                                           Results                                        +1    ?
+     2   f000 line 2
+     3   f000 line 3
+     4   f000 line 4                                           gen/f000.go lines 1-2                       ↑ ↓ − zoom
+     5   f000 line 5                                             1 f000 line 1
+     6   f000 line 6                                             2 f000 line 2
+     7   f000 line 7
+     8   f000 line 8                                           gen/f001.go lines 1-2                       ↑ ↓ − zoom
+     9                                                           1 f001 line 1
+                                                                 2 f001 line 2
+
+                                                               gen/f002.go lines 1-2                       ↑ ↓ − zoom
+                                                                 1 f002 line 1
+                                                                 2 f002 line 2
+
+                                                               gen/f003.go lines 1-2                       ↑ ↓ − zoom
+
+                                                                 1 f003 line 1
+                                                                 2 f003 line 2
+
+                                                               gen/f004.go lines 1-2                       ↑ ↓ − zoom
+                                                                 1 f004 line 1
+                                                                 2 f004 line 2
+
+                                                               gen/f005.go lines 1-2                       ↑ ↓ − zoom
+                                                                 1 f005 line 1
+                                                                 2 f005 line 2
+   cmd-alt-shift-enter open full file   ctrl-alt-up / ctrl-alt-down more lines   cmd-K comment on this line
+-- legend --
+00 fg:dim 69  fg:dim 82  under:accent 72-84
+01 fg:dim 5-6  fg:dim 10-12  fg:dim 27-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:dim 13  chevron:right:border 23  keycap:border 55-56
+02 bg:curline 9-59  fg:dim 110-111  keycap:border 115-116
+04 bg:title 60-119  scroll:thumb:pill 119  tick-find:square:#474849 119
+05 bg:title 60-119  chevron:down:text2 61-62  tick-find:square:#474849 119
+06 bg:curline 67-119  caret:accent 67  tick-find:square:#474849 119
+07 expand:below:dim 60
+09 bg:title 60-119  chevron:down:text2 61-62
+11 expand:below:dim 60
+13 bg:title 60-119  chevron:down:text2 61-62  tick-find:square:#474849 119
+14 tick-find:square:#474849 119
+15 expand:below:dim 60  tick-find:square:#474849 119
+16 tick-find:square:#474849 119
+17 bg:title 60-119  chevron:down:text2 61-62
+18 bg:title 60-119
+20 expand:below:dim 60
+21 bg:title 60-119
+22 bg:title 60-119  chevron:down:text2 61-62
+24 expand:below:dim 60  tick-find:square:#474849 119
+25 bg:title 60-119  tick-find:square:#474849 119
+26 bg:title 60-119  chevron:down:text2 61-62  tick-find:square:#474849 119
+28 expand:below:dim 60
+29 fg:dim 23-36  fg:dim 68-77  fg:dim 87-106

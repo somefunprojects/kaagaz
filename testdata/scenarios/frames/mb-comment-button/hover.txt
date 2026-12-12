@@ -1,0 +1,12 @@
+
+   b.go lines 3-6
+     3 // B is the second.
+     4 func B() int {
+     5     x := 2
+     6     return x
+
+-- legend --
+10 bg:title 60-100  chevron:down:text2 61-62
+11 expand:above:dim 60
+12 bg:pill 60-61  button:plus:text2 61
+14 expand:below:dim 60

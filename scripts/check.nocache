@@ -1,0 +1,51 @@
+# scripts/check fast: tests that read inputs Go's test cache does not track, so a cached pass
+# could hide a failure. Go reuses a pass unless a file the test process opened or stat'ed inside
+# its own module root changed, or an env var it read changed; it does not see files outside the
+# module root, nor what a subprocess (go list, go build, git, bash, clang) reads.
+#
+#   pkg DIR REASON    DIR (a package directory, any module) always runs with -count=1, its
+#                     serial tests too.
+#   ok FILE REASON    FILE was checked by hand and needs no -count=1 (quiets the tripwire).
+# DIR and FILE are written as git lists them: no ./, no //, no trailing /; "." for the root.
+# One parser reads this file: `scripts/check nocache-list` (check fast and scripts/scans both use
+# it). Nothing is inferred or cleaned up but a trailing CR: a line of another shape, or a missing
+# directory or file, fails both, naming the line.
+#
+# The tripwire (scripts/scans, step nocache) is grep, not proof. It fails on a _test.go file that is
+# not in a package listed here and is no "ok" line, when it names
+# go, git, clang or bash in exec.Command/CommandContext/LookPath (or testgit.Command* with dir "")
+# and makes no temp dir, or holds a path with more leading ".." than its depth in its module, or in
+# a nested module climbs by filepath.Dir of its cwd. It MISSES: a Dir taken from a variable (any
+# file that makes a temp dir is taken to run there), helpers that receive a path, paths built at
+# run time, programs named by a variable, other programs (gofmt, sh, cc, cp), a subprocess started
+# by non-test code, and a ".." inside a path (a/../..). When unsure, list it.
+pkg backend/giosurface clang builds the package's quit_darwin.m with testdata/*/main.m (3 tests)
+pkg embed/fyne         TestDocProgramsBuildAndCheckClose reads embed/README.md, INTEGRATE.md in the parent module
+pkg internal/testgit    go list -test ./... over the whole repo; go test and claim_test.sh (proof_test)
+pkg review/changeset   go list -deps beyond its test binary (noexec_test.go); cp of refs/ (zz_review3_oracle_test.go)
+pkg review/pathkind     git ls-files of the whole repo (zz_rev_pathkind_test.go)
+pkg testrig             the acp scenarios go build testrig/fakeacp (acp.go), from several tests
+pkg ui/agentproc        go build of testrig/fakeacp (agentproc_test.go)
+ok ui/zz_rev_pathkind_test.go  git ls-files of the repo, but its test only logs and never fails
+pkg view               guards go list ./... and ../ui/...: packages view's test binary does not import
+pkg view/mdstyle/oracle reads view/testdata/mdcorpus in the parent module
+ok cmd/miniharness/status_test.go  ".." is a string it must not print, not a path
+ok embed/embed_test.go             go list -deps .: the dep list is fixed by the test binary itself
+ok embed/owner_test.go             reads only the Go files compiled into the test binary (go list -deps .)
+ok embed/zz_rev_r100_source_test.go  as owner_test.go: the binary's own dependency sources
+ok embed/zz_ev12_reach_miniharness_test.go  skips under -short
+ok embed/hiddenreview_test.go      git on a temp root (localRoot)
+ok embed/reviewload_test.go        git on a temp root (localRoot)
+ok embed/serve_dt_focus_test.go    git on a temp root (localRoot)
+ok embed/serve_test.go             git on a temp root (localRoot)
+ok embed/zz_h4_lookups_test.go     git on a temp root (localRoot)
+ok embed/zz_rev_hiddenrev_behind_test.go  git on a temp root (localRoot)
+ok review/ledger/ledger_test.go    LookPath("git") only to skip; its repos are temp dirs
+ok review/reviewdoc/real_split_test.go  skips under -short
+ok review/reviewdoc/zz_review_m3b_rank_test.go  reads one fixed commit by hash; its content cannot change
+ok ui/zz_growth_harness_test.go    skips unless KAAGAZ_GROWTH is set
+ok cmd/kgz/zz_rev6_quit_darwin_test.go  go list -m: go.mod and the module cache, both fixed by the binary
+ok ui/control_test.go              "../../etc/passwd" is an input that must be refused, not a path read
+ok comments/tmpdir_guard_test.go  git status and ReadDir of its own directory before and after its run, compared with each other
+ok review/gitlist/zz_rev2_nearest_refkinds_test.go  its repos (mbInitRepo) and fake git (fakeGit) are in t.TempDir; it reads nothing else
+ok lookup/front/zz_walkwordsmall_neon_test.go  git init of its own realTemp dirs only (nested repo case, skipped by name); reads nothing outside them

@@ -1,0 +1,35 @@
+# Reviewer (rev-fl2-box): a draft finished with enter earlier, opened again
+# from its box to add a word, then esc twice (the habit of leaving a box):
+# the second esc deletes the whole draft, the text confirmed before this
+# box opened included. The esc-esc delete is the undo of "kept as a draft"
+# for a comment that box began; on a draft that already existed, it must
+# not throw away what was there (at most it is as it was before the box).
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+goto "second line"
+key cmd-k
+type "an important thought"
+key enter
+expect comment "an important thought" count == 1
+mark click "an important thought"
+expect box "an important thought" == open
+box click "an important thought"
+expect composing == true
+type " and more"
+key esc
+expect composing == false
+expect comment "an important thought and more" count == 1
+expect frame ~ "1 draft"
+key esc
+# what was confirmed with enter before this box is not lost
+wait idle
+expect frame ~ "1 draft"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line

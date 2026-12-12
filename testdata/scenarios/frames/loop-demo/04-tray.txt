@@ -1,0 +1,62 @@
+
+     ws   geometry.go            agent: idle   saved    ?      Review             0 reviewed · 1 open   By rank     ?
+    21   func (r Rect) Area() float64 {                        Code
+    26
+    27   // Contains reports whether p is inside r.            Changes since commit bd0e858158a5                More
+    28   func (r Rect) Contains(p Point) bool {
+    29       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >       Code 0 of 1 reviewed
+    30   }
+    31
+    32   // Dist returns the distance between p and q.             geometry.go modified +1
+    33   func Dist(p, q Point) float64 {
+    34       return math.Hypot(q.X-p.X, q.Y-p.Y)                   type Point struct{ X, Y float64…  +1  small change
+    35   }                                                       4
+    36                                                           5 import "math"
+    37   // Scale returns r scaled by s around the origin.       6
+    38   func (r Rect) Scale(s float64) Rect {                   7 // Edited by hand.
+    39       return Rect{Point{r.Min.X * s, r.Min.Y * s}, Po     8 // Point is a position in logical pixels.
+    40   }                                                       9 type Point struct{ X, Y float64 }
+    41                                                          10
+    42   // Union returns the smallest rectangle that holds
+    43   func (r Rect) Union(o Rect) Rect {
+    44       return Rect{
+    45           Point{math.Min(r.Min.X, o.Min.X), math.Min(
+    46           Point{math.Max(r.Max.X, o.Max.X), math.Max(
+    47       }
+    48   }
+    49
+    50   // Empty reports whether r holds no point.
+    51   func (r Rect) Empty() bool { return r.Dx() <= 0 ||
+    52
+ Comments   3 draft · 0 sent · 0 answered
+ geometry.go:22  rename w to width                draft  ×
+ geometry.go:33  say which unit the distance is…  draft  ×
+ geometry.go:50  this one gets removed            draft  ×
+
+   cmd-K comment on this line   cmd-alt-R review                  Comment added (3 in drafts, ctrl-alt-enter to send)
+-- legend --
+01 fg:dim 5-6  fg:dim 33-43  fg:dim 47-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+02 bg:title 0-59
+03 bar:lane:dim 63-116
+04 bg:accent 110-116  tick-change:square:ok 59
+05 chevron:down:dim 7-8
+06 fade:right:bg 57-59  checkbox:open:border 63-64
+09 bg:title 60-119  fg:ok 88-89  chevron:down:text2 61-62  checkbox:open:border 63-64
+10 bg:draft-quiet 9-39  bg:item 60-119  bar:warn 6  mark:ring:warn 1  chevron:down:dim 7-8
+11 bg:item 60-119  fg:ok 101-102  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 104
+12 tick-comment:square:warn 59  expand:above:dim 60
+15 bg:add 67-119  bar:ok 66  chevron:down:dim 7-8
+16 fade:right:bg 57-59
+17 tick-comment:square:warn 59
+18 expand:below:dim 60
+19 fade:right:bg 57-59
+20 chevron:down:dim 7-8  scroll:thumb:pill 59
+22 fade:right:bg 57-59
+23 fade:right:bg 57-59
+26 tick-comment:square:warn 59  tick-caret:square:accent 59
+27 bg:draft 9-50  bg:curline 51-59  caret:accent 9  bar:warn 6  mark:ring:warn 1
+28 fade:right:bg 57-59
+31 fg:warn 50-54
+32 fg:warn 50-54
+33 fg:warn 50-54  bar:accent 0
+35 fg:dim 9-28  fg:dim 42-47  fg:warn 66-116

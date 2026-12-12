@@ -1,0 +1,67 @@
+# Multibuffer step 4 (note 06 plan §4): one undo history per buffer,
+# shared by the file tab and every excerpt of the file. cmd-Z in an
+# excerpt undoes the person's latest change of that file when it lies
+# wholly inside the excerpt's lines; then it is the excerpt's own edit, and
+# its counts follow it as they follow typing. An undo or redo made in the
+# file tab is another writer's edit to the excerpt: its counts stay, and
+# only the focus markers move.
+size 120 30
+loop d.go
+mb-open d.go:4-5
+wait mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5"
+
+# a line typed at the excerpt's top is in it (its own edit grew it by one
+# line of context above the focus)
+mb-goto "line 4"
+type "top\n"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\ttop\n    5\tline 4\n    6\tline 5"
+# undone in the excerpt: its own edit, so the context line goes with it
+# (as a foreign edit it would leave "line 3" in its place)
+key cmd-z
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\n"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5"
+# redone in the excerpt: in it again
+key cmd-shift-z
+expect doc d.go ~ "line 3\ntop\nline 4"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\ttop\n    5\tline 4\n    6\tline 5"
+frame-is redone
+
+# the same stack from the file tab: its undo is foreign to the excerpt,
+# whose count above stays: the line before the focus is "line 3" now
+key cmd-alt-\
+key cmd-z
+expect focus == file
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\n"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    3\tline 3\n    4\tline 4\n    5\tline 5"
+# its redo: the line comes back above the focus, and the count keeps one
+# line of context there
+key cmd-shift-z
+expect doc d.go ~ "line 3\ntop\nline 4"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\ttop\n    5\tline 4\n    6\tline 5"
+
+# typing inside the excerpt and undoing it there, after the tab's redo:
+# one stack, the latest first
+mb-goto "line 5"
+key end
+type " end"
+# (mb-goto brought the excerpt to the top: its head is above the view)
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\ttop\n    5\tline 4\n    6\tline 5 end"
+key cmd-z
+expect doc d.go ~ "line 4\nline 5\nline 6"
+key cmd-z
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\n"
+expect mb == "file: d.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5"
+expect panics == 0
+
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11

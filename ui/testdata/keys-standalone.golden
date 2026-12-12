@@ -1,0 +1,124 @@
+cmd-K | ctrl-alt-C  Comment on selection
+ctrl-alt-K  Toggle comment at cursor
+ctrl-alt-shift-K  Edit comment at cursor
+ctrl-alt-J  Next comment
+ctrl-alt-shift-J  Previous comment
+cmd-alt-shift-backspace  Delete selected comment
+ctrl-alt-enter  Send comments to agent
+ctrl-alt-shift-enter  Resend uncertain batch
+ctrl-alt-shift-backspace  Abandon uncertain batch
+cmd-alt-R  Focus review pane
+cmd-alt-\  Switch pane
+cmd-shift-]  Next tab
+cmd-shift-[  Previous tab
+ctrl-cmd-right  Move tab to second pane
+ctrl-cmd-left  Move tab to first pane
+cmd-\  Split tab to other pane
+cmd-alt-shift-\  Toggle split orientation
+ctrl-alt-L  Reload review
+ctrl-alt-E  Mark reviewed
+cmd-alt-[  Fold
+cmd-alt-]  Unfold
+cmd-alt-shift-[  Fold All
+cmd-alt-shift-]  Unfold All
+cmd-alt-G  Open location in file
+alt-F5  Next review item
+alt-shift-F5  Previous review item
+alt-F6  Next in Call Order
+alt-shift-F6  Previous in Call Order
+ctrl-alt-shift-O  Show background-opened file
+F12 | alt-enter  Go to reference under cursor
+alt-shift-enter  Open reference in other pane
+F12  Go to definition
+shift-F12  Find references
+cmd-alt-B  Find implementations
+ctrl-alt-Y  Allow agent request once
+ctrl-alt-shift-N  Deny agent request
+cmd-S  Save
+cmd-W  Close tab
+cmd-F  Find in file
+cmd-G  Next match
+cmd-shift-F  Search across files
+ctrl-G  Go to line
+cmd-shift-G | shift-F3  Previous match
+cmd-P  Quick open file
+cmd-N  New File
+cmd-shift-O  Go to symbol in file
+cmd-T  Go to symbol in workspace
+F2  Rename symbol
+cmd-shift-/  Show keybindings
+ctrl-alt-up  Show more lines above excerpt
+ctrl-alt-down  Show more lines below excerpt
+cmd-alt-minus  Show fewer lines around excerpt
+cmd-alt-=  Toggle full file in place
+cmd-alt-shift-enter  Open full file in place
+ctrl-minus  Navigate back
+ctrl-shift-minus  Navigate forward
+cmd-shift-T  Reopen closed tab
+cmd-alt-F  Replace in file
+cmd-shift-H  Replace across files
+ctrl-alt-M  Toggle Markdown raw source
+alt-F3  Next Change
+alt-shift-F3  Previous Change
+ctrl-alt-B  Toggle Git Blame
+left  cursor.charLeft
+right  cursor.charRight
+up  cursor.lineUp
+down  cursor.lineDown
+shift-left  select.charLeft
+shift-right  select.charRight
+shift-up  select.lineUp
+shift-down  select.lineDown
+alt-left  cursor.wordLeft
+alt-right  cursor.wordRight
+alt-shift-left  select.wordLeft
+alt-shift-right  select.wordRight
+cmd-left | home  cursor.lineStart
+cmd-right | end  cursor.lineEnd
+cmd-shift-left | shift-home  select.lineStart
+cmd-shift-right | shift-end  select.lineEnd
+cmd-up | cmd-home  cursor.docStart
+cmd-down | cmd-end  cursor.docEnd
+cmd-shift-up | cmd-shift-home  select.docStart
+cmd-shift-down | cmd-shift-end  select.docEnd
+pageup  cursor.pageUp
+pagedown  cursor.pageDown
+shift-pageup  select.pageUp
+shift-pagedown  select.pageDown
+cmd-alt-up  select.addCursorAbove
+cmd-alt-down  select.addCursorBelow
+backspace | shift-backspace  delete.charLeft
+delete  delete.charRight
+alt-backspace  delete.wordLeft
+alt-delete  delete.wordRight
+cmd-backspace  delete.lineStartHard
+cmd-delete  delete.lineEnd
+enter | shift-enter  edit.newline
+tab  edit.tab
+shift-tab | cmd-[  edit.outdent
+cmd-]  edit.indent
+cmd-/  edit.toggleComment
+cmd-Z  edit.undo
+cmd-shift-Z  edit.redo
+cmd-C  clipboard.copy
+cmd-X  clipboard.cut (!readOnly)
+cmd-X  clipboard.copy (readOnly)
+cmd-V  clipboard.paste
+cmd-A  select.all
+cmd-D  select.addNextOccurrence
+cmd-shift-L  select.allOccurrences
+ctrl-cmd-shift-right  select.expand
+ctrl-cmd-shift-left  select.shrink
+cmd-shift-\  cursor.matchingBracket
+esc  select.collapse (multiCursor || hasSelection)
+ctrl-alt-shift-S  file.saveOverwrite
+cmd-alt-shift-R  file.reload
+ctrl-alt-S  file.overwriteInPlace
+alt-shift-down  edit.copyLineDown
+alt-shift-up  edit.copyLineUp
+alt-up  edit.moveLineUp
+alt-down  edit.moveLineDown
+cmd-shift-K  edit.deleteLine
+cmd-enter  edit.insertLineBelow
+cmd-shift-enter  edit.insertLineAbove
+cmd-= | cmd-minus | cmd-0  Text size: increase, decrease, reset

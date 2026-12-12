@@ -1,0 +1,90 @@
+# FASTLANE 2: in a multibuffer, expanding happens where the reader reads.
+# An excerpt short of its file has an expand control in the gutter of its
+# first row (lines remain above) and of its last (below); its hint says
+# how many remain (mb-more probes the count). A press grows the excerpt
+# that way by the keys' step (20 lines, up to the file's edge), and a side
+# with nothing left has no control. (They were edge rows of their own,
+# "↓ 12 more lines", before piece 9.) Growing down, the excerpt's last
+# line stays on its row and the lines come in under it; growing up, its
+# first line stays on its row and the lines come in above it. Growing never
+# moves the caret and is not an undo step. The counts follow the file: a
+# line typed above the excerpt in the file's tab shows in its count at once.
+size 120 30
+numbered d.go 100
+loop d.go
+mb-open d.go:50-51
+wait mb ~ "line 51"
+expect mb == "file: d.go lines 50-51 ↑ ↓ − zoom fold\n    50\tline 50\n    51\tline 51"
+expect mb-more == "↑ 49 ↓ 49"
+expect mb-caret == "d.go:50"
+expect mb-stat items == 2
+
+# an edit first, to undo after the grows
+type "X"
+expect doc d.go ~ "\nXline 50\n"
+expect row 6 ~ "Xline 50"
+expect row 7 ~ "line 51"
+
+# the bottom control: line 51 stays on its row, a step of lines under it
+mb-edge down
+expect row 7 ~ "line 51"
+expect row 8 ~ "line 52"
+expect mb ~ "    51\tline 51\n    52\tline 52\n"
+expect mb-more == "↑ 49 ↓ 29"
+expect mb-caret == "d.go:50"
+frame-is down
+
+# the top control: line 50 stays on its row, a step of lines above it, out
+# of view; the head went up with them
+mb-edge up
+expect row 6 ~ "Xline 50"
+expect row 5 ~ "line 49"
+expect row 4 ~ "line 48"
+expect mb-caret == "d.go:50"
+mb-reveal 1
+expect mb ~ "file: d.go lines 50-51 ↑ ↓ − zoom fold\n    30\tline 30\n"
+expect mb-more == "↑ 29 ↓ 29"
+
+# undo: first press undoes immediately (R110); the grows stay, they were not undo steps
+key cmd-z
+expect doc d.go ~ "\nline 50\n"
+expect doc d.go !~ "Xline"
+mb-reveal 1
+expect mb ~ "file: d.go lines 50-51 ↑ ↓ − zoom fold\n    30\tline 30\n"
+expect mb-more == "↑ 29 ↓ 29"
+
+# the keys: a step, then what remains (fewer than a step), and the control
+# goes; the caret's line stays on its row and the caret where it is
+mb-reveal 1
+expect row 26 ~ "line 50"
+key ctrl-alt-down
+expect row 26 ~ "line 50"
+expect mb-caret == "d.go:50"
+expect mb-more == "↑ 29 ↓ 9"
+key ctrl-alt-down
+expect row 26 ~ "line 50"
+expect mb-more == "↑ 29 ↓ 0"
+key ctrl-alt-up
+expect row 26 ~ "line 50"
+expect row 4 ~ "    28 line 28"
+expect mb-more == "↑ 9 ↓ 0"
+key ctrl-alt-up
+expect row 26 ~ "line 50"
+expect mb-caret == "d.go:50"
+expect mb-more == "↑ 0 ↓ 0"
+mb-reveal 1
+expect mb ~ "file: d.go lines 50-51 ↑ ↓ − zoom fold\n    1\tline 1\n"
+
+# the counts follow the file: shrunk back, a line typed at the top of the
+# file in its tab shows in the top count at once
+key cmd-alt-- x20
+expect mb == "file: d.go lines 50-51 ↑ ↓ − zoom fold\n    50\tline 50\n    51\tline 51"
+key cmd-alt-\
+expect focus == file
+key cmd-home
+type "\n"
+expect line 1 == ""
+expect line 2 == "line 1"
+expect mb == "file: d.go lines 50-51 ↑ ↓ − zoom fold\n    51\tline 50\n    52\tline 51"
+expect mb-more == "↑ 50 ↓ 49"
+expect panics == 0

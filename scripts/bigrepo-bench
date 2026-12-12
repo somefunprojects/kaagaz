@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# scripts/bigrepo-bench [-a] OUTDIR [FIXTURE:OPENFILE ...]
+#
+# WHAT: the review's cost to the UI thread on real repositories
+# (ui/zz_bigrepo_bench_test.go, skipped unless KAAGAZ_BIGREPO is set, so
+# scripts/check and go test never run it). Each fixture is a git working
+# tree whose uncommitted changes (working tree against HEAD, as the embed
+# host's pinned base sees them) are the review. OPENFILE is the file a host
+# asks to show ("show me X") while the review loads. Every Frame and every
+# host call (Open, scroll Event, mark) is timed from outside; no display.
+# Per fixture: RUNS (3) runs with the review open, one with the review tab
+# closed, and (WALL=1, the default) one wall-clock-sampled run for
+# attribution only (its timings are distorted). One process per run.
+#
+# HOW: scripts/bigrepo-fixtures DIR makes the four fixtures (recipe there).
+#   scripts/bigrepo-bench OUTDIR            the three everyday fixtures in $FIXTURES
+#                                            (default ~/.cache/kaagaz/fixtures)
+#   RUNS=1 WALL=0 scripts/bigrepo-bench OUTDIR "$FIXTURES/genproto-apiv2:googleapis/ads/googleads/v1/common/matching_function.pb.go"
+#                                            the 1.57M-line one: ~20 min and ~8 GB a run today, run it alone
+#   -a  also appends the table, under a heading with the editor sha and date, to
+#       notes/experiments/review-boring-first-advice-2026-11-26.md
+# With no fixture present it says how to make them and exits 0.
+#
+# READ: OUTDIR/table.md is the promise table (front, R103): median/worst over
+# the runs of first_rows_ms (New -> first frame painting review rows; promise
+# ~1 s on apiv2), max_callback_ms and callbacks_over50 (longest UI-thread frame
+# or host call, and how many went over 50 ms; promise: none), show_x_ms (Open
+# -> the file's lines painted, review open) beside closed_x_ms (same with the
+# review tab closed; promise: equal), peak_heap_mb and max_rss_mb (promise:
+# under 500 MB on apiv2). Each run's OUTDIR/NAME.MODE.N.json has more:
+# landing_frame (the frame the loaded review was let in), worst (slowest
+# frames, labelled), mark_ms (one mark), reload_* (an agent's edit reloading
+# while scrolling), over16/over100. NAME.wall.json "wall" lists the UI
+# goroutine's sampled stacks per slow frame. The R102 disk guard is off in
+# these runs (ui's TestMain: its per-call cost is the test binary's, not a
+# host's); KAAGAZ_BIGREPO_GUARD=1 turns it on. attr.txt splits each landing
+# frame's CPU (fileid naming vs Update vs Item.Lines); git.txt times plain
+# git diff on the same trees. Per-frame profile of run i, frame N:
+#   go tool pprof -tagfocus='frame=^N$' -focus='Workspace..Frame$' -top -cum OUTDIR/ui.test OUTDIR/NAME.review.i.cpu
+set -euo pipefail
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+append=0
+if [ "${1:-}" = "-a" ]; then
+	append=1
+	shift
+fi
+if [ $# -lt 1 ]; then
+	sed -n '2,38p' "$0"
+	exit 0
+fi
+out=$1
+shift
+runs=${RUNS:-3}
+wall=${WALL:-1}
+fx=${FIXTURES:-$HOME/.cache/kaagaz/fixtures}
+here=$(cd "$(dirname "$0")/.." && pwd)
+specs=("$@")
+if [ ${#specs[@]} -eq 0 ]; then
+	specs=("$fx/bun-restructure:test/js/node/crypto/crypto.test.ts"
+		"$fx/genproto-regen:googleapis/ads/googleads/v1/common/bidding.pb.go"
+		"$fx/bun-zig2rust:test/js/node/crypto/crypto.test.ts")
+fi
+have=()
+for spec in "${specs[@]}"; do
+	if git -C "${spec%%:*}" rev-parse HEAD >/dev/null 2>&1; then
+		have+=("$spec")
+	else
+		echo "bigrepo-bench: no fixture at ${spec%%:*}"
+	fi
+done
+if [ ${#have[@]} -eq 0 ]; then
+	echo "bigrepo-bench: no fixtures; make them with: scripts/bigrepo-fixtures $fx (about 1.5 GB, needs 30 GB free after)"
+	exit 0
+fi
+mkdir -p "$out"
+(cd "$here" && go test -c -o "$out/ui.test" ./ui)
+sha=$(git -C "$here" rev-parse --short HEAD)
+git -C "$here" diff --quiet HEAD -- ui scripts || sha="$sha+uncommitted"
+run() { # FIXTURE OPEN OUTFILE-STEM [ENV...]
+	local f=$1 open=$2 stem=$3
+	shift 3
+	env KAAGAZ_BIGREPO="$f" KAAGAZ_BIGREPO_OPEN="$open" KAAGAZ_BIGREPO_OUT="$out/$stem.json" "$@" \
+		"$out/ui.test" -test.run '^TestZZBigrepoBench$' -test.timeout 60m >"$out/$stem.log" 2>&1 ||
+		echo "bigrepo-bench: $stem failed (see $out/$stem.log)"
+	grep '^PROMISE' "$out/$stem.log" || true
+}
+for spec in "${have[@]}"; do
+	f=${spec%%:*}
+	open=${spec#*:}
+	name=$(basename "$f")
+	for i in $(seq 1 "$runs"); do
+		run "$f" "$open" "$name.review.$i" KAAGAZ_BIGREPO_CPU="$out/$name.review.$i.cpu"
+	done
+	run "$f" "$open" "$name.closed" KAAGAZ_BIGREPO_MODE=closed
+	if [ "$wall" = 1 ]; then
+		run "$f" "$open" "$name.wall" KAAGAZ_BIGREPO_WALL=1 KAAGAZ_BIGREPO_BLOCK="$out/$name.wall"
+	fi
+	# plain git on the same tree: warm, best of 3
+	for args in "--name-status -M" "--numstat -M" "-M"; do
+		git -C "$f" diff $args HEAD >/dev/null
+		python3 -c 'import subprocess,sys,time
+b=[]
+for k in range(3):
+    t=time.time(); n=len(subprocess.run(sys.argv[2:],capture_output=True).stdout); b.append((round((time.time()-t)*1000),n))
+print("%s git diff %s HEAD: %d ms, %d bytes" % ((sys.argv[1], " ".join(sys.argv[6:-1])) + min(b)))' "$name" git -C "$f" diff $args HEAD >>"$out/git.txt"
+	done
+done
+# landing-frame CPU attribution (UI goroutine only): fileid naming vs the rest
+for j in "$out"/*.review.*.json; do
+	b=${j%.json}
+	[ -s "$b.cpu" ] || continue
+	n=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['landing_frame']['n'])" "$j")
+	top=$(go tool pprof -tagfocus="frame=^$n\$" -focus='Workspace..Frame$' -top -cum -nodecount=400 "$out/ui.test" "$b.cpu" 2>/dev/null || true)
+	get() { echo "$top" | grep -F "$1" | head -1 | awk '{print $4}'; }
+	echo "$(basename "$b") landing#$n cpu: Frame=$(get 'ui.(*Workspace).Frame') fileid.Name=$(get 'fileid.(*Names).Name') Update=$(get 'reviewcomp.(*Source).Update') Item.Lines=$(get 'reviewdoc.(*Item).Lines') NewDocument=$(get 'view.NewDocument')" >>"$out/attr.txt"
+done
+# the promise table
+python3 - "$out" "$sha" >"$out/table.md" <<'EOF'
+import glob, json, os, statistics, sys
+out, sha = sys.argv[1], sys.argv[2]
+cols = [("first_rows_ms", "rows ms"), ("max_callback_ms", "max UI callback ms"), ("callbacks_over50", "callbacks >50 ms"),
+        ("open_paint_ms", "show-me-X ms"), ("peak_heap_inuse_mb", "peak heap MB"), ("max_rss_mb", "max RSS MB")]
+print(f"editor {sha}; median/worst of the runs with the review open; closed = review tab closed")
+print()
+print("| fixture | runs | items | " + " | ".join(c[1] for c in cols) + " | show-me-X closed ms |")
+print("|---" * (len(cols) + 4) + "|")
+names = sorted({os.path.basename(p).split(".review.")[0] for p in glob.glob(f"{out}/*.review.*.json")})
+for n in names:
+    rs = [json.load(open(p)) for p in sorted(glob.glob(f"{out}/{n}.review.*.json"))]
+    cells = []
+    for k, _ in cols:
+        v = [r.get(k, 0) for r in rs]
+        cells.append(f"{statistics.median(v):.0f}/{max(v):.0f}")
+    closed = "-"
+    if os.path.exists(f"{out}/{n}.closed.json"):
+        closed = f"{json.load(open(f'{out}/{n}.closed.json'))['open_paint_ms']:.0f}"
+    print(f"| {n} | {len(rs)} | {rs[0].get('items', 0)} | " + " | ".join(cells) + f" | {closed} |")
+EOF
+cat "$out/table.md"
+if [ "$append" = 1 ]; then
+	notes=$here/notes/experiments/review-boring-first-advice-2026-11-26.md
+	{
+		echo
+		echo "### bigrepo-bench $(date +%Y-%m-%d) on editor $sha"
+		echo
+		cat "$out/table.md"
+	} >>"$notes"
+	echo "appended to $notes"
+fi
+echo "results in $out (table.md, git.txt, attr.txt, *.json)"

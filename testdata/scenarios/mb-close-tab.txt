@@ -1,0 +1,61 @@
+# A file's tab is one holder of its document, a multibuffer another (note
+# 06 plan §2). R82: a tab with unsaved text is not closed (ui's
+# TestTabsUnsavedCloseRefused); a clean one closes and the excerpt stays
+# live on the same document; an edit there makes no tab (tabs-a: R85b per
+# document: the results' close asks for it); a file nothing holds is closed.
+size 120 23
+loop a.go
+mb-open a.go:3-5 b.go:3-4 c.go:3-3
+wait mb ~ "// C is"
+
+# the file pane shows b.go; its tab closes (a.go shows): the excerpt stays
+control open b.go
+wait file == b.go
+expect file-state b.go == "tab 1"
+close b.go
+expect file == a.go
+expect file-state b.go == "held 1"
+frame-is closed
+
+# b.go, held by the multibuffer alone, gets an unsaved edit: no tab
+mb-goto "func B"
+type "Z"
+expect doc b.go ~ "Zfunc B"
+expect file-state b.go == "held 1"
+expect same-doc b.go == true
+control open b.go
+wait file == b.go
+expect text ~ "Zfunc B"
+expect disk b.go !~ "Zfunc B"
+expect row 0 ~ "b.go  ●"
+
+# the multibuffer closes: c.go (clean, held by it alone) is closed; a.go
+# and b.go are tabs
+mb-close
+expect file-state c.go == "closed 0"
+expect file-state b.go == "tab 0"
+expect file-state a.go == "tab 0"
+expect mb == ""
+expect panics == 0
+
+-- a.go --
+package a
+
+// A is the first.
+func A() int {
+	return 1
+}
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}
+-- c.go --
+package c
+
+// C is the third.
+func C() int {
+	return 3
+}

@@ -1,0 +1,80 @@
+# The review pane as code (note 12 and its Revision; ui/codeview.go,
+# ui/reviewcomp): header rows and live excerpts of the files' own buffers.
+# Typing in an excerpt edits the file; an item whose lines are no longer the
+# reviewed ones says so at once and cannot be marked; an agent's edit under
+# a mark shows the same way. Lines of right-to-left and CJK text are shown
+# as the file pane shows them.
+size 150 40
+redact "[0-9a-f]{12}"
+redact "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d"
+loop
+
+goto "// Point is"
+type "// Edited by hand.\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+
+expect codeview == true
+expect code ~ "file: (open) geometry.go modified"
+expect code ~ "item: (open) type Point struct{ X, Y float64 } +1"
+expect code ~ "    7\t// Edited by hand."
+expect code ~ "    8\t// Point is a position in logical pixels."
+expect code !~ "base line"
+expect code !~ "+// Edited"
+frame-is code
+
+# a live excerpt edit: the review pane has the keys, the file changes
+code-goto " by hand."
+expect focus == review
+type " twice"
+expect text ~ "// Edited twice by hand."
+expect modified == true
+# drift, at once: the mark control says changed, and a press does not
+# tick it (R115 review: a tick of the loaded bytes would lapse at the save)
+expect code ~ "item: (changed) type Point"
+expect code ~ "[changed since loaded]"
+code-mark 1
+expect summary Reviewed == 0
+expect summary Lapsed == 0
+expect message ~ "save to tick"
+
+# cmd-S in the excerpt saves the file; the review reloads; now it can be marked
+key cmd-s
+wait modified == false
+wait idle
+wait code ~ "item: (open) type Point"
+expect disk geometry.go ~ "// Edited twice by hand."
+code-mark 1
+expect summary Reviewed == 1
+expect code ~ "item: (done) type Point"
+
+# drift when an agent edits under a mark: the control stops saying reviewed
+# (the stand-in's edits are stale by what it has not seen: a first edit
+# elsewhere brings it up to date, the second lands where it is aimed)
+agent edit "// Dy returns" "// Dy gives"
+expect code ~ "item: (done) type Point"
+agent edit "// Edited twice by hand." "// Edited by the agent."
+expect code ~ "item: (changed) type Point"
+expect code ~ "    7\t// Edited by the agent."
+frame-is drift
+
+# right-to-left and CJK lines in an excerpt: the same rows as in the file pane
+key cmd-alt-\
+goto "// Rect is"
+type "// שלום עולם\n// 日本語のテキスト\n"
+key cmd-s
+wait modified == false
+wait idle
+wait code ~ "שלום עולם"
+expect code ~ "\t// 日本語のテキスト"
+code-goto "日本語"
+type "X"
+expect text ~ "// X日本語のテキスト"
+code-goto "שלום"
+key right
+type "Y"
+expect text ~ "// שYלום עולם"
+frame-is scripts
+expect panics == 0

@@ -1,0 +1,72 @@
+# R51, R52: cmd-Z in a multibuffer undoes the person's edits in the order they
+# were made, whichever file: the latest group among the view's files goes
+# first, through that file's own history (no second log). An edit made in
+# a file's tab counts too (the stack is the file's); one no excerpt shows
+# is shown first. Redo goes the other way. Undo in a file's tab stays that
+# file's.
+size 120 30
+loop a.go
+mb-open a.go:2-3 b.go:2-3
+wait mb ~ "b2"
+mb-goto "a2"
+type "A1 "
+mb-goto "b2"
+type "B1 "
+key cmd-alt-\
+goto "a5"
+type "T "
+expect doc a.go == "a1\nA1 a2\na3\na4\nT a5\na6\n"
+expect doc b.go == "b1\nB1 b2\nb3\nb4\nb5\nb6\n"
+# the latest first: the tab's, in a.go, out of sight: the first press
+# grows the excerpt to show it and undoes it immediately (R110)
+mb-goto "b3"
+key cmd-z
+expect doc a.go == "a1\nA1 a2\na3\na4\na5\na6\n"
+expect doc b.go == "b1\nB1 b2\nb3\nb4\nb5\nb6\n"
+expect mb ~ "    2\tA1 a2\n    3\ta3\n    4\ta4\n    5\ta5\n"
+# then b.go's, then a.go's
+key cmd-z
+expect doc b.go == "b1\nb2\nb3\nb4\nb5\nb6\n"
+expect doc a.go == "a1\nA1 a2\na3\na4\na5\na6\n"
+key cmd-z
+expect doc a.go == "a1\na2\na3\na4\na5\na6\n"
+# nothing more: nothing changes
+key cmd-z
+expect doc a.go == "a1\na2\na3\na4\na5\na6\n"
+expect doc b.go == "b1\nb2\nb3\nb4\nb5\nb6\n"
+# redo: a.go's word, b.go's, the tab's
+key cmd-shift-z
+expect doc a.go == "a1\nA1 a2\na3\na4\na5\na6\n"
+expect doc b.go == "b1\nb2\nb3\nb4\nb5\nb6\n"
+key cmd-shift-z
+expect doc b.go == "b1\nB1 b2\nb3\nb4\nb5\nb6\n"
+expect doc a.go == "a1\nA1 a2\na3\na4\na5\na6\n"
+key cmd-shift-z
+expect doc a.go == "a1\nA1 a2\na3\na4\nT a5\na6\n"
+# the tab's undo is its file's alone: b.go's word stays
+key cmd-alt-\
+key cmd-z
+key cmd-z
+expect doc a.go == "a1\na2\na3\na4\na5\na6\n"
+expect doc b.go == "b1\nB1 b2\nb3\nb4\nb5\nb6\n"
+# and what the tab undid is not undone again from the multibuffer: its
+# next undo is b.go's word
+mb-goto "b2"
+key cmd-z
+expect doc b.go == "b1\nb2\nb3\nb4\nb5\nb6\n"
+expect doc a.go == "a1\na2\na3\na4\na5\na6\n"
+expect panics == 0
+-- a.go --
+a1
+a2
+a3
+a4
+a5
+a6
+-- b.go --
+b1
+b2
+b3
+b4
+b5
+b6

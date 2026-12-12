@@ -1,0 +1,110 @@
+# Ruling R115: a tick is a tick ("collapse and don't show me"). A tick folds
+# its item; an edit of the item's text on disk brings it back unticked and
+# open, "changed since tick" under it; ticking it again works. A bulk tick
+# (a file) folds every item it ticks; a later change to one item brings
+# back only that one.
+size 120 30
+loop a.go
+
+disk write a.go @two
+wait idle
+wait items == 2
+expect code ~ "item: (open) func One"
+expect code ~ "item: (open) func Two"
+
+# one tick: it folds, the other stays open
+code-mark 1
+expect summary Reviewed == 1
+expect code ~ "item: (done) func One() int +1 [small change] 7 lines"
+expect code ~ "item: (open) func Two"
+expect code ~ "log(\"two\")"
+
+# its text changes on disk: unticked, open, said under it
+disk write a.go @one-changed
+wait idle
+wait summary Lapsed == 1
+expect summary Reviewed == 0
+expect code ~ "item: (open) func One"
+expect code ~ "log(\"one, again\")"
+expect review ~ "changed since tick"
+expect message !~ "marked unread"
+
+# ticked again: folds again
+code-mark 1
+expect summary Reviewed == 1
+expect summary Lapsed == 0
+expect code ~ "item: (done) func One() int +1 [small change] 7 lines"
+
+# a bulk tick of the file folds both (its button is on the file's head,
+# scrolled up)
+wheel 5:90 -20
+code-action 1 markFile
+expect summary Reviewed == 2
+expect message ~ "ticked"
+expect code ~ "item: (done) func Two() int +1 [small change] 6 lines"
+expect code !~ "log(\"two\")"
+
+# a change to one brings back only that one
+disk write a.go @two-changed
+wait idle
+wait summary Lapsed == 1
+expect summary Reviewed == 1
+expect code ~ "item: (done) func One() int +1 [small change] 7 lines"
+expect code ~ "item: (open) func Two"
+expect code ~ "log(\"two, again\")"
+expect panics == 0
+
+-- a.go --
+package a
+
+func log(string) {}
+
+func One() int {
+	return 1
+}
+
+func Two() int {
+	return 2
+}
+-- @two --
+package a
+
+func log(string) {}
+
+func One() int {
+	return 1
+	log("one")
+}
+
+func Two() int {
+	return 2
+	log("two")
+}
+-- @one-changed --
+package a
+
+func log(string) {}
+
+func One() int {
+	return 1
+	log("one, again")
+}
+
+func Two() int {
+	return 2
+	log("two")
+}
+-- @two-changed --
+package a
+
+func log(string) {}
+
+func One() int {
+	return 1
+	log("one, again")
+}
+
+func Two() int {
+	return 2
+	log("two, again")
+}

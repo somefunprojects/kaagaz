@@ -1,0 +1,88 @@
+# Multibuffer step 6: growing an excerpt into the next excerpt of the same
+# file merges them on the screen by the clip rule (step 3, computed for
+# every snapshot, never stored): a line is shown once, in the first excerpt
+# that shows it, and an excerpt left with no line of its own says "shown
+# above". Shrinking gives the lines back. Nothing is merged in the model:
+# each excerpt keeps its own counts, focus and head. Between two excerpts of
+# one file the gutter's expand controls offer the lines between (FASTLANE 2;
+# edge rows until piece 9), and a press on one shows those, never the other
+# excerpt's: where they meet, neither has a control there. The head's ↑ ↓
+# grow by a step into the other.
+size 120 40
+loop a.go
+mb-open c.go:4-5 c.go:10-11
+wait mb ~ "line 11"
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    10\tline 10\n    11\tline 11"
+
+# the second grows up (a step, to the file's start), around the first on
+# both sides: it shows every line, once, and the first says "shown below"
+# (nb-excerpts: an excerpt inside a later one shows nothing of its own;
+# line 10 stays on its row and the lines come in above it, which takes both
+# heads out of view: no edge rows left room for them since piece 9)
+mb-head ↑ 2
+expect mb == "    3\tline 3\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11"
+# a shrink takes three from a count of nine (it was cut to the file's start)
+mb-reveal 3
+mb-head − 2
+mb-head − 2
+# (the head pressed stays on its row: the first, out of view above since
+# the merge, stays there)
+expect mb == "file: c.go lines 10-11 ↑ ↓ − zoom fold\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11"
+mb-head − 2
+mb-reveal 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    10\tline 10\n    11\tline 11"
+
+# the first's ▼: the four lines between, not a step
+mb-edge down 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    10\tline 10\n    11\tline 11"
+mb-head − 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    10\tline 10\n    11\tline 11"
+# the second's ▲: the three left (they come in above line 10, which stays:
+# the first's head goes up out of view)
+mb-edge up 2
+mb-reveal 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11"
+mb-head − 2
+mb-reveal 1
+mb-head − 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    10\tline 10\n    11\tline 11"
+
+# the first grows down over the second (the head's ↓, a step): the
+# second's lines are shown above
+mb-head ↓ 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11\n    12\tline 12\n    13\tline 13\n    14\tline 14\n    15\tline 15\n    16\tline 16\n    17\t\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n  · shown above"
+frame-is merged rows 2-24 cols 60-119
+# a line typed in the first, among the lines it took over, is the first's
+mb-goto "line 11"
+key end
+type "\neleven and a half"
+mb-reveal 1
+expect mb ~ "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11\n    12\televen and a half\n    13\tline 12"
+# shrunk again, the second shows its own lines: the typed line is in its
+# focus too (put in inside line 11's bytes), so it shows it
+mb-head − 1
+mb-head − 1
+mb-head − 1
+mb-head − 1
+expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6\nfile: c.go lines 10-11 ↑ ↓ − zoom fold\n    10\tline 10\n    11\tline 11\n    12\televen and a half"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16

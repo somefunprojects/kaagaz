@@ -1,0 +1,140 @@
+# Multibuffer step 3 (note 06 plan §1): a plain process writes the file of
+# an excerpt on disk, inside it and exactly at its edges. b.go has no tab
+# and no unsaved edits: each write is reloaded (R39), as a refined edit
+# that the excerpt's focus markers follow. The excerpt shows exactly the
+# lines its markers bound: text put in at an edge stays out, text inside
+# shows, a deletion across an edge takes the lines it took.
+size 120 22
+loop a.go
+mb-open b.go:4-6
+wait mb ~ "line 4"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\n    6\tline 6"
+
+# its first line rewritten, then its last, then one inside
+disk write b.go @first
+wait mb ~ "FOUR"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    4\tFOUR\n    5\tline 5\n    6\tline 6"
+disk write b.go @last
+wait mb ~ "SIX"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    4\tFOUR\n    5\tline 5\n    6\tSIX"
+disk write b.go @inside
+wait mb ~ "changed"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    4\tFOUR\n    5\tline 5 changed\n    6\tSIX"
+
+# a line put in at each edge: just above the first line, just below the last
+disk write b.go @edges
+wait doc b.go ~ "above"
+wait idle
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    5\tFOUR\n    6\tline 5 changed\n    7\tSIX"
+frame-is edges
+
+# a line put in inside, between the excerpt's lines
+disk write b.go @middle
+wait mb ~ "middle"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    5\tFOUR\n    6\tline 5 changed\n    7\tmiddle\n    8\tSIX"
+
+# text put in at the boundary on the excerpt's own lines: at the start of
+# its first line and at the end of its last; the lines are shown whole
+disk write b.go @on-edges
+wait mb ~ "<<"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    5\t<<FOUR\n    6\tline 5 changed\n    7\tmiddle\n    8\tSIX>>"
+
+# deleted from above into the excerpt: its first line goes with it
+disk write b.go @cut-top
+wait mb !~ "FOUR"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    3\tline 5 changed\n    4\tmiddle\n    5\tSIX>>"
+
+# deleted from inside to below: its last line goes
+disk write b.go @cut-bottom
+wait mb !~ "SIX"
+expect mb == "file: b.go lines 4-6 ↑ ↓ − zoom fold\n    3\tline 5 changed\n    4\tmiddle"
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+-- @first --
+line 1
+line 2
+line 3
+FOUR
+line 5
+line 6
+line 7
+line 8
+-- @last --
+line 1
+line 2
+line 3
+FOUR
+line 5
+SIX
+line 7
+line 8
+-- @inside --
+line 1
+line 2
+line 3
+FOUR
+line 5 changed
+SIX
+line 7
+line 8
+-- @edges --
+line 1
+line 2
+line 3
+above
+FOUR
+line 5 changed
+SIX
+below
+line 7
+line 8
+-- @middle --
+line 1
+line 2
+line 3
+above
+FOUR
+line 5 changed
+middle
+SIX
+below
+line 7
+line 8
+-- @on-edges --
+line 1
+line 2
+line 3
+above
+<<FOUR
+line 5 changed
+middle
+SIX>>
+below
+line 7
+line 8
+-- @cut-top --
+line 1
+line 2
+line 5 changed
+middle
+SIX>>
+below
+line 7
+line 8
+-- @cut-bottom --
+line 1
+line 2
+line 5 changed
+middle
+line 8

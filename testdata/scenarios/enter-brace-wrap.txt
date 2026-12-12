@@ -1,0 +1,16 @@
+# Wrap on, a line wider than the view (be-enter, promise 3): the rule reads
+# the buffer's line, not the row on screen.
+size 30 10
+wrap
+editor a.go
+goto "})"
+key enter
+expect line 2 == "\tcall(aaaaaaaaaa, bbbbbbbbbbbb, func() {"
+expect line 3 == "\t\t"
+expect line 4 == "\t})"
+expect sel == 3:3
+
+-- a.go --
+func A() {
+	call(aaaaaaaaaa, bbbbbbbbbbbb, func() {})
+}

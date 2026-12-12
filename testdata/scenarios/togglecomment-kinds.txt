@@ -1,0 +1,21 @@
+# cmd-/ in a Python file uses "#"; a CRLF file keeps CRLF (the section's
+# lines end in CR LF); "#x" uncomments without a space to drop.
+size 60 8
+editor b.py
+key cmd-a
+key cmd-/
+expect text == "# def f():\r\n#     #x = 1\r\n#     # y = 2\r\n"
+key cmd-/
+expect text == "def f():\r\n    #x = 1\r\n    # y = 2\r\n"
+goto "#x"
+key shift-down
+key cmd-/
+expect text == "def f():\r\n    x = 1\r\n    y = 2\r\n"
+key cmd-s
+wait idle
+expect disk b.py == "def f():\r\n    x = 1\r\n    y = 2\r\n"
+
+-- b.py --
+def f():
+    #x = 1
+    # y = 2

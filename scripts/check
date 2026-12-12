@@ -1,0 +1,1176 @@
+#!/usr/bin/env bash
+# scripts/check fast|full|linux|linux-embed [go test args] — the test tiers (testrig/DECISIONS.md).
+#
+#   fast   layers A+B+C: go test -short ./... in every Go module of the repo
+#          (each go.mod, see "Modules" below); no display, no GPU window, no
+#          agent. Slow randomized, soak and wall-clock tests skip under -short.
+#          Before the tests: no merge-conflict markers, scripts/rulings check.
+#          The whole tier also runs go vet in every module and gofmt -l over
+#          every Go file; a finding fails it like a failed test.
+#          Uses Go's test cache unless CHECK_NOCACHE=1 (then -count=1), except for the
+#          packages of scripts/check.nocache (inputs the cache cannot see).
+#          ui runs split into 8 processes and embed into 7 (CHECK_SHARDS, when set,
+#          for both), beside the rest; every test still runs once (see "shards"
+#          below). After the run it prints each shard's time and warns on a
+#          shard past 70% of its limit or tests with no weight (scripts/weights).
+#          Shards and chains share CHECK_JOBS (6) slots ("The cap" below). Each
+#          phase's wall time is printed and written under the CHECK.md row.
+#          The wall-clock tests of scripts/check.serial run after, alone.
+#          After the first failure it starts nothing more ("Fail fast" below) and
+#          says "stopped after first failure".
+#          On FAIL the whole output is kept (its path is printed).
+#   full   everything, -count=1, long timeout, in every module: the soaks and
+#          the load-sensitive timing tests too. Run it on a quiet machine. The wall-clock
+#          tests of scripts/check.serial run after the rest, alone, one package at a
+#          time, as in fast (so a budget test no longer fails under the load of the
+#          whole tier); no shards.
+#   linux  layer D, in the isolated guest of scripts/vm: sync the working tree
+#          in, go test -short -count=1 ./..., build cmd/kgz, then real windows
+#          under Xvfb (testrig/vm/smoke.sh): one editor, then two in parallel
+#          on different displays. Starts the guest if needed and stops it again
+#          only if this run started it.
+#          full also runs the two AppKit display suites in the macOS guest
+#          of scripts/macvm (cmd/miniharness -selftest; backend/giosurface
+#          -tags giosurface_display "Display|Native") when tart and the guest
+#          exist, records their counts in the "macos-guest" section and fails
+#          on any FAIL; without the guest it prints one "macOS guest: not
+#          run (reason)" line and records that. A GUEST-ARTEFACT line (a
+#          check the guest cannot show, by a named mechanism) is counted
+#          apart, neither PASS nor FAIL. Not in fast.
+#   linux-embed  the embedded editor view in the same guest: build
+#          cmd/miniharness and run `miniharness -selftest` under three display
+#          setups (testrig/vm/embed.sh: Xvfb + openbox, Xvfb alone, headless
+#          sway + XWayland). Another command: testrig/vm/README.md.
+#
+# Prints a table (slowest packages, failures) and writes notes/CHECK.md, one
+# section per tier, each run replacing its own: commit, result, wall time,
+# every failed test and subtest by package (build failures, panics and
+# timeouts too; CHECK.md caps the list at 40), and the
+# first failure.
+#
+# What the file says is about the whole tier at a commit:
+#   - A run with go test arguments (scripts/check fast -run TestScenarios
+#     ./testrig) is a part, not the tier: it is recorded in the "part"
+#     section with the arguments it ran with, and the tier's row stays.
+#   - A run in which no test ran (a -run that matches nothing, every package
+#     without tests) is NONE and exits 1: nothing was shown to pass.
+#   - "+dirty" means files differ from the commit named; notes/CHECK.md itself
+#     (this script's output) does not count.
+set -u
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+# Builds and tests run with -trimpath, so worktrees at different paths share the Go cache
+# (audit manager, 2026-11-26: a second worktree added ~370 MB and 13 s without it, ~1 MB and 3 s with it).
+case " ${GOFLAGS:-} " in *" -trimpath "*) ;; *) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" ;; esac
+# Each test process runs at most 6 parallel tests (go test's default is GOMAXPROCS, 12 here), beside
+# CHECK_JOBS (6) slots and -p CHECK_P (3) per chain; a caller's own -parallel in GOFLAGS is kept.
+# go vet, go list and go build ignore it. It is one of go test's cached flags: the first run after
+# this line, or after a caller changes it, misses the cache once.
+# goflags_parallel: GOFLAGS read as go splits it (cmd/internal/quoted: entries separated by space,
+# tab, CR or LF; an entry that starts with ' or " runs to the same quote) names -parallel.
+goflags_parallel() {
+	local s=${GOFLAGS:-} ws=$' \t\n\r' tok q
+	while :; do
+		s=${s#"${s%%[!$ws]*}"}
+		[ -n "$s" ] || return 1
+		case $s in
+		[\"\']*) q=${s:0:1} s=${s:1}; case $s in *"$q"*) ;; *) return 1 ;; esac; tok=${s%%"$q"*} s=${s#*"$q"} ;;
+		*) tok=${s%%[$ws]*} s=${s:${#tok}} ;;
+		esac
+		case $tok in -parallel=* | --parallel=* | -test.parallel=* | --test.parallel=*) return 0 ;; esac
+	done
+}
+goflags_parallel || export GOFLAGS="$GOFLAGS -parallel=6"
+# A -trimpath binary has no GOROOT of its own (runtime.GOROOT reads $GOROOT), so tests that
+# load the standard library from source (go/importer "source") need it set.
+[ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
+tier=${1:-fast}
+shift || true
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root" || exit 2
+# nocache_list: scripts/check.nocache as records, the one parser of it (scripts/scans reads it
+# through `scripts/check nocache-list`). Each line starts with its kind; nothing is inferred or
+# cleaned up (a trailing CR is dropped first). "pkg DIR REASON" prints "P DIR", DIR a package
+# directory as git lists it ("." for the root); "ok FILE REASON" prints "O FILE", FILE a _test.go
+# file. Any other line is named on stderr and fails it.
+nocache_list() {
+	[ -f scripts/check.nocache ] || return 0
+	awk -v gl="git -c core.quotepath=false ls-files -co --exclude-standard -- '*.go' ':!refs' ':!*/testdata/*' ':!testdata/*' ':!*/vendor/*'" '
+	BEGIN { while ((gl | getline l) > 0) { d = l; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."; pkg[d] = 1; if (l ~ /_test\.go$/) file[l] = 1 } }
+	{ sub(/\r$/, "") }
+	/^[[:space:]]*(#|$)/ { next }
+	$1 == "pkg" && NF >= 3 { if ($2 in pkg) print "P", $2; else bad("not a package directory with Go files, written as git lists it"); next }
+	$1 == "ok" && NF >= 3 { if ($2 in file) print "O", $2; else bad("no such _test.go file"); next }
+	{ bad("want \"pkg DIR REASON\" or \"ok FILE REASON\"") }
+	function bad(m) { printf "scripts/check.nocache:%d: %s: %s\n", FNR, m, $0 > "/dev/stderr"; nbad++ }
+	END { exit nbad > 0 }' scripts/check.nocache
+}
+# testfiles: every test file, tracked or not (the set scripts/scans reads; the serial lookup)
+testfiles() { git ls-files -z -co --exclude-standard -- '*_test.go' ':!refs' ':!*/testdata/*' ':!testdata/*' ':!*/vendor/*' 2>/dev/null; }
+if [ "$tier" = nocache-list ]; then nocache_list; exit; fi
+# spawn CMD...: CMD in the background in a process group of its own (its pgid is $!), stdin
+# /dev/null as before; stopgroups PGID...: stop those groups, everything each started included
+# (an orphan reparented to pid 1 keeps its group): TERM, KILL what is left after 5 s (a test
+# that catches TERM once), then reap; only groups ps shows alive (live). Never by name or parent pid.
+spawn() { set -m; "$@" </dev/null & set +m; }
+live() { local o p; if o=$(ps -A -o pgid= -o stat=); then awk -v l=" $* " 'index(l, " " $1 " ") && $2 !~ /^Z/ && !s[$1]++ { print $1 }' <<<"$o"; else for p; do kill -0 -"$p" 2>/dev/null && echo "$p"; done; fi; } # ps failed: any group kill reaches
+stopgroups() {
+	local p n=0
+	for p in $(live "$@"); do kill -TERM -"$p" 2>/dev/null; done
+	while [ $n -lt 50 ] && [ -n "$(live "$@")" ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	for p in $(live "$@"); do kill -KILL -"$p" 2>/dev/null; done
+	for p; do wait "$p" 2>/dev/null; done
+	return 0
+}
+
+# One check at a time on this machine (front, 2026-11-24). Five managers each ran
+# their own check at once (load 30 to 60) and the wall-clock tests failed in the
+# serial phase too: "alone in the check" was not alone on the machine. The lock is a
+# fixed path in /tmp, shared by every worktree whatever TMPDIR a worker has; a holder that died is
+# replaced (scripts/internal/lock.sh); after 40 minutes of waiting the check runs anyway and says so (never against a full-tier run: that is waited for).
+# CHECK_NOLOCK=1 skips it.
+if [ "$tier" = fast ] && [ -z "${CHECK_LOCKED:-}" ] && [ -z "${CHECK_NOLOCK:-}" ]; then
+	LOCK="${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}" # one path machine-wide, whatever TMPDIR a worker has
+	. "$root/scripts/internal/lock.sh" # take, steal from a dead holder, drop: one implementation
+	waited=0
+	lock_queue 2 # in arrival order with full-check lands and bprobe (lock.sh)
+	trap 'lock_unqueue' EXIT
+	trap 'exit 130' INT TERM HUP # a waiter stopped leaves no ticket (the EXIT trap)
+	while ! lock_take; do
+		holder=$(cat "$LOCK/pid" 2>/dev/null)
+		# A full-tier run (scripts/fulltier, up to 3 h) is waited for, however long: running a
+		# fast check beside it would starve its wall-clock tests. CHECK_LOCK_BAIL: test hook.
+		if [ $waited -ge "${CHECK_LOCK_BAIL:-2400}" ] && ! lock_full_held; then
+			echo "check: waited 40 min for the check lock (held by pid ${holder:-?}); running without it" >&2
+			lock_unqueue # exec keeps our pid: the ticket would stay live
+			CHECK_LOCKED=1 exec "$0" "$tier" "$@"
+		fi
+		[ $((waited % 120)) = 0 ] && echo "check: another check is running (pid ${holder:-?}); waiting" >&2
+		sleep 5
+		waited=$((waited + 5))
+	done
+	# Run outside scripts/land, it adds a line to land's run log while it still holds the lock (front,
+	# 2026-12-08: the lock was held 79 min with waiters queued and no holder logged): start, end,
+	# "check-direct", the branch (or the short sha: never a path, as the log goes into git), pass |
+	# fail | stopped, seconds held. Six fields,
+	# so scripts/landrate (seven or more) does not count it as a land.
+	t0=$(date +%s)
+	direct() {
+		{ printf '%s\t%s\tcheck-direct\t%s\t%s\t%s\n' "$(date -r "$t0" +%Y-%m-%dT%H:%M:%S%z)" "$(date +%Y-%m-%dT%H:%M:%S%z)" \
+			"$(git symbolic-ref --short -q HEAD || git rev-parse --short HEAD 2>/dev/null || echo '?')" "$1" $(($(date +%s) - t0)) >>"${KAAGAZ_LAND_RUNS:-$(dirname "${KAAGAZ_LAND_LOG:-$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/x}")/kaagaz-land-runs.log}"; } 2>/dev/null ||
+			echo "check: warning: could not write land's run log" >&2
+	}
+	trap 'lock_drop' EXIT
+	# The check runs in a group of its own, so a TERM, HUP or INT here (bash would wait out a
+	# foreground child first) stops it and all it started, then drops the lock.
+	CHECK_LOCKED=1 spawn "$0" "$tier" "$@"
+	cpid=$!
+	trap 'kill -TERM -$cpid 2>/dev/null; wait $cpid; stopgroups $cpid; direct stopped; lock_drop; exit 130' INT
+	trap 'kill -TERM -$cpid 2>/dev/null; wait $cpid; stopgroups $cpid; direct stopped; lock_drop; exit 143' TERM HUP
+	wait $cpid
+	rc=$?
+	if [ $rc = 0 ]; then direct pass; else direct fail; fi
+	trap - EXIT
+	lock_drop
+	exit $rc
+fi
+
+args=("$@")
+tall=$(date +%s) # the phase times (scans, shards+chains, serial, total) are printed after the run
+part=0
+[ ${#args[@]} -gt 0 ] && part=1
+
+case "$tier" in
+fast)
+	# No merge-conflict markers in tracked text files (front, 2026-11-26).
+	if git rev-parse --git-dir >/dev/null 2>&1 &&
+		marks=$(git grep -nIE '^(<<<<<<< |=======$|>>>>>>> )' -- ':!refs' ':!**/testdata/**' 2>/dev/null) && [ -n "$marks" ]; then
+		echo "scripts/check fast: merge-conflict markers in tracked files:" >&2
+		echo "$marks" | head -20 >&2
+		exit 1
+	fi
+	# Rulings headings carry "[status] {area}" and RULINGS-IN-FORCE.md is current (front, 2026-11-26).
+	if [ -x scripts/rulings ] && ! scripts/rulings check; then
+		echo "scripts/check fast: scripts/rulings check failed (fix notes/RULINGS.md, then scripts/rulings)" >&2
+		exit 1
+	fi
+	# notes/NOW.md short, stamped and current; retired names dead in code and standing notes
+	# (notes front checks, added to check fast by the front, 2026-11-26).
+	for nc in nowcheck retired; do
+		if [ -x "scripts/$nc" ] && ! "scripts/$nc"; then
+			echo "scripts/check fast: scripts/$nc failed" >&2
+			exit 1
+		fi
+	done
+	# The mechanical scans (scripts/scans: dropped Close/Sleep errors, wall-clock tests that are not
+	# in check.serial, the self-tests of scripts/claim and of land's NEXT.md row gate). Not on a
+	# part run (arguments); skipped when the script is not there (the check's own rig copies this
+	# file alone).
+	if [ $# -eq 0 ] && [ -x scripts/scans ] && ! scripts/scans; then
+		echo "scripts/check fast: scripts/scans failed (see above; a scan's message says how to fix it)" >&2
+		exit 1
+	fi
+	flags=(-short -timeout 10m) # per test process. Back from the 15m stopgap (front, 2026-12-07): with the slot cap ui shards run 183-283 s
+	# plimit: the per-process limit in seconds; a shard past 70% of it is named after the run.
+	# shardtimeout matches the 10m above (a shard could be given its own limit here).
+	shardtimeout=${CHECK_SHARD_TIMEOUT:-10m} plimit=600 # CHECK_SHARD_TIMEOUT: a test hook
+	[ "${CHECK_NOCACHE:-}" = 1 ] && flags+=(-count=1)
+	ncrecs=$(nocache_list) || { echo "scripts/check fast: fix scripts/check.nocache (above)" >&2; exit 1; }
+	;;
+full)
+	flags=(-count=1 -timeout 60m)
+	;;
+linux | linux-embed)
+	if [ $part = 1 ]; then
+		echo "scripts/check $tier takes no arguments" >&2
+		exit 2
+	fi
+	;;
+*)
+	echo "usage: scripts/check fast|full|linux|linux-embed [go test args]" >&2
+	exit 2
+	;;
+esac
+
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo "?")
+# the check's own output is not a change to the tree it checked
+dirty=$(git status --porcelain -- . ':(exclude)notes/CHECK.md' 2>/dev/null | grep -q . && echo "+dirty" || true)
+when=$(date '+%Y-%m-%d %H:%M')
+load=$(uptime | sed 's/.*load averages*: //')
+
+# record SECTION BODY: notes/CHECK.md with section SECTION replaced by BODY
+# (a markdown block), the other sections kept, in a fixed order.
+record() {
+	local name=$1 body=$2 s kept
+	{
+		echo "# Last checks"
+		echo
+		echo "Written by scripts/check; each run replaces its own section. A run with go test arguments is a"
+		echo "part (its own section), not the tier. Layers: testrig/DECISIONS.md."
+		echo
+		for s in fast notes full macos-guest linux linux-embed part "Known skips"; do
+			if [ "$s" = "$name" ]; then
+				echo "## $s"
+				echo
+				printf '%s\n' "$body"
+				echo
+				continue
+			fi
+			# the section's lines, without blank lines around them
+			kept=$(awk -v t="## $s" '$0==t{p=1; next} /^## /{p=0} p{a[n++]=$0}
+				END{b=0; while (b<n && a[b]=="") b++; e=n-1; while (e>=b && a[e]=="") e--; for (i=b; i<=e; i++) print a[i]}' notes/CHECK.md 2>/dev/null)
+			if [ -n "$kept" ]; then
+				echo "## $s"
+				echo
+				printf '%s\n' "$kept"
+				echo
+			fi
+		done
+	} >notes/CHECK.md.new && mv notes/CHECK.md.new notes/CHECK.md
+}
+
+# ------------------------------------------------------------------ linux
+if [ "$tier" = linux ]; then
+	set -o pipefail
+	VM="$root/scripts/vm"
+	t0=$(date +%s)
+	started=0
+	if ! "$VM" status | grep -qiE ': (running)$'; then started=1; fi
+	"$VM" up >/dev/null || { echo "check linux: vm up failed" >&2; exit 1; }
+	[ $started = 1 ] && trap '"$VM" down >/dev/null 2>&1' EXIT
+	"$VM" sync || { echo "check linux: sync failed" >&2; exit 1; }
+
+	tests=FAIL smoke1=FAIL smoke2=FAIL
+	echo "== go test -short ./... (linux/arm64)"
+	if "$VM" run 'go test -short -count=1 ./... 2>&1 | tee /work/test.log | grep -vE "^(ok|\?) "; exit ${PIPESTATUS[0]}'; then tests=PASS; fi
+	echo "== build cmd/kgz"
+	if "$VM" run 'mkdir -p /work/bin && go build -o /work/bin/kgz ./cmd/kgz'; then
+		echo "== real window, one instance"
+		"$VM" run 'testrig/vm/smoke.sh 1 /work/smoke1' && smoke1=PASS
+		echo "== real window, two instances in parallel"
+		"$VM" run 'testrig/vm/smoke.sh 2 /work/smoke2' && smoke2=PASS
+	fi
+	pkgs=$("$VM" run 'grep -cE "^ok " /work/test.log' 2>/dev/null || echo "?")
+	runner=${KAAGAZ_VM_RUNNER:-container}
+	result=PASS
+	[ "$tests$smoke1$smoke2" = PASSPASSPASS ] || result=FAIL
+	secs=$(($(date +%s) - t0))
+	printf '\n%-6s %-5s %4ss  %s%s\n' linux "$result" "$secs" "$commit" "$dirty"
+	record linux "| commit | result | wall time | when | what ran |
+|---|---|---|---|---|
+| $commit$dirty | $result | ${secs} s | $when | $runner guest: go test -short $tests ($pkgs pkgs ok), window x1 $smoke1, window x2 $smoke2 (screens in guest /work/smoke*) |"
+	[ $result = PASS ]
+	exit
+fi
+
+# ------------------------------------------------------------ linux-embed
+if [ "$tier" = linux-embed ]; then
+	VM="$root/scripts/vm"
+	t0=$(date +%s)
+	started=0
+	if ! "$VM" status | grep -qiE ': (running)$'; then started=1; fi
+	"$VM" up >/dev/null || { echo "check linux-embed: vm up failed" >&2; exit 1; }
+	[ $started = 1 ] && trap '"$VM" down >/dev/null 2>&1' EXIT
+	"$VM" sync || { echo "check linux-embed: sync failed" >&2; exit 1; }
+	out=$("$VM" run 'testrig/vm/embed.sh -o /work/embed' 2>&1)
+	status=$?
+	echo "$out"
+	result=PASS
+	[ $status = 0 ] || result=FAIL
+	configs=$(echo "$out" | awk '$2=="PASS"||$2=="FAIL"{printf "%s%s %s", sep, $1, $2; sep=", "}')
+	[ -n "$configs" ] || configs=$(echo "$out" | tail -1)
+	runner=${KAAGAZ_VM_RUNNER:-container}
+	secs=$(($(date +%s) - t0))
+	printf '\n%-11s %-5s %4ss  %s%s\n' linux-embed "$result" "$secs" "$commit" "$dirty"
+	record linux-embed "| commit | result | wall time | when | what ran |
+|---|---|---|---|---|
+| $commit$dirty | $result | ${secs} s | $when | $runner guest: miniharness -selftest: $configs (logs in guest /work/embed) |"
+	[ $result = PASS ]
+	exit
+fi
+
+# ------------------------------------------------------------- fast, full
+pkgs=(${args[@]+"${args[@]}"})
+[ ${#pkgs[@]} -eq 0 ] && pkgs=(./...)
+
+out=$(mktemp "${TMPDIR:-/tmp}/check.XXXXXX")
+sd=$(mktemp -d "${TMPDIR:-/tmp}/check-run.XXXXXX")
+trap 'rm -rf "$out" "$sd"' EXIT
+start=$(date +%s)
+
+# Modules (front, 2026-11-26: every Go module in the repo gates a landing). Every
+# go.mod in the tree, committed or new (not ignored; not under refs/, testdata/ or
+# vendor/), is a module whose tests run in this tier by the same rules: the same
+# flags, the same shards, serial phase and quarantine; its failures fail the tier.
+# A new module is picked up by being there. Packages are named by their directory
+# in the repo (the root module's as before, "ui", "embed"; another's "embed/fyne",
+# "cmd/miniharness"), whatever the module's path. The root module comes first.
+mdirs=() mpaths=()
+while IFS= read -r d; do
+	[ -f "$d/go.mod" ] || continue
+	mdirs+=("$d")
+	mpaths+=("$(awk '$1=="module"{print $2; exit}' "$d/go.mod")")
+done < <(git -c core.quotepath=false ls-files -co --exclude-standard -- go.mod '*/go.mod' ':!refs' ':!*/testdata/*' ':!testdata/*' ':!*/vendor/*' ':!vendor/*' 2>/dev/null |
+	xargs -n1 dirname 2>/dev/null | LC_ALL=C sort -u | awk '$0=="."{print; next} {a[n++]=$0} END{for (i=0; i<n; i++) print a[i]}')
+if [ ${#mdirs[@]} -eq 0 ] || [ "${mdirs[0]}" != . ]; then # not a git tree, or no root go.mod
+	mdirs=(. ${mdirs[@]+"${mdirs[@]}"})
+	mpaths=("$(awk '$1=="module"{print $2; exit}' go.mod 2>/dev/null)" ${mpaths[@]+"${mpaths[@]}"})
+fi
+for i in "${!mdirs[@]}"; do printf '%s\t%s\n' "${mpaths[$i]}" "${mdirs[$i]}"; done >"$sd/modmap"
+# modof DIR: the index (in mdirs) of the module that holds the repo directory DIR
+modof() {
+	local p=${1#./} i best=0 bl=0 d
+	for i in "${!mdirs[@]}"; do
+		d=${mdirs[$i]}
+		[ "$d" = . ] && continue
+		case $p in "$d" | "$d"/*) [ ${#d} -gt $bl ] && best=$i && bl=${#d} ;; esac
+	done
+	echo "$best"
+}
+# relof I DIR: DIR as a package argument inside module I ("./x/y", "." for its root)
+relof() {
+	local d=${mdirs[$1]} p=${2#./}
+	[ "$p" = . ] && p=""
+	[ "$d" = . ] || { p=${p#"$d"}; p=${p#/}; }
+	[ -n "$p" ] && echo "./$p" || echo .
+}
+# ipof I DIR: the import path of the package in repo directory DIR of module I
+ipof() {
+	local r
+	r=$(relof "$1" "$2")
+	[ "$r" = . ] && echo "${mpaths[$1]}" || echo "${mpaths[$1]}/${r#./}"
+}
+# What this run tests in each module (uargs, "" for none). The whole tier: ./... in
+# every module. A part whose arguments are only packages (./ui, ./embed/fyne/...,
+# or import paths) runs each in its own module; with any flag (-run ...) the
+# arguments are passed as given, in the root module.
+onlypkgs=1
+for a in "${pkgs[@]}"; do case $a in -*) onlypkgs=0 ;; esac; done
+uargs=()
+for i in "${!mdirs[@]}"; do uargs[$i]=""; done
+verbatim=0
+if [ $part = 0 ]; then
+	for i in "${!mdirs[@]}"; do uargs[$i]=./...; done
+elif [ $onlypkgs = 0 ]; then
+	verbatim=1
+	# a part with flags runs as given, so the list cannot be applied by package: all uncached
+	[ "$tier" = fast ] && [ -n "${ncrecs:-}" ] && flags+=(-count=1)
+	uargs[0]=given
+else
+	for a in "${pkgs[@]}"; do
+		j="" r=""
+		for i in "${!mdirs[@]}"; do # an import path: the longest module path it is under
+			m=${mpaths[$i]}
+			[ -n "$m" ] || continue
+			case $a in "$m" | "$m"/*) if [ -z "$j" ] || [ ${#m} -gt ${#mpaths[$j]} ]; then j=$i; fi ;; esac
+		done
+		if [ -n "$j" ]; then
+			r=${a#"${mpaths[$j]}"}
+			r=${r#/}
+			[ -n "$r" ] && r="./$r" || r=.
+		else
+			j=$(modof "$a")
+			r=$(relof "$j" "$a")
+		fi
+		uargs[$j]="${uargs[$j]:+${uargs[$j]} }$r"
+	done
+fi
+# runin I FILE ARGS...: go test ARGS in module I, its output in FILE; a failure is
+# marked against module I.
+runin() {
+	local i=$1 f=$2
+	shift 2
+	(cd "${mdirs[$i]}" && go test "$@") >"$f" 2>&1 || echo 1 >"$sd/failed-$i"
+}
+# The packages of each module this run tests (fast and full: the list is what lets the serial
+# phase below find its tests; full does not shard).
+ulisted=()
+listed=""
+for i in "${!mdirs[@]}"; do
+	ulisted[$i]=""
+	{ [ "$tier" = fast ] || [ "$tier" = full ]; } && [ $verbatim = 0 ] && [ -n "${uargs[$i]}" ] || continue
+	ulisted[$i]=$(cd "${mdirs[$i]}" && go list ${uargs[$i]} 2>/dev/null)
+	[ -n "${ulisted[$i]}" ] && listed="$listed${ulisted[$i]}
+"
+done
+listed=${listed%
+}
+# The fast tier shards its slowest packages: each one's top-level tests
+# (go test -list) are split over $shards `go test -run '^(A|B|...)$'`
+# processes that run beside the other packages. Every test still runs once,
+# in a process of its own package, as before; the suites mostly wait (timers,
+# polling, file-system calls), so splitting them cuts the wall time without
+# touching a test. The weights in scripts/check.weights only balance the
+# shards. A package whose tests cannot be listed (a build failure) runs
+# whole, so the failure is reported as before. Output is each invocation's,
+# one after another. A part run shards too when its arguments are only
+# packages (scripts/check fast ./ui); with any flag (-run ...) it runs as given.
+# CHECK_SHARD_PKGS names repo directories, in any module.
+shards=${CHECK_SHARDS:-6}
+[ "$tier" = full ] && shards=${CHECK_SHARDS:-1} # full is not sharded: it is already the heavy tier, and a shard is more load
+# shardsof PKG: how many shards PKG runs as. CHECK_SHARDS, when set, is every
+# package's count; else ui's own weight sets its count (it outgrew six at ~535 s
+# a shard, 2026-12-07; shard processes have 15m, shardtimeout).
+shardsof() {
+	if [ -n "${CHECK_SHARDS:-}" ] || [ "$tier" = full ]; then echo "$shards"; return; fi
+	case $1 in
+	ui) echo 8 ;; # 1174 s alone, ~3200 s under a check: 8 shards ~400 s each (66% of 10m), 2026-12-07
+	embed) echo 7 ;; # 971 s alone (one test 125 s): 7 shards ~375 s each at check load (63%), 2026-12-07
+	*) echo "$shards" ;;
+	esac
+}
+shardpkgs=() shardmod=()
+if [ "$shards" -gt 1 ] && [ -n "$listed" ]; then
+	for p in ${CHECK_SHARD_PKGS-ui embed}; do
+		j=$(modof "$p")
+		if printf '%s\n' "${ulisted[$j]}" | grep -qxF "$(ipof "$j" "$p")"; then
+			shardpkgs+=("$p")
+			shardmod+=("$j")
+		fi
+	done
+fi
+# The wall-clock tests (scripts/check.serial: a budget in real time, which
+# a loaded machine breaks, not the code) are skipped by everything above
+# and run after it, one package at a time, alone in this check: same
+# tests, same budgets, no contention from the check itself. Each runs in
+# every package of this run, in any module, that defines a test of that name
+# (the PKG column is for the reader).
+serialre="" userial=()
+for i in "${!mdirs[@]}"; do userial[$i]=""; done
+if [ -n "$listed" ] && [ -f scripts/check.serial ]; then
+	serialre=$(awk '!/^#/ && NF >= 2 {print $2}' scripts/check.serial | sort -u | paste -sd'|' -)
+	nserial=0
+	if [ -n "$serialre" ]; then
+		for d in $(testfiles | xargs -0 grep -lE "^func ($serialre)\(" 2>/dev/null | xargs -n1 dirname 2>/dev/null | sort -u); do
+			j=$(modof "$d")
+			printf '%s\n' "${ulisted[$j]}" | grep -qxF "$(ipof "$j" "$d")" || continue
+			userial[$j]="${userial[$j]:+${userial[$j]} }$(relof "$j" "$d")"
+			nserial=$((nserial + 1))
+		done
+	fi
+	[ $nserial -gt 0 ] || serialre=""
+fi
+# Quarantine (scripts/check.quarantine, PKG TEST per line): a test that fails some of
+# the time when run ALONE on `editor`, so it stops landings that did not cause it. It is
+# skipped in both phases and named in the output every run, so it cannot be forgotten.
+# Only the front adds a line, each with a date and an owner who is finding the cause; a
+# line is removed by the commit that fixes the cause (front, 2026-11-24).
+quarre=""
+if [ -f scripts/check.quarantine ]; then
+	quarre=$(awk '!/^#/ && NF >= 2 {print $2}' scripts/check.quarantine | sort -u | paste -sd'|' -)
+fi
+# Packages that read what Go's test cache does not track (scripts/check.nocache: files outside
+# their module, files a go/git/bash/clang subprocess reads): a cached pass could hide a failure,
+# so the fast tier runs them with -count=1 too, in invocations of their own (a chain runs its
+# nocache packages first, in its own slot), and their serial tests too.
+ncip=""
+if [ "$tier" = fast ] && [ "${CHECK_NOCACHE:-}" != 1 ] && [ -n "$listed" ] && [ -n "${ncrecs:-}" ]; then
+	for d in $(awk '$1 == "P" {print $2}' <<<"$ncrecs"); do
+		j=$(modof "$d")
+		ip=$(ipof "$j" "$d")
+		printf '%s\n' "${ulisted[$j]}" | grep -qxF "$ip" && ncip="${ncip:+$ncip
+}$ip"
+	done
+fi
+# nc (stdin: packages) prints the nocache ones; nc -v the others
+nc() { if [ -n "$ncip" ]; then grep ${1:-} -xF -- "$ncip"; elif [ "${1:-}" = -v ]; then cat; else cat >/dev/null; fi; }
+skipre=$serialre
+[ -n "$quarre" ] && skipre=${skipre:+$skipre|}$quarre
+skipf=()
+[ -n "$skipre" ] && skipf=(-skip "^($skipre)\$")
+qskip=()
+[ -n "$quarre" ] && qskip=(-skip "^($quarre)\$")
+# skipsof I: the -skip of module I's first phase (its serial tests run after only
+# when its packages were listed)
+skipsof() {
+	if [ -n "${ulisted[$1]}" ]; then
+		printf '%s\n' ${skipf[@]+"${skipf[@]}"}
+	else
+		printf '%s\n' ${qskip[@]+"${qskip[@]}"}
+	fi
+}
+
+# The static checks of the whole fast tier, beside the tests: go vet in every
+# module, and gofmt over every Go file (front, 2026-11-26). A finding fails the
+# tier and is listed with the failed tests.
+static=0
+[ "$tier" = fast ] && [ $part = 0 ] && static=1
+vets() {
+	local i
+	for i in "${!mdirs[@]}"; do
+		if anyfail; then notdone "go vet from ${mdirs[$i]} on"; : >"$sd/notdone-vet"; return; fi
+		(cd "${mdirs[$i]}" && GOFLAGS="${GOFLAGS//-trimpath/}" go vet ./...) >"$sd/vet-$i" 2>&1 || echo 1 >"$sd/vetfailed-$i"
+	done
+}
+
+# rests I: what module I runs in the first phase, beside its shards
+rests() {
+	local i=$1 k skip="" s
+	if [ -z "${ulisted[$i]}" ]; then
+		echo "${uargs[$i]}"
+		return
+	fi
+	for k in "${!shardpkgs[@]}"; do
+		[ "${shardmod[$k]}" = "$i" ] && skip="${skip:+$skip
+}$(ipof "$i" "${shardpkgs[$k]}")"
+	done
+	if [ -z "$skip" ] && [ -z "$(printf '%s\n' "${ulisted[$i]}" | nc)" ]; then echo "${uargs[$i]}"; return; fi
+	printf '%s\n' "${ulisted[$i]}" | grep -vxF "${skip:-//none}"
+}
+# shardvars K: the K-th sharded package's settings, into the caller's locals p j n ii rel and
+# the arrays sf (the check's flags with the shard's own -timeout, shardtimeout, in place of its
+# value) and sk (its -skip)
+shardvars() {
+	local f prev=""
+	p=${shardpkgs[$1]} j=${shardmod[$1]}
+	sf=()
+	for f in "${flags[@]}"; do
+		if [ "$prev" = -timeout ] && [ -n "${shardtimeout:-}" ]; then f=$shardtimeout; fi
+		sf+=("$f")
+		prev=$f
+	done
+	ii=$(printf %02d "$j")
+	n=k$(printf %02d "$1") # the shard index names its files: package names can collide (a/b, a_b)
+	rel=$(relof "$j" "$p")
+	sk=($(skipsof "$j"))
+	[ -n "$(ipof "$j" "$p" | nc)" ] && sk+=(-count=1)
+}
+# enq WEIGHT JOB: one job of the first phase onto the queue (see "The cap" below)
+enq() { printf '%s\t%s\n' "$1" "$2" >>"$sd/queue"; }
+# shard K: the K-th sharded package's shards, each a job on the queue, weighing its tests'
+# seconds (wt-PKG-SHARD); a package whose tests cannot be listed is one "whole" job
+shard() {
+	local p j n ii rel names l
+	local -a sf sk
+	shardvars "$1"
+	mkdir -p "$sd/lists-$n" # its own directory: no glob shared with another package
+	names=$(cd "${mdirs[$j]}" && go test -short -list . "$rel" 2>/dev/null | grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$')
+	if [ -z "$names" ]; then
+		enq 999999 "shard $1 whole"
+		return
+	fi
+	# longest first onto the lightest shard; a test with no weight weighs 1 s
+	# and is counted (unweighted-K), so a stale scripts/check.weights shows
+	printf '%s\n' "$names" | awk -v p="$p" -v wf=scripts/check.weights -v uw="$sd/unweighted-$n" '
+		BEGIN { while ((getline l < wf) > 0) { split(l, f, " "); if (f[1] == p) w[f[2]] = f[3] } }
+		{ if ($0 in w) print w[$0], $0; else { print 1, $0; nw++ } }
+		END { print p, nw + 0 > uw }' | sort -rn -k1,1 | awk -v n="$(shardsof "$p")" -v d="$sd/lists-$n" '
+		{ b = 0; for (i = 1; i < n; i++) if (load[i] < load[b]) b = i
+		  load[b] += $1; print $2 > (d "/" b) }
+		END { for (b in load) print load[b] > (d "/w" b) }'
+	for l in "$sd/lists-$n"/[0-9]*; do enq "$(cat "$sd/lists-$n/w${l##*/}")" "shard $1 ${l##*/}"; done
+}
+# shardrun K SHARD: run one shard job (SHARD "whole": the whole package); a shard's wall time
+# goes to secs-K-SHARD ("PKG SHARD SECONDS"), named after the run when it nears the limit
+shardrun() {
+	local p j n ii rel re s0
+	local -a sf sk
+	shardvars "$1"
+	if [ "$2" = whole ]; then
+		runin "$j" "$sd/1-$ii-$n-whole" "${sf[@]}" ${sk[@]+"${sk[@]}"} "$rel"
+		return
+	fi
+	re=$(paste -sd'|' "$sd/lists-$n/$2")
+	s0=$(date +%s)
+	runin "$j" "$sd/1-$ii-$n-$2" "${sf[@]}" ${sk[@]+"${sk[@]}"} -run "^($re)\$" "$rel"
+	echo "$p $2 $(($(date +%s) - s0))" >"$sd/secs-$n-$2"
+}
+# chain FROM TO: the first phase of modules FROM..TO (indexes in mdirs), one
+# module after another, without the sharded packages
+chain() {
+	local i r ii
+	local -a sk
+	for i in "${!mdirs[@]}"; do
+		[ "$i" -ge "$1" ] && [ "$i" -le "$2" ] && [ -n "${uargs[$i]}" ] || continue
+		ii=$(printf %02d "$i")
+		if anyfail; then notdone "tests of ${mdirs[$i]}"; : >"$sd/notdone-$i"; continue; fi
+		if [ $verbatim = 1 ]; then
+			runin 0 "$sd/0-00-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${skipf[@]+"${skipf[@]}"} "${pkgs[@]}"
+			continue
+		fi
+		r=$(rests "$i")
+		[ -n "$r" ] || continue
+		sk=($(skipsof "$i"))
+		# the nocache ones first, -count=1, in the same job: a chain stays one slot (the cap)
+		rn=$(printf '%s\n' "$r" | nc)
+		[ -n "$rn" ] && runin "$i" "$sd/0-$ii-rest-nocache" "${flags[@]}" -count=1 ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $rn
+		r=$(printf '%s\n' "$r" | nc -v)
+		[ -n "$r" ] && anyfail && { notdone "the rest of the tests of ${mdirs[$i]}"; : >"$sd/notdone-$i"; continue; }
+		[ -n "$r" ] && runin "$i" "$sd/0-$ii-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $r
+	done
+}
+last=$((${#mdirs[@]} - 1))
+# The cap (fast tier, sharded; Machinery, 2026-12-07). One check alone drove the 12 cores to
+# load 90-120 and ran ui ~4x slower than alone: contention, not work. So every shard process
+# and the two chains (the root module's other packages; the other modules, then go vet) are
+# jobs that share $slots slots, the heaviest first by scripts/check.weights; the chains (and a
+# whole package) go first, their weight unknown. A chain runs $chainp packages at a time. (A
+# GOMAXPROCS limit per shard was cut: it also cuts go test's -parallel, a false-red risk.)
+# Lower priority does not help on this Mac (Machinery, 2026-12-10, M4 Pro, macOS 27; a 1.8 s CPU
+# loop at normal priority, timed beside 24 loops and beside real fast checks): nice 10-20 changes
+# nothing (ps shows priority 31 at every niceness); taskpolicy -c utility puts the jobs on the
+# efficiency cores, about 3x slower, and a clamped fast check went red (linux_sweep_test's 3 s wall
+# cap, hit in go list); taskpolicy -b slows even a lone loop 5x.
+# Each job leaves done-ID when it ends; one that did not (killed) fails the check, named in
+# "what failed" (lostjob). Each job runs in a process group of its own (spawn, stopgroups above); INT,
+# TERM and HUP stop every job's group.
+slots=${CHECK_JOBS:-6} # GUESS: half the cores; each job's go test also builds and collects garbage
+case $slots in '' | *[!0-9]*) slots=0 ;; esac
+slots=$((10#$slots)) # base 10: 08 is eight
+[ "$slots" -ge 1 ] || { echo "scripts/check: CHECK_JOBS must be a whole number from 1 up, not '${CHECK_JOBS:-}'" >&2; exit 2; }
+chainp=() # set below for the queue only: an unsharded or full run is as before
+stopjobs() { stopgroups $(for id in "${!jpids[@]}"; do [ -f "$sd/done-$id" ] || echo "${jpids[$id]}"; done); } # recorded: bash forgets reaped jobs
+# Fail fast (the whole fast tier; front, 2026-12-08: a land held the lock 43 min, then failed with
+# 54 FAILs). After the first failure (a failed go test or go vet) no job starts and the serial phase
+# is not run; the jobs running finish and are reported, for at most CHECK_FAILFAST_GRACE seconds
+# (300), then they are stopped too (a ui shard ran 486 s in a loaded check: waiting for it could
+# hold the lock 8 min); what they printed is kept (a killed go test prints nothing more, and a
+# "--- FAIL" before that is a real failure). A red run cannot turn green, so no verdict
+# changes; the run says "stopped after first failure" and names what did not run, and a module or
+# go vet that did not run in full is not called PASS. CHECK_FAILFAST=0 runs everything; check full
+# (scripts/fulltier) and part runs never stop early.
+# A chain checks before each module (and go vet before each module), so a failure elsewhere stops
+# it between two go test runs; a job stopped at the grace that had printed a failure ("--- FAIL",
+# "panic:") is a failure of its package (stopmark: the killed go test never printed its FAIL line).
+failfast=0
+[ "$tier" = fast ] && [ $part = 0 ] && [ "${CHECK_FAILFAST:-1}" != 0 ] && failfast=1
+anyfail() { [ $failfast = 1 ] && ls "$sd" | grep -qE "^(vet)?failed-"; }
+notdone() { # notdone NAME [JOB]: JOB did not run in full; its modules (and go vet, for the chains) are marked
+	echo "$1" >>"$sd/notrun" # a file: chains run in subshells
+	notdonemark "${2:-}"
+}
+notdonemark() { # notdonemark JOB: JOB's modules (and go vet, for the chains) did not run in full
+	local i k
+	case $1 in
+	chain0*) : >"$sd/notdone-0" ;;
+	chains*) for i in "${!mdirs[@]}"; do [ "$i" = 0 ] || : >"$sd/notdone-$i"; done; : >"$sd/notdone-vet" ;;
+	shard*) k=${1#shard }; k=${k%% *}; : >"$sd/notdone-${shardmod[$k]}" ;;
+	esac
+}
+stopmark() { # stopmark ID [WORD]: job ID was stopped (or WORD); a failure its output printed is kept (above)
+	local f i p j n ii rel w=${2:-stopped}
+	local -a sf sk
+	set -- ${jobl[$1]}
+	case $1 in
+	shard) shardvars "$2"; failmark "$sd/1-$ii-$n-$3" "$p" "$j" "$w" ;;
+	chain*)
+		for i in "${!mdirs[@]}"; do
+			[ "$i" = 0 ] && [ $1 = chains ] && continue
+			[ "$i" != 0 ] && [ $1 = chain0 ] && continue
+			for f in "$sd/0-$(printf %02d "$i")-rest"*; do failmark "$f" "${mpaths[$i]}" "$i" "$w"; done
+		done ;;
+	esac
+}
+failmark() { # failmark FILE PKG MODULE WORD: FILE printed a failure after its last package result
+	[ -f "$1" ] && awk '/^(ok|FAIL|\?)[ \t]/ { f = 0; next } /^--- FAIL: |^panic: / { f = 1 } END { exit !f }' "$1" || return 0
+	[ -z "$(tail -c 1 "$1")" ] || echo >>"$1"
+	printf 'FAIL\t%s (%s)\n' "$2" "$4" >>"$1"
+	echo 1 >"$sd/failed-$3"
+}
+jobname() { # jobname JOB: as a reader says it ("ui shard 3")
+	case $1 in
+	"shard "*) set -- $1; echo "${shardpkgs[$2]} shard $3" ;;
+	chain0) echo "the root module's other packages" ;;
+	chains) echo "the other modules and go vet" ;;
+	esac
+}
+# A job reached its end when it wrote done-ID (its last command): that, never wait's status,
+# says whether it was lost. macOS /bin/bash 3.2 forgets a finished job's status when one of its
+# own later children (sleep, $(...)) gets the same pid after the pids wrap (delete_old_job in its
+# jobs.c); a loaded check forks ~375 pids/s machine-wide, a wrap of 99999 in ~5 min, and wait PID
+# then said 127 "not a child of this shell": two lands went red so on 2026-12-09, every shard's
+# go test "ok" (scripts/check_lostjob_test.sh with LOSTJOB_REPRO=1 reproduces it). So one bare
+# wait reaps every job and no status is read. A job with no done file fails the check (lostjob):
+# its last lines quoted, then the line "what failed" shows; what it printed before is closed
+# first as a stopped job's is (stopmark), so a failure it printed stays its package's.
+lostjob() { # lostjob ID: job ID wrote no done file: its last lines, quoted, and why it fails
+	local f
+	f=$(jobout "$1")
+	if [ -n "$f" ]; then
+		printf 'check: job "%s" (%s): the last lines of %s:\n' "${jobl[$1]}" "$(jobname "${jobl[$1]}")" "${f##*/}"
+		tail -n 5 "$f" | awk '{ print "  | " $0 }' # awk ends a cut-off last line too
+	fi
+	printf 'check: job "%s" of the first phase did not finish (no done file: killed or its shell stopped early)\nFAIL\tcheck-job\n' "${jobl[$1]}"
+}
+jobout() { # jobout ID: the newest output file of job ID that is not empty, if any
+	local p j n ii rel f
+	local -a sf sk
+	set -- ${jobl[$1]}
+	case $1 in
+	shard) shardvars "$2"; echo "$sd/1-$ii-$n-$3" ;;
+	chain0) ls -t "$sd"/0-00-rest* 2>/dev/null ;;
+	chains) ls -t "$sd"/0-[0-9][0-9]-rest* "$sd"/vet-* 2>/dev/null | grep -v '/0-00-rest' ;;
+	esac | while IFS= read -r f; do [ -s "$f" ] && { echo "$f"; break; }; done
+}
+runjob() { # runjob JOB: one job of the queue
+	case $1 in
+	chain0) chain 0 0 ;;
+	chains) chain 1 "$last"; [ $static = 0 ] || vets ;;
+	shard) shardrun "$2" "$3" ;;
+	esac
+}
+tp1=$(date +%s)
+if [ ${#shardpkgs[@]} -gt 0 ]; then
+	chainp=(-p "${CHECK_P:-3}") # GUESS: a chain is one slot; -p 3 keeps it near that
+	enq 999999 chain0
+	enq 999999 chains
+	for k in "${!shardpkgs[@]}"; do shard "$k"; done
+	trap 'stopjobs; exit 130' INT
+	trap 'stopjobs; exit 143' TERM HUP
+	jobl=() jpids=()
+	while IFS= read -r l; do jobl+=("$l"); done < <(sort -s -t "$(printf '\t')" -k1,1rn "$sd/queue" | cut -f2)
+	for id in "${!jobl[@]}"; do
+		while [ "$(jobs -pr | wc -l)" -ge "$slots" ] && ! anyfail; do sleep 1; done
+		if anyfail; then notdone "$(jobname "${jobl[$id]}")" "${jobl[$id]}"; continue; fi
+		spawn eval 'runjob ${jobl[$id]}; : >"$sd/done-$id"'
+		jpids[$id]=$!
+	done
+	# Fail fast: the grace runs from the first failure, whenever it comes (g counts its seconds)
+	g=0
+	while [ $failfast = 1 ] && [ -n "$(jobs -pr)" ] && ! { anyfail && [ $g -ge "${CHECK_FAILFAST_GRACE:-300}" ]; }; do
+		sleep 1
+		anyfail && g=$((g + 1))
+	done
+	run=""
+	if anyfail; then
+		for id in "${!jpids[@]}"; do
+			[ ! -f "$sd/done-$id" ] && kill -0 -"${jpids[$id]}" 2>/dev/null && run="$run $id"
+		done
+	fi
+	if [ -n "$run" ]; then
+		stopgroups $(for id in $run; do echo "${jpids[$id]}"; done)
+		for id in $run; do
+			stopmark "$id"
+			notdone "$(jobname "${jobl[$id]}") (stopped after ${g} s)" "${jobl[$id]}"
+		done
+	fi
+	wait # every job: no status is read (lostjob above)
+	lost=""
+	for id in "${!jobl[@]}"; do
+		[ -n "${jpids[$id]:-}" ] || continue # never started (fail fast)
+		case " $run " in *" $id "*) continue ;; esac # stopped above
+		[ -f "$sd/done-$id" ] || lost="$lost $id"
+	done
+	# a lost job's shell may have died alone: its group (go test, the test binary) is stopped as
+	# a stopped job's is, before its output is read
+	[ -n "$lost" ] && stopgroups $(for id in $lost; do echo "${jpids[$id]}"; done)
+	for id in $lost; do
+		stopmark "$id" lost # a failure it printed is its package's, not check-job's
+		lostjob "$id" >"$sd/2-lost-$id"
+		notdonemark "${jobl[$id]}" # its modules NOT ALL RUN, not PASS; no "stopped after first failure"
+		echo 1 >"$sd/failed-lost"
+	done
+	trap - INT TERM HUP
+else
+	chain 0 "$last"
+	[ $static = 1 ] && vets
+fi
+tp2=$(date +%s)
+for i in "${!mdirs[@]}"; do
+	[ -n "${userial[$i]}" ] || continue
+	if anyfail; then notdone "serial tests of ${mdirs[$i]} (scripts/check.serial)"; : >"$sd/notdone-$i"; continue; fi
+	sk=()
+	for d in ${userial[$i]}; do # module-relative ("./x", "."): its import path directly, not through relof again
+		ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"
+		[ -n "$(printf '%s\n' "$ip" | nc)" ] && sk=(-count=1)
+	done
+	runin "$i" "$sd/3-$(printf %02d "$i")-serial" "${flags[@]}" ${sk[@]+"${sk[@]}"} -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} ${userial[$i]}
+done
+tp3=$(date +%s)
+cat "$sd"/[0-9]-* >"$out" 2>/dev/null
+status=0
+ls "$sd"/failed-* >/dev/null 2>&1 && status=1
+[ -n "$quarre" ] && echo "quarantined, NOT run (scripts/check.quarantine): ${quarre//|/ }"
+# gofmt over every Go file (committed or new; not refs/, testdata/, vendor/)
+if [ $static = 1 ]; then
+	git ls-files -z -co --exclude-standard -- '*.go' ':!refs' ':!*/testdata/*' ':!testdata/*' ':!*/vendor/*' ':!vendor/*' 2>/dev/null |
+		while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 gofmt -l >"$sd/gofmt" 2>&1
+fi
+secs=$(($(date +%s) - start))
+
+# shortfn: awk functions naming a package by its repo directory (short), and
+# the index of its module (modi), from the module map
+shortfn='
+function loadmods(f,  l, a) { nm = 0; while ((getline l < f) > 0) { split(l, a, "\t"); mp[nm] = a[1]; md[nm] = a[2]; nm++ } }
+function modi(p,  i, b, bl) { b = -1; bl = -1; for (i = 0; i < nm; i++) if (mp[i] != "" && (p == mp[i] || index(p, mp[i] "/") == 1) && length(mp[i]) > bl) { b = i; bl = length(mp[i]) }; return b }
+function short(p,  b, r) { b = modi(p); if (b < 0) return p; r = substr(p, length(mp[b]) + 2); if (md[b] == ".") return (r == "" ? p : r); return (r == "" ? md[b] : md[b] "/" r) }
+BEGIN { loadmods(mm) }
+'
+# The static checks' findings, "PKG<tab>WHAT" like the failed tests below: each
+# go vet finding under the package it names, each file gofmt would change.
+staticitems=""
+vetrun=0 vetbad=0 fmtbad=0
+if [ $static = 1 ]; then
+	for i in "${!mdirs[@]}"; do
+		vetrun=$((vetrun + 1))
+		[ -f "$sd/vetfailed-$i" ] || continue
+		vetbad=$((vetbad + 1))
+		# a finding is "FILE:LINE:COL: what", FILE relative to the module: it is
+		# named under its repo directory, with its repo path
+		v=$(awk -v m="${mdirs[$i]}" '
+			/^(vet: )?[^ \t:]+\.go:[0-9]+:/ {
+				l = $0; sub(/^vet: /, "", l); f = l; sub(/:.*/, "", f); rest = substr(l, length(f) + 1)
+				sub(/^\.\//, "", f); if (m != "." && f !~ /^\//) f = m "/" f
+				d = f; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."
+				print d "\tvet: " substr(f rest, 1, 200) }' "$sd/vet-$i")
+		[ -n "$v" ] || v="${mdirs[$i]}	vet failed: $(grep . "$sd/vet-$i" | tail -1 | cut -c1-160)"
+		staticitems="${staticitems:+$staticitems
+}$v"
+	done
+	v=$(awk '/\.go$/ && !/:/ { d = $0; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."; print d "\tgofmt: " $0 " is not gofmt-formatted"; next }
+		NF { f = $0; sub(/:.*/, "", f); d = f; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."; print d "\tgofmt: " substr($0, 1, 200) }' "$sd/gofmt" 2>/dev/null)
+	if [ -n "$v" ]; then
+		staticitems="${staticitems:+$staticitems
+}$v"
+		while IFS=$'\t' read -r d _; do
+			fmtbad=$((fmtbad + 1))
+			echo 1 >"$sd/fmtfailed-$(modof "$d")"
+		done <<<"$v"
+	fi
+	[ -n "$staticitems" ] && status=1
+fi
+
+# packages in which at least one test ran ("ok" without "[no tests to run]")
+ran=$(grep -E '^ok[[:space:]]' "$out" | grep -vc '\[no tests to run\]')
+result=PASS
+if [ $status -ne 0 ]; then
+	result=FAIL
+elif [ "$ran" -eq 0 ]; then
+	result=NONE
+	status=1
+fi
+
+# first failure: the first "--- FAIL" line and the few lines after it, or a
+# package that failed to build or timed out. A "# pkg" header starts it only
+# when a compile error follows: linker warnings ("ld: warning: ...") come
+# under such headers too and are not failures.
+first=$(awk '!p && hdr != "" && /^[^ \t]+\.go:[0-9]+/{print hdr; p=1} {hdr=""} /^# /{hdr=$0} /^--- FAIL|^panic: |^FAIL\t.*\[build failed\]/{p=1} p{print; if (++n==8) exit}' "$out")
+
+# What failed, one line per item: "PKG<tab>WHAT", WHAT a failed test's
+# name (top-level and subtests, each once), "build failed: ...", "panic:
+# ...", "timed out after ... (running: ...)" or, for a failed package that
+# named none of these, its last line of output. go test prints a package's
+# output as one block ending in its "FAIL<tab>pkg" line (build errors come
+# under "# pkg" headers anywhere). A "--- FAIL" line counts only at depth 0
+# or as a child of the test above it (indent 4 per level, name extends the
+# parent's), so "--- FAIL" text inside a test's log is not taken for a test.
+failed=$(awk -v mm="$sd/modmap" "$shortfn"'
+function add(w) { if (!(w in seen)) { seen[w] = 1; items[n++] = w } }
+function reset() { n = 0; split("", seen); split("", items); split("", stack); pan = ""; tmo = ""; runwait = 0; last = "" }
+BEGIN { reset() }
+/^# / { h = $2; wanthdr = h; next }
+wanthdr != "" { if (!(wanthdr in hdr)) hdr[wanthdr] = $0; wanthdr = "" }
+/^ok[ \t]/ || /^\?[ \t]/ { reset(); next }
+/^FAIL\t/ {
+	pkg = $2
+	if ($0 ~ /\[(build|setup) failed\]/) { e = (pkg in hdr) ? ": " hdr[pkg] : ""; add("build failed" e) }
+	if (tmo != "") add(tmo)
+	else if (pan != "") add(pan)
+	if (n == 0) add("no test named; last output: " last)
+	for (i = 0; i < n; i++) print short(pkg) "\t" items[i]
+	reset(); next
+}
+{
+	line = $0
+	if (line == "FAIL") next
+	if (runwait && line ~ /^\trunning tests:/) next
+	if (runwait && line ~ /^\t\t/) { r = line; sub(/^\t+/, "", r); sub(/ \(.*$/, "", r); tmo = tmo (tmo ~ /running: / ? ", " : " (running: ") r; next }
+	if (runwait) { if (tmo ~ /running: /) tmo = tmo ")"; runwait = 0 }
+	if (line ~ /^panic: test timed out after /) { tmo = substr(line, 8); runwait = 1; next }
+	if (line ~ /^panic: / && pan == "") pan = substr(line, 1, 160)
+	if (line ~ /^ *--- FAIL: /) {
+		m = match(line, /[^ ]/); ind = m - 1
+		if (ind % 4 == 0) {
+			d = ind / 4; name = substr(line, m + 10); sub(/ \([0-9.]+s\)$/, "", name)
+			if (d == 0 || ((d - 1) in stack && index(name, stack[d - 1] "/") == 1)) {
+				stack[d] = name
+				for (k = d + 1; k in stack; k++) delete stack[k]
+				add(name)
+			}
+		}
+	}
+	if (line != "") last = substr(line, 1, 160)
+}' "$out")
+[ -n "$staticitems" ] && failed="${failed:+$failed
+}$staticitems"
+[ -z "$first" ] && [ -n "$staticitems" ] && first=$(printf '%s\n' "$staticitems" | head -8 | tr '\t' ' ')
+nfailed=$(printf '%s' "$failed" | grep -c .)
+fpkgs=$(printf '%s\n' "$failed" | cut -f1 | awk 'NF && !s[$0]++' | tr '\n' ' ')
+# listfailed CAP: "  pkg: a, b, c" per package, at most CAP items in all
+# (0: no cap), then "+N more"
+listfailed() {
+	printf '%s\n' "$failed" | awk -F'\t' -v cap="$1" 'NF {
+		if (cap > 0 && shown >= cap) { more++; next }
+		if ($1 != p) { if (p != "") printf "\n"; printf "  %s: %s", $1, $2; p = $1 } else printf ", %s", $2
+		shown++ }
+		END { if (p != "") printf "\n"; if (more) printf "  +%d more\n", more }'
+}
+
+# Each module of this run: its result, and how many of its packages ran tests.
+nmods=0 modline=""
+while read -r i c; do
+	[ -n "${uargs[$i]:-}" ] || continue
+	nmods=$((nmods + 1))
+	r=PASS
+	[ "$c" = 0 ] && r="PASS, no tests ran"
+	[ -f "$sd/notdone-$i" ] && r="NOT ALL RUN"
+	[ -f "$sd/failed-$i" ] || [ -f "$sd/vetfailed-$i" ] || [ -f "$sd/fmtfailed-$i" ] && r=FAIL
+	modline="${modline:+$modline, }${mdirs[$i]} $r ($c)"
+done < <(awk -v mm="$sd/modmap" "$shortfn"'$1 == "ok" && !/\[no tests to run\]/ { c[modi($2)]++ } END { for (i = 0; i < nm; i++) print i, c[i] + 0 }' "$out")
+modline="modules ($nmods; packages that ran tests): $modline"
+staticline=""
+[ $static = 1 ] && staticline="static: go vet in $vetrun module(s), $vetbad with findings; gofmt: $fmtbad file(s) to format"
+[ $static = 1 ] && [ -f "$sd/notdone-vet" ] && staticline="static: go vet not run in full ($vetbad module(s) with findings); gofmt: $fmtbad file(s) to format"
+ffline=""
+[ -s "$sd/notrun" ] && ffline="stopped after first failure; not run: $(awk 'NR > 1 { printf ", " } { printf "%s", $0 }' "$sd/notrun")"
+
+# shardwarn: each sharded package's shard times, then a WARNING naming every
+# shard past 70% of the per-process limit and counting the tests with no
+# weight, so the shards' balance cannot rot unseen (front, 2026-12-07).
+shardwarn() {
+	ls "$sd"/secs-* >/dev/null 2>&1 || return 0
+	local lim=${plimit:-600}
+	cat "$sd"/secs-* | sort -k1,1 -k3,3rn | awk -v lim="$lim" '
+		{ t[$1] = t[$1] " " $3; if ($3 * 10 > lim * 7) warn[++nw] = sprintf("WARNING: shard %s/%s ran %d s, %d%% of its %d s limit: rebalance (scripts/weights) or add a shard (shardsof in scripts/check)", $1, $2, $3, $3 * 100 / lim, lim) }
+		END { l = ""; for (p in t) l = l (l == "" ? "" : "; ") p t[p] " s"; print "shards (limit " lim " s): " l; for (i = 1; i <= nw; i++) print warn[i] }'
+	cat "$sd"/unweighted-* 2>/dev/null | awk '$2 > 0 { printf "WARNING: %d %s test(s) have no weight in scripts/check.weights (each counts 1 s): run scripts/weights\n", $2, $1 }'
+}
+
+label=$tier
+[ $part = 1 ] && label="$tier (part: ${args[*]})"
+printf '\n%-6s %-5s %4ss  %s%s  %s package(s) ran tests\n' "$label" "$result" "$secs" "$commit" "$dirty" "$ran"
+phases="scans $((start - tall)) s, shards+chains $((tp2 - tp1)) s, serial $((tp3 - tp2)) s, total $(($(date +%s) - tall)) s"
+printf '%s\n' "$phases" | tr ',' '\n' | sed -E 's/^ ?([^ ]+) /phase \1: /'
+echo "slowest packages:"
+awk '$1=="ok"||$1=="FAIL"{t=$3; sub(/s$/,"",t); if (t ~ /^[0-9.]+$/) printf "  %-5s %7.1fs  %s\n", $1, t, $2}' "$out" | sort -k2 -rn | head -8
+shardwarn
+echo "$modline"
+[ -n "$staticline" ] && echo "$staticline"
+[ -n "$ffline" ] && echo "$ffline"
+fails=$(grep -c '^--- FAIL' "$out")
+pfails=$(grep -E '^FAIL[[:space:]]' "$out" | awk '{print $2}' | tr '\n' ' ')
+case $result in
+FAIL)
+	echo "failed tests: $fails top-level; packages: $pfails"
+	echo "what failed ($nfailed):"
+	listfailed 0
+	echo "first failure:"
+	echo "$first" | sed 's/^/  /'
+	keep="${TMPDIR:-/tmp}/check-$tier-$commit-$(date +%H%M%S).log"
+	cp "$out" "$keep" && echo "whole output: $keep" # every failure's message, not only the first
+	;;
+NONE)
+	echo "no test ran: nothing was shown to pass (a -run that matches nothing?)"
+	;;
+esac
+
+body="| commit | result | wall time | when | load |
+|---|---|---|---|---|
+| $commit$dirty | $result | ${secs} s | $when | $load |"
+if [ $part = 1 ]; then
+	body="| commit | tier | ran | result | wall time | when |
+|---|---|---|---|---|---|
+| $commit$dirty | $tier | \`${args[*]}\` | $result | ${secs} s | $when |"
+fi
+body="$body
+
+$modline${staticline:+
+
+$staticline}${ffline:+
+
+$ffline}
+
+phases: $phases"
+sw=$(shardwarn)
+[ -n "$sw" ] && body="$body
+
+$sw"
+case $result in
+FAIL)
+	body="$body
+
+Failed packages: $pfails
+
+What failed ($nfailed: tests and subtests, build failures, panics, timeouts):
+
+$(listfailed 40 | sed 's/^  /- /')
+
+First failure:
+
+\`\`\`
+$first
+\`\`\`"
+	;;
+NONE)
+	body="$body
+
+No test ran: nothing was shown to pass."
+	;;
+esac
+section=$tier
+[ $part = 1 ] && section=part
+record "$section" "$body"
+
+# ------------------------------------------------------ macOS guest (full)
+# macos_guest: the AppKit display suites in the macOS guest (scripts/macvm,
+# testrig/vm/README.md). Counts PASS, FAIL and GUEST-ARTEFACT lines of
+# miniharness -selftest and the giosurface display tests (top-level tests,
+# and the checks TestViewDisplay prints); a suite that did not finish is a
+# FAIL. A suite that ran but did not show its checks passing (a display
+# test skipped itself without a written ruling, "no tests to run", fewer
+# PASS lines than the floor below) is NOT RUN, and fails full just as a
+# FAIL does: a skipped AppKit check is no pass. Returns 1 on any FAIL or NOT RUN of a suite; 0 when all
+# pass or when the guest is not there, which is said, not passed over.
+# Floors (the counts of the last full run that ran everything; raise them
+# when checks are added, lower them only with the checks removed):
+# KAAGAZ_MACOS_MIN_SELFTEST, KAAGAZ_MACOS_MIN_DISPLAY.
+macos_guest() {
+	local mv="$root/scripts/macvm" reason="" st started=0 t0 logd l1 l2 rc1=0 rc2=0
+	local sp sf sg n dp df dg ds result secs what notrun="" l
+	local minsp=${KAAGAZ_MACOS_MIN_SELFTEST:-40} mindp=${KAAGAZ_MACOS_MIN_DISPLAY:-48}
+	if [ "$(uname -s)" != Darwin ]; then
+		reason="not a Mac"
+	elif ! command -v tart >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/tart" ]; then
+		reason="tart not installed"
+	else
+		st=$("$mv" status 2>/dev/null | head -1)
+		case $st in
+		*": absent" | "") reason="guest ${KAAGAZ_MACVM_NAME:-doctalk-macvm} absent (scripts/macvm up)" ;;
+		esac
+	fi
+	if [ -n "$reason" ]; then
+		echo "macOS guest: not run ($reason)"
+		record macos-guest "| commit | result | when | what ran |
+|---|---|---|---|
+| $commit$dirty | NOT RUN | $when | $reason |"
+		return 0
+	fi
+	t0=$(date +%s)
+	case $st in *": running") ;; *) started=1 ;; esac
+	logd=$HOME/.cache/doctalk-macvm/${KAAGAZ_MACVM_NAME:-doctalk-macvm}
+	mkdir -p "$logd"
+	l1=$logd/check-selftest.log
+	l2=$logd/check-display.log
+	echo "== macOS guest: cmd/miniharness -selftest"
+	KAAGAZ_MACVM_KEEP=1 "$mv" run 'cd cmd/miniharness && go build -o mh . && ./mh -selftest' >"$l1" 2>&1 || rc1=$?
+	echo "== macOS guest: giosurface display tests"
+	KAAGAZ_MACVM_KEEP=1 "$mv" run 'go test -tags giosurface_display -count=1 -run "Display|Native" -v ./backend/giosurface' >"$l2" 2>&1 || rc2=$?
+	[ $started = 1 ] && "$mv" down >/dev/null 2>&1
+	# Bytes, not characters, from here: under a UTF-8 locale macOS awk and tr
+	# die on a byte that is not UTF-8. A parse that fails anyway is NOT RUN.
+	local -x LC_ALL=C
+	local pf=0 nsk
+	for l in "$l1" "$l2"; do { tr -d '\r' <"$l" >"$l.t" && mv "$l.t" "$l"; } || pf=1; done # CRLF logs
+	# A FAIL counts in any whitespace form (go test ends a failed or crashed
+	# package with "FAIL<TAB>pkg"); a crash (panic, fatal error, signal)
+	# counts whatever the log says before it; and a suite is done only by
+	# its completion line, which neither writes from a defer or on a crash
+	# (selftest: "SELFTEST n failure(s)"; display: "ok<TAB>pkg"). The exit
+	# status only adds: a status lost on the way never makes a PASS.
+	local crash='^(panic: |fatal error: |SIG[A-Z]+: |signal: )'
+	sp=$(grep -c '^PASS ' "$l1")
+	sf=$(grep -cE '^FAIL([[:space:]]|$)' "$l1")
+	sg=$(grep -c '^GUEST-ARTEFACT ' "$l1")
+	grep -qE "$crash" "$l1" && sf=$((sf + 1))
+	# The completion line's own count is read: FAIL lines cut mid-line by
+	# interleaved stderr are not seen above, but n always is.
+	n=$(sed -nE 's/^SELFTEST ([0-9]+) failure.*/\1/p' "$l1" | tail -1)
+	if [ -z "$n" ]; then sf=$((sf + 1)); elif [ "$n" -gt "$sf" ]; then sf=$n; fi # no n: it did not finish
+	[ "$rc1" -ne 0 ] && [ "$sf" -eq 0 ] && sf=1                 # it failed without saying what
+	dp=$(grep -cE '^(--- PASS: |PASS )' "$l2")
+	df=$(grep -cE '^[[:space:]]*--- FAIL: ' "$l2")
+	dg=$(grep -c '^GUEST-ARTEFACT ' "$l2")
+	grep -qE "$crash" "$l2" && df=$((df + 1))
+	[ "$df" -eq 0 ] && grep -qE '^FAIL([[:space:]]|$)' "$l2" && df=1
+	[ "$df" -eq 0 ] && ! grep -qE '^ok[[:space:]]+github.com/' "$l2" && df=1 # it did not finish
+	[ "$rc2" -ne 0 ] && [ "$df" -eq 0 ] && df=1
+	# Ruled skips (scripts/check.ruled-skips, TEST DATE WHY per line, else
+	# ignored): a skip whose exact full name is listed is a RULED SKIP, listed
+	# and no bar to a PASS; any other skip is NOT RUN, and so is a run whose
+	# SKIP lines the parse did not all account for. A listed test not seen
+	# skipping is said.
+	# The message shown (the log line just before "--- SKIP", else the list's
+	# why) only informs; nothing is decided by it.
+	local skips dr
+	skips=$(awk -v f="$root/scripts/check.ruled-skips" 'BEGIN{while ((getline l <f) > 0) {gsub(/\r/, "", l)
+			if (l !~ /^[[:space:]]*#/ && split(l, w) >= 3) {why[w[1]]=l; sub(/^[^[:space:]]+[[:space:]]+/, "", why[w[1]])}}}
+		/^[[:space:]]*--- SKIP: /{n=$3; m=p; if (!sub(/^    [^[:space:]]+\.go:[0-9]+: /, "", m)) m=""
+			if (n in why) {seen[n]=1; print "ruled " n ": " (m != "" ? m : why[n])} else print "skip " n ": " m}
+		{p=$0} END{for (n in why) if (!seen[n]) print "unseen " n ": " why[n]}' "$l2") || pf=1
+	dr=$(printf '%s' "$skips" | grep -c '^ruled ')
+	ds=$(printf '%s' "$skips" | grep -c '^skip ')
+	[ "$ds" -gt 0 ] && notrun="$notrun; display: $ds test(s) skipped"
+	nsk=$(grep -cE '^[[:space:]]*--- SKIP: ' "$l2")
+	[ "$pf" = 0 ] && [ "$nsk" -eq $((dr + ds)) ] || notrun="$notrun; display: skips not read ($nsk SKIP lines, $dr ruled + $ds parsed)"
+	grep -q 'no tests to run' "$l2" && notrun="$notrun; display: no tests to run"
+	[ "$dp" -lt "$mindp" ] && notrun="$notrun; display: $dp PASS, under the floor of $mindp"
+	[ "$sp" -lt "$minsp" ] && notrun="$notrun; selftest: $sp PASS, under the floor of $minsp"
+	notrun=${notrun#; }
+	result=PASS
+	[ -n "$notrun" ] && result="NOT RUN"
+	[ $((sf + df)) -eq 0 ] || result=FAIL
+	secs=$(($(date +%s) - t0))
+	what="selftest $sp PASS / $sf FAIL / $sg GUEST; display $dp PASS / $df FAIL / $ds SKIP / $dr RULED SKIP / $dg GUEST (logs: $logd/check-*.log)"
+	[ -n "$notrun" ] && what="$what; NOT RUN: $notrun"
+	printf '%-11s %-5s %4ss  %s%s  %s\n' macos-guest "$result" "$secs" "$commit" "$dirty" "$what"
+	grep -hE '^(FAIL[[:space:]]|[[:space:]]*--- (FAIL|SKIP): |GUEST-ARTEFACT |panic: |fatal error: |SIG[A-Z]+: )' "$l1" "$l2" | sed 's/^/  /'
+	local body list
+	body="| commit | result | wall time | when | what ran |
+|---|---|---|---|---|
+| $commit$dirty | $result | ${secs} s | $when | $what |"
+	list=$(grep -hE '^(FAIL[[:space:]]|[[:space:]]*--- FAIL: |GUEST-ARTEFACT |panic: |fatal error: |SIG[A-Z]+: )' "$l1" "$l2" | sed 's/^[[:space:]]*//' | cut -c1-200 | sed 's/^/- /')
+	[ -n "$skips" ] && list="$list${list:+
+}$(printf '%s\n' "$skips" | cut -c1-200 | sed 's/^ruled /- ruled skip: /; s/^skip /- skip: /; s/^unseen /- ruled, not seen skipping: /')"
+	[ -n "$list" ] && body="$body
+
+$list"
+	record macos-guest "$body"
+	[ "$result" = PASS ]
+}
+
+if [ "$tier" = full ] && [ $part = 0 ]; then
+	macos_guest || status=1
+fi
+exit $status

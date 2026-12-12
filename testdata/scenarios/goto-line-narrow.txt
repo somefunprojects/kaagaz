@@ -1,0 +1,17 @@
+# Go to line in a narrow window: the number typed stays whole in the slot's
+# field; the hint beside it gives way first (ui/find.go paintInput). The
+# reviewer's round-3 narrow case, moved from the key line to the slot.
+size 20 12
+loop a.go
+key ctrl-g
+type "12345"
+frame
+expect row 4 ~ "12345"
+key esc
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}

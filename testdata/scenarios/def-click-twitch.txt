@@ -1,0 +1,36 @@
+# R72: a trackpad twitch, a press or the keyboard going to the host while
+# the definition is looked up, or while its file is read, does not forfeit
+# the jump. Back returns to the click.
+size 100 16
+loop a.go
+lookup hold
+lookup def b.go:3:6
+hold-read b.go
+click 5:15 cmd
+expect message ~ "finding the definition of Helper"
+wheel 5:13 2
+click 3:2
+keyboard off
+keyboard on
+lookup release
+wait message ~ "opening b.go"
+wheel 5:13 -2
+click 3:2
+release-read b.go
+wait file == b.go
+expect selected == "Helper"
+expect message == "definition of Helper: b.go:3"
+key ctrl--
+expect file == a.go
+expect sel == 4:4
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+-- b.go --
+package a
+
+func Helper() {}

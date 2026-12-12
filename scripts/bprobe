@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# scripts/bprobe PKG RUN [go test flags...] — heavy test runs (count > 1, -race, -cpu, whole packages).
+# No CPU burners on this machine (machinery lead, 2026-12-07): --burn is refused; force the delay in a throwaway copy, or run on another machine.
+# Queues behind scripts/check and scripts/land on the machine-wide check lock, and holds the btest lock while running.
+set -u
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2 # no inherited GIT_DIR steers its git calls
+case " ${GOFLAGS:-} " in *" -trimpath "*) ;; *) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" ;; esac
+[ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
+
+usage() {
+	echo "usage: scripts/bprobe PKG RUN [go test flags...]" >&2
+	exit 2
+}
+
+orig=("$@") # for the resume line
+args=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--burn | --burn=*)
+		echo "bprobe: no CPU burners on this machine (machinery lead, 2026-12-07): force the delay in a throwaway copy, or run on another machine" >&2
+		exit 2
+		;;
+	*)
+		args+=("$1")
+		shift
+		;;
+	esac
+done
+
+[ ${#args[@]} -ge 2 ] || usage
+pkg=${args[0]}
+run=${args[1]}
+case "$pkg" in -*) usage ;; esac
+case "$run" in -*) usage ;; esac
+flags=("${args[@]:2}")
+
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+# btest's own rule: a run it takes goes there (front, 2026-12-09). Without the helper, defer to bprobe.
+. "$root/scripts/internal/btestrule.sh" 2>/dev/null || { btest_accepts() { return 1; }; btest_list_stop() { :; }; }
+trap 'btest_list_stop; exit 130' INT TERM HUP # its go test -list, killed by PID (lock_queue sets its own traps)
+if btest_accepts "$pkg" "$run" ${flags[@]+"${flags[@]}"}; then # before any ticket or lock
+	echo "bprobe: one package, a narrow -run, no flags: use scripts/btest" >&2
+	exit 2
+fi
+LOCK="${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}" # one path machine-wide, whatever TMPDIR a worker has
+BTEST_LOCK="${KAAGAZ_BTEST_LOCK:-/tmp/kaagaz-btest.lock}" # one path machine-wide, whatever TMPDIR a worker has
+. "$root/scripts/internal/lock.sh" # take, steal from a dead holder, drop: one implementation
+
+# A place in the queue survives a stop (Machinery, 2026-12-12): as soon as it queues, bprobe prints
+# its arrival as a ready line; rerun with LOCK_ARRIVAL=<that> and lock_queue keeps the place. A
+# stop while queued (TERM, INT, HUP) says the same. LOCK_ARRIVAL given is printed back unchanged.
+case ${LOCK_ARRIVAL:-} in
+'' | [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+*) echo "bprobe: LOCK_ARRIVAL must be the 19 digits a queued bprobe printed, not '$LOCK_ARRIVAL'" >&2; exit 2 ;;
+esac
+# shq ARG: ARG as one word that bash and zsh read back unchanged: bare when it holds only
+# [A-Za-z0-9_./:,@%+-] (and "=" after the first character), else in single quotes (never printf %q:
+# bash 3.2 leaves a leading "~" bare); one with a newline or other control character in $'...' (%q).
+# Bytes, not characters (LC_ALL=C): an argument that is not UTF-8 is quoted as it is.
+shq() {
+	local LC_ALL=C
+	case $1 in
+	*[[:cntrl:]]*) printf '%q' "$1" ;;
+	'' | =* | *[!A-Za-z0-9_./:,@%+=-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+resume_line() { local a; printf 'LOCK_ARRIVAL=%s' "$LOCK_ARRIVAL"; for a in "$0" ${orig[@]+"${orig[@]}"}; do printf ' %s' "$(shq "$a")"; done; }
+waitstop() { # a stop while queued: the ticket goes (lock_unqueue), the place can be kept
+	lock_unqueue # first, also when the take had the lock but its own unqueue did not finish
+	if [ "$(cat "$LOCK/pid" 2>/dev/null)" = $$ ]; then # the lock was taken just before the stop: not queued, the lock goes
+		echo "bprobe: stopped holding the check lock (not queued); it is dropped" >&2
+		cleanup; trap - EXIT; exit 130
+	fi
+	if [ -n "${LOCK_ARRIVAL:-}" ]; then
+		echo "bprobe: stopped while queued; to keep its place, rerun: $(resume_line)" >&2
+	else
+		echo "bprobe: stopped before it queued; rerun the same command" >&2
+	fi
+	exit 130
+}
+test_pid_file=""
+lockf_pid=""
+cleanup() {
+	if [ -n "$test_pid_file" ] && [ -f "$test_pid_file" ]; then
+		local tp
+		tp=$(cat "$test_pid_file" 2>/dev/null || true)
+		[ -n "$tp" ] && kill "$tp" 2>/dev/null || true
+	fi
+	if [ -n "$lockf_pid" ]; then
+		kill "$lockf_pid" 2>/dev/null || true
+		wait "$lockf_pid" 2>/dev/null || true
+	fi
+	[ -n "$test_pid_file" ] && rm -f "$test_pid_file" 2>/dev/null || true
+	if [ -n "$t_lock" ]; then # land's run log, before the lock goes; it goes into git, so a package path only inside the module
+		lock_runline probe "$(lock_pkg "$pkg")" "$t_start" "$t_lock"
+	fi
+	t_lock=""
+	lock_drop # only while the lock holds our pid
+}
+waited=0 t_start=$(date +%s) t_lock=""
+trap 'lock_unqueue; cleanup' EXIT # set before the take: a lock taken is dropped on any exit
+trap 'waitstop' INT TERM HUP # set before the ticket is written: a stop at any point after says how to resume
+lock_queue 2 # in arrival order with lands and checks (lock.sh); lock_take removes the ticket
+echo "bprobe: queued; to keep this place if stopped, rerun: $(resume_line)" >&2
+while ! lock_take; do
+	holder=$(cat "$LOCK/pid" 2>/dev/null)
+	[ $((waited % 120)) = 0 ] && echo "bprobe: check lock busy (pid ${holder:-?}); waiting" >&2
+	sleep 5
+	waited=$((waited + 5))
+done
+t_lock=$(date +%s)
+trap 'cleanup' EXIT
+trap 'cleanup; trap - EXIT; exit 130' INT
+trap 'cleanup; trap - EXIT; exit 143' TERM HUP
+
+test_pid_file=$(mktemp "${TMPDIR:-/tmp}/bprobe-pid.XXXXXX")
+
+lockf -t 3600 "$BTEST_LOCK" sh -c 'pidfile=$1; shift; echo $$ >"$pidfile"; exec "$@"' _ "$test_pid_file" go test "$pkg" -run "$run" ${flags[@]+"${flags[@]}"} &
+lockf_pid=$!
+wait "$lockf_pid"
+rc=$?
+lockf_pid=""
+exit $rc

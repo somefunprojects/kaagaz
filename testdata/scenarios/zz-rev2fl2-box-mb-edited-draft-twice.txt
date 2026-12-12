@@ -1,0 +1,34 @@
+# Reviewer (rev2-fl2-box): a draft being edited in the comment box is in
+# the box, not also in its group's box ("its one comment is in the
+# comment box", boxesOf). That holds in the file pane only: boxesOf
+# computes `editing` from `composing`, which is false for every pane but
+# the file's, so a multibuffer excerpt of the same file shows the draft's
+# box beside the comment box, with its old text while the new is typed:
+# the comment is shown twice, in two versions.
+size 140 30
+redact "c_[0-9a-f]{8}"
+loop b.go
+mb-open b.go:1-4
+wait mb ~ "B() int"
+goto "B() int"
+key cmd-k
+type "old words"
+key enter
+mark click "old words"
+expect box "old words" == open
+expect mb ~ "old words"
+box click "old words"
+expect composing == true
+type " plus"
+expect frame ~ "old words plus"
+# the draft is in the comment box: no second, stale copy in the excerpt
+expect mb !~ "old words"
+expect panics == 0
+
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}

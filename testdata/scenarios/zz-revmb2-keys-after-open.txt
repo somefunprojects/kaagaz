@@ -1,0 +1,27 @@
+# Reviewer R42 (multibuffer step 2), MEDIUM (keys go where the person
+# thinks): OpenMultibuffer "gives it the keys": the Excerpts title is lit,
+# the hint strip offers "cmd-S save this file", Focus says "review". But no
+# excerpt has a caret, so what the person types next is dropped: in no file,
+# with no message. The first live excerpt should take the keys.
+size 120 22
+loop a.go
+mb-open b.go:3-4
+wait mb ~ "func B"
+type "Q"
+expect doc b.go ~ "Q"
+expect panics == 0
+
+-- a.go --
+package a
+
+// A is the first.
+func A() int {
+	return 1
+}
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}

@@ -1,0 +1,141 @@
+# Review of the pane (adversarial; the known doubt "a reload reorders items
+# under the reader"): the reader has an item's changed line at the top of
+# the review pane; the agent changes the line under it and the review
+# reloads. The line he was reading must stay where it was (now with the
+# agent's text, and its item marked changed). Today the item gets a new
+# identity, the list loses its place and shows the NEXT item there: the
+# change made under his eyes scrolls out of view, and a press aimed at one
+# item's mark control lands on another's.
+size 150 40
+redact "c_[0-9a-f]{8}"
+loop z.go
+
+goto "func Z5("
+type "// change one\n"
+goto "func Z20("
+type "// change two\n"
+goto "func Z35("
+type "// change three\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 3
+# the file pane shows the top of the file: rows 2 and 7 below are the review pane's
+key cmd-up
+# Changed (merge of R37 stream-b): items are no longer demoted, so heads carry more rows; scrolled 36 (was 30) to keep the same lines at rows 2 and 7
+# Changed (note 14 step 3): the 40 px header moves these rows down one (2 is 3, 7 is 8); positional only
+# Changed (note 14 step 4): the 40 px lane strip above the list moves these rows down two (3 is 5, 4 is 6, 8 is 10); positional only
+# Changed (rev-textpane: every row of words wraps): the wrapped notes move these rows down (5 is 18, 6 is 19, 10 is 22); positional only
+# Changed (R77: the base and workspace notes are behind More): scrolled 23 (was 36), and 22 is 23; positional only
+# Changed (R77 amended: an item's why lines are behind More): scrolled 6 (was 23); positional only
+wheel 20:100 6
+expect row 18 ~ "42 // change two"
+expect row 23 ~ "func Z35() int +1"
+agent edit "return 20 }" "return 2000 }"
+# Changed (R117 A, manager-approved 12-04): the review paints the file's diff as the agent edits, so base line 41's
+# removed row shows above line 42 at once (was: only at the reload) and the reader's rows move down one here, before
+# any reload; the reload below then moves nothing (was: 42 at row 18 after the reload)
+frame
+frame
+expect row 18 ~ "−func Z20() int { return 20 }"
+expect row 19 ~ "42 // change two"
+expect row 20 ~ "43 func Z20() int { return 2000 }"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 3
+frame
+expect row 18 ~ "−func Z20() int { return 20 }"
+expect row 19 ~ "42 // change two"
+expect row 20 ~ "43 func Z20() int { return 2000 }"
+# Changed by the manager (frame-is: the excerpt after a reload is a fresh build's, so Z20 gains one context line; the reader's rows 18-19 still hold)
+expect row 25 ~ "func Z35() int +1"
+expect panics == 0
+
+-- a.go --
+package a
+
+func A1() int { return 1 }
+-- z.go --
+package a
+
+func Z1() int { return 1 }
+
+func Z2() int { return 2 }
+
+func Z3() int { return 3 }
+
+func Z4() int { return 4 }
+
+func Z5() int { return 5 }
+
+func Z6() int { return 6 }
+
+func Z7() int { return 7 }
+
+func Z8() int { return 8 }
+
+func Z9() int { return 9 }
+
+func Z10() int { return 10 }
+
+func Z11() int { return 11 }
+
+func Z12() int { return 12 }
+
+func Z13() int { return 13 }
+
+func Z14() int { return 14 }
+
+func Z15() int { return 15 }
+
+func Z16() int { return 16 }
+
+func Z17() int { return 17 }
+
+func Z18() int { return 18 }
+
+func Z19() int { return 19 }
+
+func Z20() int { return 20 }
+
+func Z21() int { return 21 }
+
+func Z22() int { return 22 }
+
+func Z23() int { return 23 }
+
+func Z24() int { return 24 }
+
+func Z25() int { return 25 }
+
+func Z26() int { return 26 }
+
+func Z27() int { return 27 }
+
+func Z28() int { return 28 }
+
+func Z29() int { return 29 }
+
+func Z30() int { return 30 }
+
+func Z31() int { return 31 }
+
+func Z32() int { return 32 }
+
+func Z33() int { return 33 }
+
+func Z34() int { return 34 }
+
+func Z35() int { return 35 }
+
+func Z36() int { return 36 }
+
+func Z37() int { return 37 }
+
+func Z38() int { return 38 }
+
+func Z39() int { return 39 }
+
+func Z40() int { return 40 }
+

@@ -1,0 +1,65 @@
+ geometry.go  ●   NOTES.md  ×
+                                                               Review             2 reviewed · 2 open · 2 lapsed    ?
+     ws   geometry.go  ●   func (Rect) Area       +2    ?      Code
+
+    10
+    11   // Rect is an axis-aligned rectangle.                     geometry.go modified +4 −2
+    12   type Rect struct{ Min, Max Point }
+    13                                                             func (r R…  +2 −2  small change  11 lines  unsaved
+    14   // Dx returns the width of r.
+    15   func (r Rect) Dx() float64 { return r.Max.X - r.Min       func Dist(p, q Point) float64 +1   small change
+    16                                                         changed since tick **************** (geometry.go)
+    17   // Dy returns the height of r.                         30 }
+    18   func (r Rect) Dy() float64 { return r.Max.Y - r.Min    31
+    19                                                          32 // Dist returns the distance between p and q.
+    20   // Area returns the area of r.                         33 // NOTE(agent): say which unit the distance is in
+    21   func (r Rect) Area() float64 {                                [revised 1]
+    22       width := r.Dx()                                    34 func Dist(p, q Point) float64 {
+    23       h := r.Dy()                                        35     return math.Hypot(q.X-p.X, q.Y-p.Y)
+    24       return width * h                                   36 }
+    25   }
+    26                                                             NOTES.md modified +1
+    27   // Contains reports whether p is inside r.
+    28   func (r Rect) Contains(p Point) bool {                    line 2 +1   small change
+    29       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >
+    30   }                                                     tags: documentation            mark all documentation
+    31                                                         changed since tick **************** (NOTES.md)
+    32   // Dist returns the distance between p and q.           1 # Notes from the agent
+    33   // NOTE(agent): say which unit the distance is in [     2 - ********** (geometry.go:22): rename w to width
+    34   func Dist(p, q Point) float64 {                                 [revised 1]
+    35       return math.Hypot(q.X-p.X, q.Y-p.Y)                 3
+    36   }
+ Comments   0 draft · 0 sent · 2 answered
+ geometry.go:22 changed  rename…  done: edited · renam…  ×
+ geometry.go:34  say whic…  done: edited · added a no…   ×
+
+   ctrl-minus back   cmd-K comment on selection   cmd-alt-R review       Demo agent edited lines — review marks reset
+-- legend --
+00 fg:dim 28  under:accent 0-16
+01 dot:disc:warn 80  keycap:border 115-116
+02 fg:dim 5-6  fg:dim 27-42  fg:dim 50-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56
+03 bar:lane:dim 63-116
+05 bg:title 60-119  fg:ok 88-89  fg:bad 91-92  chevron:down:text2 61-62  checkbox:open:border 63-64
+06 tick-change:square:ok 59
+07 bg:item 60-119  fg:dim 67-76  fg:dim 79-80  fg:dim 82-83  fg:dim 100-107  chevron:right:text2 62  checkbox:done:dim 63-64  dot:fact:dim 85  dot:disc:warn 109
+09 bg:item 60-119  fg:ok 97-98  fade:right:bg 57-59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 100
+11 expand:above:dim 60
+12 fade:right:bg 57-59
+13 scroll:thumb:pill 59  tick-change:square:ok 59  tick-comment:square:warn 59
+14 bg:add 67-119  rule:ok 66  tick-change:square:ok 59  tick-caret:square:accent 59
+15 bg:add 67-119  rule:ok 66  chevron:down:dim 7-8
+16 bg:sel 9-28  bg:add 29-59  bg:done-quiet 67-97  bar:warn 0  bar:ok 6  bar:dim 6  bar:dim 66  mark:ringdot:warn 1  change:triangle-right:bad 6  mark:check:dim 61
+17 bg:sel 9-24  bar:warn 0  bar:dim 6
+18 bg:sel 0-1  bg:sel 9-29  bg:add 30-59  bar:ok 6  bar:dim 6  button:plus:accent 1  change:triangle-right:bad 6  tick-change:square:ok 59  tick-comment:square:dim 59  expand:below:dim 60  tick-change:square:ok 119
+19 caret:accent 9  tick-comment:square:dim 119
+20 bg:title 60-119  fg:ok 85-86  chevron:down:text2 61-62  checkbox:open:border 63-64
+21 bg:title 60-119
+22 bg:item 60-119  fg:ok 74-75  chevron:down:dim 7-8  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 77  scroll:thumb:pill 119
+23 bg:accent 92-116  fade:right:bg 57-59
+24 bg:accent 92-116
+26 face:bold 69-88
+27 bg:add 9-59  bg:add 67-119  bar:ok 6  rule:ok 66  fade:right:bg 57-59
+28 bg:done-quiet 9-39  bg:add 67-119  bar:dim 6  rule:ok 66  mark:check:dim 1  chevron:down:dim 7-8  tick-change:square:ok 119
+29 tick-change:square:ok 59
+32 bar:accent 0
+35 fg:dim 14-17  fg:dim 27-46  fg:dim 60-65  fg:warn 73-116

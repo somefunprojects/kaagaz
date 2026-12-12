@@ -1,0 +1,35 @@
+# Review (revmbms): the caret is in the second excerpt of a file when the
+# first one is grown over it with the head's cell (decision 27: the second
+# is now "shown above"). The person goes on typing: the keys must land in
+# the file where the caret's line is shown, not be refused or vanish.
+# Found: the hidden editor keeps the keys and refuses every edit, with no
+# message; "K" is gone (HIGH: typed text lost silently). The same press on
+# another excerpt's cell (control) keeps typing working.
+size 120 30
+loop a.go
+mb-open d.go:2-3 d.go:5-6 e.go:1-1
+wait mb ~ "e one"
+mb-goto "line 5"
+mb-reveal 1
+mb-head ↓ 1
+expect mb ~ "shown above"
+type "K"
+expect focus == results
+expect doc d.go ~ "Kline 5"
+expect panics == 0
+
+-- a.go --
+package a
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+-- e.go --
+e one

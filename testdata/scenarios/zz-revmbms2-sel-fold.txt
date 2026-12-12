@@ -1,0 +1,37 @@
+# Review (revmbms2): a selection from the middle of an excerpt's first
+# line to the start of its last ("e 5 ... line 6"), then the person folds
+# the excerpt. Was HIGH (the one-line fold moved the selection onto text
+# the person never selected). Changed (job B): a fold hides the whole
+# excerpt and takes the caret to its head; the next key types nothing and
+# the strip says why: the selected text and the rest are untouched.
+size 120 30
+loop a.go
+mb-open c.go:5-7 d.go:2-3
+wait mb ~ "d line 3"
+mb-goto "line 5"
+key home
+key right x3
+key shift-down shift-down shift-home
+key cmd-alt-[
+expect mb ~ "lines 5-7 ⋯ 3 lines · unfold\nfile: d.go"
+type "Z"
+expect doc c.go ~ "line 4\nline 5\nline 6\nline 7"
+expect doc c.go !~ "Z"
+expect message ~ "Click in an excerpt to edit"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+-- d.go --
+d line 1
+d line 2
+d line 3

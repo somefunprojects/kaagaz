@@ -1,0 +1,84 @@
+# Multibuffer step 7 (note 06 plan §1, rebind): an excerpt made again after
+# its file was let go is found by its whole-line anchor only if the quote
+# was unique in the file when first bound and is unique now; otherwise it
+# is Gone, with the quote and why. Never a guess: a short line that
+# appeared twice is Gone, not the other copy.
+size 120 30
+loop a.go
+mb-open b.go:2-2 c.go:2-3 d.go:3-3 e.go:2-2
+wait mb-states == "live live live live"
+# the review's first load lands before the disk moves (R61 notice otherwise)
+wait idle
+expect mb == "file: b.go lines 2-2 ↑ ↓ − zoom fold\n    2\tunique one\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma\nfile: d.go lines 3-3 ↑ ↓ − zoom fold\n    3\t}\nfile: e.go lines 2-2 ↑ ↓ − zoom fold\n    2\tsoon gone"
+
+# live: e.go's line deleted on disk: flagged, not gone
+disk write e.go @e-gone
+wait mb-states == "live live live deleted"
+# the review behind the multibuffer reads nothing till it is shown
+# (2026-11-26): shown, it loads and holds e.go; then the results again
+key cmd-alt-R
+wait items == 1
+key cmd-shift-]
+# (plain text retired: the review's code view is always on, so it holds
+# e.go, the one file changed so far, once the review has read the change)
+wait items == 1
+wait idle
+expect file-state e.go == "held 2"
+
+# every file let go and closed (the source shows another file meanwhile);
+# e.go: the multibuffer's hold gone, the review's kept
+mb-open a.go:1-1
+expect file-state b.go == "closed 0"
+expect file-state e.go == "held 1"
+# b.go: the quote now twice; c.go: absent; d.go: the "}" bound (line 3)
+# deleted, the other "}" (line 6) kept; e.go: was flagged, still absent
+disk write b.go @b-twice
+disk write c.go @c-absent
+disk write d.go @d-one
+mb-open b.go:2-2 c.go:2-3 d.go:3-3 e.go:2-2
+wait mb-states == "gone gone gone gone"
+mb-reveal 1
+expect mb == "file: b.go lines 2-2\nnote: b.go: gone (quote-ambiguous) · was: unique one\nfile: c.go lines 2-3\nnote: c.go: gone (quote-not-found) · was: beta\nfile: d.go lines 3-3\nnote: d.go: gone (quote-ambiguous) · was: }\nfile: e.go lines 2-2\nnote: e.go: gone (text-deleted) · was: soon gone"
+frame-is gone
+# files still open (the source holds them), nothing was bound to them
+expect doc d.go == "package d\nfunc f() {\nfunc g() {\n}\n"
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+package b
+unique one
+other
+-- @b-twice --
+package b
+unique one
+other
+unique one
+-- c.go --
+alpha
+beta
+gamma
+delta
+-- @c-absent --
+alpha
+delta
+-- d.go --
+package d
+func f() {
+}
+func g() {
+	return
+}
+-- @d-one --
+package d
+func f() {
+func g() {
+}
+-- e.go --
+package e
+soon gone
+end
+-- @e-gone --
+package e
+end

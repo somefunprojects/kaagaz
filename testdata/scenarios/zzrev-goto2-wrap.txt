@@ -1,0 +1,60 @@
+# Reviewer (be-goto2): with wrap on (cmd-alt-Z), lines count text lines,
+# not rows; N:C into a wrapped line's later row; the line is shown.
+size 60 12
+loop a.txt
+key cmd-alt-z
+key ctrl-g
+type "30:61"
+key enter
+expect sel == 30:61
+frame
+expect frame ~ "W30 "
+key ctrl-g
+type "2"
+key enter
+expect sel == 2:1
+frame
+expect frame ~ "W02 "
+expect modified == false
+expect panics == 0
+-- a.txt --
+W01 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W02 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W03 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W04 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W05 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W06 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W07 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W08 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W09 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W10 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W11 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W12 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W13 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W14 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W15 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W16 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W17 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W18 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W19 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W20 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W21 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W22 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W23 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W24 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W25 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W26 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W27 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W28 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W29 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W30 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W31 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W32 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W33 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W34 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W35 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W36 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W37 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W38 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W39 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 
+W40 word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word 

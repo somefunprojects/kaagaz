@@ -1,0 +1,20 @@
+# The agent process dies in the middle of a turn: the batch becomes
+# UNCERTAIN (the agent may have acted on all, part or none of it), the strip
+# says the agent ended and why (exit status, its last line on stderr), and
+# its helper process is gone with it.
+acp crash -helper
+size 160 30
+loop
+wait agentline ~ "ready"
+wait agent-procs == 2
+goto "func (r Rect) Area"
+key cmd-k
+type "read it"
+key ctrl-alt-enter
+wait comment "read it" delivery == uncertain
+wait agentline ~ "agent (fake-acp) ended: exited: exit status 3"
+expect agentline ~ "last said: fakeacp: crashing on purpose"
+expect agentline ~ "1 batch(es) UNCERTAIN"
+expect tray-note ~ "batch 1 uncertain"
+wait agent-procs == 0
+expect panics == 0

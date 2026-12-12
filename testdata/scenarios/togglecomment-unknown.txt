@@ -1,0 +1,11 @@
+# cmd-/ in a file of unknown kind says so and changes nothing.
+size 60 8
+editor notes.xyz
+key cmd-/
+expect text == "alpha\nbeta\n"
+expect modified == false
+expect message ~ "no line comment"
+
+-- notes.xyz --
+alpha
+beta

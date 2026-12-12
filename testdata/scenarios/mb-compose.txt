@@ -1,0 +1,83 @@
+# Multibuffer step 6 (R33, fixing step 5's deviation): a comment begun in
+# an excerpt (cmd-K, or the gutter's comment button) is typed in a box in
+# that excerpt, under the last line of its range the excerpt shows; it is
+# the one comment box (enter adds, esc cancels, ctrl-alt-enter adds and sends).
+# The file is not made the person's tab: a file only the multibuffer holds
+# stays held, the file pane keeps its file, and in a window too narrow for
+# two panes the multibuffer stays on the screen.
+size 120 30
+redact "c_[0-9a-f]{8}"
+loop a.go
+mb-open b.go:3-5 c.go:1-2
+wait mb ~ "c line 2"
+expect file-state b.go == "held 1"
+
+# cmd-K with the caret on a line: the box under it, in the excerpt
+mb-goto "B() int"
+key cmd-k
+expect composing == true
+expect composer == 4
+expect file == a.go
+expect file-state b.go == "held 1"
+expect mb ~ "    4\tfunc B() int {\n  ┆ \t(comment box)\n    5\t"
+type "never mind"
+key esc
+expect composing == false
+# kept as a draft (esc with text); esc never deletes a draft (R56)
+expect comment "never mind" count == 1
+key esc
+expect comment "never mind" count == 1
+expect focus == results
+expect mb !~ "(comment box)"
+expect file-state b.go == "held 1"
+
+# a selection over the excerpt's last two lines: the box under the last
+mb-goto "B() int"
+key shift-down shift-end
+key cmd-k
+expect composer == 4-5
+expect mb ~ "    5\t\treturn 2\n  ┆ \t(comment box)\nfile: c.go"
+frame-is composing rows 2-16 cols 60-119
+type "two lines"
+key enter
+wait idle
+expect composing == false
+expect focus == results
+expect comment "two lines" lines == 4-5
+expect mb-marks == "1:4 never mind | 1:4 two lines"
+expect file == a.go
+expect file-state b.go == "held 1"
+# keys go on to the multibuffer's caret
+key right
+type "X"
+expect doc b.go ~ "return 2X"
+
+# too narrow for two panes: the multibuffer stays while the box is open
+size 50 30
+mb-goto "c line 1"
+key cmd-k
+expect composing == true
+expect focus == comment
+expect mb ~ "    1\tc line 1\n  ┆ \t(comment box)\n"
+expect file-state c.go == "held 1"
+type "narrow"
+key enter
+wait idle
+expect comment "narrow" lines == 1
+expect focus == results
+expect file-state c.go == "held 1"
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}
+-- c.go --
+c line 1
+c line 2
+c line 3

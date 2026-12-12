@@ -1,0 +1,53 @@
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/me/proj`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_8f3a" comments="3" note="mostly the error handling, keep my naming">
+
+<comment id="c_01" file="internal/store/db.go" lines="88-89" status="current">
+<code_as_commented>
+```go
+func (s *Store) Get(ctx context.Context, id string) (*Item, error) {
+	row := s.db.QueryRow(q, id)
+```
+</code_as_commented>
+<ask>Wrap this error with the id, and don't return a nil *Item with a nil error.</ask>
+</comment>
+
+<comment id="c_02" file="cmd/app/main.go" lines="34" was_lines="31" status="changed">
+<code_as_commented>
+```go
+srv.Run()
+```
+[no line break at the end]
+</code_as_commented>
+<now lines="34">
+```go
+srv.Run(ctx)
+```
+[no line break at the end]
+</now>
+<ask>Should this block on shutdown?</ask>
+</comment>
+
+<comment id="c_03" file="cmd/app/main.go" lines="15" was_lines="12" status="moved">
+<code_as_commented>
+```go
+30 * time.Second
+```
+[no line break at the end]
+</code_as_commented>
+<ask>Name this constant.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_01, c_02, c_03.
+</how_to_answer>
+</review>

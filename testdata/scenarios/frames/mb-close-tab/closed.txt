@@ -1,0 +1,37 @@
+                                                              Review ×    Results ×
+     ws   a.go             Ln 1, Col 1   agent: idle    ?
+     1   package a                                             Results                 3 excerpts · 3 files live    ?
+     2
+     3   // A is the first.
+     4   func A() int {                                        a.go lines 3-5                              ↑ ↓ − zoom
+     5       return 1                                            3 // A is the first.
+     6   }                                                       4 func A() int {
+     7                                                           5     return 1
+
+                                                               b.go lines 3-4                              ↑ ↓ − zoom
+                                                                 3 // B is the second.
+                                                                 4 func B() int {
+
+                                                               c.go lines 3-3                              ↑ ↓ − zoom
+                                                                 3 // C is the third.
+
+
+
+
+
+
+   ctrl-minus back   cmd-K comment on this line   cmd-alt-R review     b.go shown (asked from dt open in session rig)
+-- legend --
+00 fg:dim 69  fg:dim 82  under:text2 72-84
+01 fg:dim 5-6  fg:dim 27-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56
+02 bg:curline 9-59  fg:dim 87-111  caret:accent 9  keycap:border 115-116
+04 bg:title 60-119
+05 bg:title 60-119  chevron:down:dim 7-8  chevron:down:text2 61-62
+06 expand:above:dim 60
+08 expand:below:dim 60
+10 bg:title 60-119  chevron:down:text2 61-62
+11 expand:above:dim 60
+12 expand:below:dim 60
+14 bg:title 60-119  chevron:down:text2 61-62
+15 expand:above:dim 60  expand:below:dim 60
+22 fg:dim 14-17  fg:dim 27-46  fg:dim 60-65  fg:warn 71-116

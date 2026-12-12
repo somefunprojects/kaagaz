@@ -1,0 +1,58 @@
+#!/bin/sh
+# Refuse any update to refs/stash that changes its value in this repo and every linked worktree.
+# Limit: the hook stops new stashes; it cannot protect entries that already exist:
+# drop/pop/branch/apply on them run or half-run, and with two or more entries drop and pop never reach it.
+# Transactions that leave refs/stash at the same sha (git pack-refs --all / git gc packing a loose
+# refs/stash or deleting the loose copy once packed-refs holds that same sha) are allowed.
+# Installed via `scripts/hooks install` (core.hooksPath = <main>/scripts/githooks).
+# Plain POSIX sh with builtins only so per-ref-update overhead is minimal.
+[ "$1" = prepared ] || exit 0
+while IFS=' ' read -r old new ref; do
+	[ "$ref" = refs/stash ] || continue
+	# Locate the shared git dir only on the rare refs/stash path (pure POSIX builtins, no subprocess).
+	gd="${GIT_DIR:-}"
+	if [ -z "$gd" ]; then
+		if [ -d .git ]; then
+			gd=.git
+		elif [ -f .git ]; then
+			IFS=' ' read -r _k gd <.git
+		else
+			gd=.
+		fi
+	fi
+	common="$gd"
+	if [ -f "$gd/commondir" ]; then
+		read -r _rel <"$gd/commondir"
+		case "$_rel" in
+		/*) common="$_rel" ;;
+		*) common="$gd/$_rel" ;;
+		esac
+	fi
+	loose=""
+	[ -f "$common/refs/stash" ] && read -r loose <"$common/refs/stash"
+	packed=""
+	if [ -f "$common/packed-refs" ]; then
+		while IFS=' ' read -r _sha _r; do
+			if [ "$_r" = refs/stash ]; then
+				packed="$_sha"
+				break
+			fi
+		done <"$common/packed-refs"
+	fi
+	case "$new" in
+	*[!0]*)
+		# Non-zero new sha: allow only if refs/stash already holds this exact sha (pack-refs).
+		if { [ -n "$loose" ] && [ "$new" = "$loose" ]; } || { [ -n "$packed" ] && [ "$new" = "$packed" ]; }; then
+			continue
+		fi
+		;;
+	*)
+		# Zero new sha (delete): allow only pruning the loose copy while packed-refs holds the same sha.
+		if [ -n "$packed" ] && [ "$old" = "$packed" ] && [ -f "$common/refs/stash" ] && [ ! -e "$common/packed-refs.lock" ]; then
+			continue
+		fi
+		;;
+	esac
+	echo "refused: git stash is shared across worktrees (AGENTS.md); commit work in progress on your branch" >&2
+	exit 1
+done

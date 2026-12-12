@@ -1,0 +1,74 @@
+# Multibuffer step 3 (note 06 plan §1, "Vanish"): a plain process deletes
+# an excerpt's whole text on disk. The buffer is live, so nothing is bound
+# again: the item says "text deleted" with the text it was bound to, its
+# window stays at the collapse point, and a copy of that text written
+# elsewhere later is not picked up. A rewrite of every line of an excerpt
+# (the reload keeps only the last line break they share) says so too.
+size 120 22
+loop a.go
+mb-open b.go:4-5 c.go:2-3
+wait mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
+expect mb-states == "live live"
+# the caret where the first frame puts it when b.go lands first: the two
+# files are read in parallel, and c.go landing first gave it c.go's
+# excerpt (a flake under -race)
+mb-goto "line 4"
+# the review's first load lands before the disk moves (else it says, rightly,
+# that it missed a write: R61, and the key line shows that)
+wait idle
+
+disk write b.go @gone
+wait mb ~ "text deleted"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · text deleted · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
+expect mb-states == "deleted live"
+frame-is deleted
+
+# the same text again, further down: the excerpt stays where it was
+disk write b.go @again
+wait doc b.go ~ "line 5\nend"
+wait idle
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · text deleted · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
+expect mb-states == "deleted live"
+
+# every line of c.go's excerpt rewritten
+disk write c.go @rewritten
+wait mb ~ "GAMMA"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · text deleted · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    3\tGAMMA\n  · text deleted · was: beta"
+expect mb-states == "deleted deleted"
+expect panics == 0
+
+-- a.go --
+package a
+-- b.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+-- @gone --
+line 1
+line 2
+line 3
+line 6
+line 7
+-- @again --
+line 1
+line 2
+line 3
+line 6
+line 7
+line 4
+line 5
+end
+-- c.go --
+alpha
+beta
+gamma
+delta
+-- @rewritten --
+alpha
+BETA
+GAMMA
+delta

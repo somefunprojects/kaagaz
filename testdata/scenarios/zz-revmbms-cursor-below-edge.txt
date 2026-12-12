@@ -1,0 +1,22 @@
+# Review (revmbms): cmd-alt-down on an excerpt's last line adds a cursor
+# on a line the excerpt does not show; typing then puts text where the
+# person did not point (or nowhere visible).
+size 120 30
+loop a.go
+mb-open d.go:2-3 e.go:1-1
+wait mb ~ "e one"
+mb-goto "line 3"
+key cmd-alt-down
+type "X"
+expect doc d.go == "line 1\nline 2\nXline 3\nline 4\n"
+expect panics == 0
+
+-- a.go --
+package a
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+-- e.go --
+e one

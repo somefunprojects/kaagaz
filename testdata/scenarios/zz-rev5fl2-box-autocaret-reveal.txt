@@ -1,0 +1,35 @@
+# rev5-fl2-box: List.auto re-gives the caret every frame "to the first
+# editable text item in view" while nobody moved it. So a scroll that is
+# no event of the List (a reveal: the tray, the agent's show, mb-reveal)
+# now moves the caret to whatever item scrolled into view. Before
+# fix2-fl2-box a caret, once given, stayed where it was. The fix's claim
+# is about reads landing, not about scrolling: a reveal must not move it.
+size 120 12
+loop a.go
+mb-open c.go:1-9 d.go:1-6
+wait mb-stat live == 2
+expect mb-caret == "c.go:1"
+mb-reveal 4
+expect mb ~ "d line 1"
+expect mb-caret == "c.go:1"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+-- d.go --
+d line 1
+d line 2
+d line 3
+d line 4
+d line 5
+d line 6

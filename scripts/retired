@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# scripts/retired: do the standing notes still use a name that no longer exists?
+#
+#   scripts/retired            exit 1 if a standing note uses a retired name as if it were live
+#   scripts/retired --prose    also list plain-prose uses of the old command name (never fails)
+#
+# The names are in notes/RETIRED-NAMES: an old path and what replaced it. For each one:
+#   - the old path must not exist in the tree (else it is not retired: the list is wrong);
+#   - a standing note must not name the old path;
+#   - a standing note must not name the old command (the last part of the path) in code
+#     marks:  `dt`  or  `dt open ...`.
+#
+# Standing notes: every tracked .md file except logs and history (notes/STATE.md, NEXT.md,
+# FRONT.md, HOUR*.md, CORRECTIONS.md, notes/experiments, notes/streams, files with a date in
+# their name), design notes other than ARCHITECTURE.md, notes/memory (the owner's words),
+# notes/RULINGS.md (ruling text is history), generated pages, refs/ and testdata/.
+# Inside a standing note, a passage under a heading that says retired, deleted, removed, dead
+# code or history is skipped. A file that must keep an old name says so once, anywhere:
+#     <!-- retired-ok: dtreview -->
+# and that name is not reported in that file.
+#
+# Measured 2026-11-26 before the first sweep: 251 such lines, about 3 in 4 real.
+# git, grep and plain awk only.
+
+set -u
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+prose=0; [ "${1:-}" = "--prose" ] && prose=1
+top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "retired: not in a git repository" >&2; exit 2; }
+cd "$top" || exit 2
+list=notes/RETIRED-NAMES
+[ -f "$list" ] || { echo "retired: $list is missing" >&2; exit 2; }
+
+rc=0
+tmp=$(mktemp) || exit 2
+trap 'rm -f "$tmp"' EXIT
+git ls-files '*.md' | awk '
+  /^refs\// || /\/testdata\// { next }
+  /^notes\/(STATE|NEXT|FRONT|CORRECTIONS|NOW|RULINGS|RULINGS-IN-FORCE)\.md$/ || /^notes\/HOUR/ { next }
+  /^notes\/(experiments|streams|memory)\// { next }
+  /^notes\/design\// && $0 != "notes/design/ARCHITECTURE.md" { next }
+  /-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { next }
+  { print }' >"$tmp"
+
+while read -r old new _; do
+	case "$old" in '' | '#'*) continue ;; esac
+	if git cat-file -e "HEAD:$old" 2>/dev/null; then
+		echo "retired: $old is in $list but still exists in the tree; it is not retired" >&2; rc=1; continue
+	fi
+	cmd=${old##*/}
+	[ "$new" = "-" ] && to="nothing (it was removed)" || to="$new"
+	while IFS= read -r f; do
+		[ -f "$f" ] || continue
+		awk -v f="$f" -v old="$old" -v cmd="$cmd" -v to="$to" -v prose="$prose" '
+		  function esc(s) { gsub(/[][\\.^$*+?(){}|\/]/, "\\\\&", s); return s }
+		  BEGIN { pold = esc(old) "([^a-z]|$)"; pcmd = "`" esc(cmd) "(`| )"; pprose = "(^|[^A-Za-z0-9_`/.-])" esc(cmd) "([^A-Za-z0-9_-]|$)" }
+		  FNR == NR { if (index($0, "retired-ok:") && index($0, cmd)) ok = 1; next }
+		  ok { exit }
+		  /^#+ / { h = tolower($0) }
+		  h ~ /retire|delet|remov|dead.code|history/ { next }
+		  $0 ~ pold { printf "%s:%d: names %s, now %s\n", f, FNR, old, to; bad++; next }
+		  $0 ~ pcmd { printf "%s:%d: names the command %s, now %s\n", f, FNR, cmd, to; bad++; next }
+		  prose == 1 && $0 ~ pprose { printf "%s:%d: (prose) says %s\n", f, FNR, cmd }
+		  END { exit (bad > 0) }' "$f" "$f" || rc=1
+	done <"$tmp"
+done <"$list"
+[ $rc -eq 0 ] && echo "retired: ok"
+exit $rc

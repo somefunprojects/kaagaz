@@ -1,0 +1,57 @@
+# kaagaz input-method trace "dead-key-three-cursors"; format: backend/giosurface/imetrace.go.
+# Recorded by backend/giosurface TestIMETraces (DT_UPDATE_TRACES=1 records again) from this
+# package's frame code on Gio v0.10.3's input.Router and editor state, with Gio's macOS entry
+# points transcribed and pinned (ime_gio_test.go). Not recorded from a keyboard.
+doc "aa\nbb\ncc\n"
+cursors 2 5 8
+main 0
+# frame
+# report
+Selection = 2 2
+Len = 9
+TextForRange 0 9 = "aa\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.EditEvent
+ReplaceText 2 2 "´"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "aa´\nbb\ncc\n"
+# gio key.CompositionEvent
+SetMarkedRange 2 3
+# gio key.SelectionEvent
+SetSelection 3 3
+# report
+Selection = 3 3
+Len = 10
+TextForRange 0 10 = "aa´\nbb\ncc\n"
+CaretGeom
+MarkedRange = 2 3 true
+# frame
+# gio key.EditEvent
+ReplaceText 2 3 "é"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "aaé\nbb\ncc\n"
+# gio key.CompositionEvent
+SetMarkedRange -1 -1
+# gio key.SelectionEvent
+SetSelection 3 3
+# report
+Selection = 3 3
+Len = 12
+TextForRange 0 12 = "aaé\nbbé\nccé\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.CompositionEvent
+SetMarkedRange -1 -1
+# report
+Selection = 3 3
+Len = 12
+TextForRange 0 12 = "aaé\nbbé\nccé\n"
+CaretGeom
+MarkedRange = 0 0 false
+want "aaé\nbbé\nccé\n"
+wantcursors 3

@@ -1,0 +1,61 @@
+
+     geometry.go    func (Rect…  agent: idle   saved    ?      Review             0 reviewed · 1 open   By rank     ?
+     1   // Package geometry is a small sample for the kaaga   Code
+     2   // comment on it, send the comments to the stand-in
+     3   package geometry                                      Changes since commit bd0e858158a5                More
+     4
+     5   import "math"                                             Code 0 of 1 reviewed
+     6
+     7   // Edited by hand.
+     8   // Point is a position in logical pixels.                 geometry.go modified +1
+     9   type Point struct{ X, Y float64 }
+    10                                                             type Point struct{ X, Y float64…  +1  small change
+    11   // Rect is an axis-aligned rectangle.                   4
+    12   type Rect struct{ Min, Max Point }                      5 import "math"
+    13                                                           6
+    14   // Dx returns the width of r.                           7 // Edited by hand.
+    15   func (r Rect) Dx() float64 { return r.Max.X - r.Min     8 // Point is a position in logical pixels.
+    16                                                           9 type Point struct{ X, Y float64 }
+    17   // Dy returns the height of r.                         10
+    18   func (r Rect) Dy() float64 { return r.Max.Y - r.Min
+    19
+    20   // Area returns the area of r.
+    21   func (r Rect) Area() float64 {
+    22       w := r.Dx()
+    23       h := r.Dy()
+    24       return w * h
+           Comment on lines 22–24 of geometry.go
+            rename w to width
+
+    25   }
+    26
+    27   // Contains reports whether p is inside r.
+    28   func (r Rect) Contains(p Point) bool {
+    29       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >
+    30   }
+   enter add comment   cmd-enter add and send   shift-enter new line  esc  keep as draft
+-- legend --
+01 fg:dim 20-30  fg:dim 33-43  fg:dim 47-51  fg:dim 82-100  chevron:left:text2 3  chevron:right:border 17  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+02 fade:right:bg 57-59
+03 fade:right:bg 57-59  bar:lane:dim 63-116
+04 bg:accent 110-116
+05 tick-change:square:ok 59
+06 checkbox:open:border 63-64
+08 bg:add 9-59  bar:ok 6
+09 bg:title 60-119  fg:ok 88-89  chevron:down:text2 61-62  checkbox:open:border 63-64
+10 bg:item 60-119
+11 bg:item 60-119  fg:ok 101-102  scroll:thumb:pill 59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 104
+12 expand:above:dim 60
+15 bg:add 67-119  bar:ok 66
+16 fade:right:bg 57-59  tick-caret:square:accent 59
+18 expand:below:dim 60
+19 fade:right:bg 57-59
+22 chevron:down:dim 7-8
+23 bg:sel 9-24  bar:warn 6
+24 bg:sel 9-24  bar:warn 6
+25 bg:sel 9-25  bar:warn 6
+26 fg:warn 11-47
+27 bg:curline 10-57  caret:accent 29
+32 chevron:down:dim 7-8
+33 fade:right:bg 57-59
+35 fg:dim 9-19  fg:dim 33-44  fg:dim 60-67  fg:dim 75-87

@@ -1,0 +1,25 @@
+# The scroll anchor holds the view while an agent edits above, below and
+# at the top edge (view/editor_test.go TestScrollAnchorIsAMarkerAndHoldsTheView).
+size 40 8
+numbered long.txt 500
+editor long.txt
+
+wheel 3:20 100
+expect top == 101
+expect row 0 == "   101 line 101"
+
+# three lines inserted above the view: the same lines stay on screen
+agent edit "line 50\n" "new\nnew\nnew\nline 50\n"
+expect top == 104
+expect row 0 == "   104 line 101"
+frame-is held
+
+# a line deleted above
+agent edit "line 10\n" ""
+expect row 0 == "   103 line 101"
+# a line inserted at the first visible line's start goes above the view
+agent edit "line 101\n" "at the top edge\nline 101\n"
+expect row 0 == "   104 line 101"
+# below the view: nothing moves
+agent edit "line 400\n" "below\nline 400\n"
+expect row 0 == "   104 line 101"

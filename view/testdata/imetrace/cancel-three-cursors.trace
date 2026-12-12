@@ -1,0 +1,71 @@
+# kaagaz input-method trace "cancel-three-cursors"; format: backend/giosurface/imetrace.go.
+# Recorded by backend/giosurface TestIMETraces (DT_UPDATE_TRACES=1 records again) from this
+# package's frame code on Gio v0.10.3's input.Router and editor state, with Gio's macOS entry
+# points transcribed and pinned (ime_gio_test.go). Not recorded from a keyboard.
+doc "aa\nbb\ncc\n"
+cursors 2 5 8
+main 2
+# frame
+# report
+Selection = 8 8
+Len = 9
+TextForRange 0 9 = "aa\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# gio key.EditEvent
+ReplaceText 8 8 "k"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "aa\nbb\ncck\n"
+# gio key.CompositionEvent
+SetMarkedRange 8 9
+# gio key.SelectionEvent
+SetSelection 9 9
+# report
+Selection = 9 9
+Len = 10
+TextForRange 0 10 = "aa\nbb\ncck\n"
+CaretGeom
+MarkedRange = 8 9 true
+# frame
+# gio key.EditEvent
+ReplaceText 8 9 "か"
+# gio key.SnippetEvent 0 10
+Len = 10
+TextForRange 0 10 = "aa\nbb\nccか\n"
+# gio key.CompositionEvent
+SetMarkedRange 8 9
+# gio key.SelectionEvent
+SetSelection 9 9
+# report
+Selection = 9 9
+Len = 10
+TextForRange 0 10 = "aa\nbb\nccか\n"
+CaretGeom
+MarkedRange = 8 9 true
+# frame
+# gio key.EditEvent
+ReplaceText 8 9 ""
+# gio key.SnippetEvent 0 10
+Len = 9
+TextForRange 0 9 = "aa\nbb\ncc\n"
+# gio key.CompositionEvent
+SetMarkedRange 8 8
+# gio key.SelectionEvent
+SetSelection 8 8
+# report
+Selection = 8 8
+Len = 9
+TextForRange 0 9 = "aa\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+# frame
+# report
+Selection = 8 8
+Len = 9
+TextForRange 0 9 = "aa\nbb\ncc\n"
+CaretGeom
+MarkedRange = 0 0 false
+want "aa\nbb\ncc\n"
+wantcursors 3

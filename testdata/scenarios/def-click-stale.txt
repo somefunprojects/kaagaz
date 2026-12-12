@@ -1,0 +1,32 @@
+# A slow answer lands unless the person moved on by key (R72): a keystroke
+# in between drops it, and the strip says so. esc drops it too, as any open
+# in flight. (The wheel and a press do not: def-click-twitch.txt.)
+size 100 16
+loop a.go
+lookup hold
+lookup def b.go:3:6
+click 5:13 cmd
+expect message ~ "finding the definition of Helper"
+key right
+lookup release
+wait message == "the definition of Helper discarded: cursor moved"
+expect file == a.go
+
+lookup hold
+click 5:13 cmd
+key esc
+lookup release
+wait idle
+expect file == a.go
+expect message !~ "definition of Helper:"
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+-- b.go --
+package a
+
+func Helper() {}

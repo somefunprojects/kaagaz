@@ -1,0 +1,48 @@
+# Reviewer (rev4-fl2-box), passing guard: a draft sealed by a send while in
+# the box, text typed after; then disk-above. What was typed is one new draft,
+# the sent comment as it was.
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "second line"
+key cmd-k
+type "first words"
+key enter
+goto "fourth line"
+type "x"
+goto "second line"
+key ctrl-alt-enter ctrl-alt-shift-k
+wait idle
+expect comment "first words" state == sent
+key end
+type " and more i typed"
+disk write notes.txt @above
+wait idle
+click 8:30
+expect composing == false
+expect comment "first words and more i typed" count == 1
+expect comment "first words and more i typed" lines == "4"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line
+-- @gone --
+first line
+third line
+fourth linex
+fifth line
+sixth line
+-- @above --
+zero line
+zero two
+first line
+second line
+third line
+fourth linex
+fifth line
+sixth line

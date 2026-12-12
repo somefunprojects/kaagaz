@@ -1,0 +1,45 @@
+# cmd-/ toggles line comments (edit.toggleComment): a selection over
+# indented and blank lines ending at column 1, reversed, mixed, undo.
+size 60 12
+editor a.go
+goto "if x"
+key home
+key shift-down x4
+key cmd-/
+expect text == "package a\n\nfunc A() {\n\t// if x {\n\t// \ty()\n\n\t// }\n\tz()\n}\n"
+expect sel == 4:1-8:1
+key cmd-/
+expect text == "package a\n\nfunc A() {\n\tif x {\n\t\ty()\n\n\t}\n\tz()\n}\n"
+expect sel == 4:1-8:1
+# reversed: from line 8 up to line 5
+key shift-up x3
+expect sel == 4:1-5:1
+key cmd-/
+expect line 4 == "\t// if x {"
+expect line 5 == "\t\ty()"
+key cmd-z
+expect line 4 == "\tif x {"
+expect sel == 4:1-5:1
+key cmd-shift-z
+expect line 4 == "\t// if x {"
+# a cursor on each of lines 4 to 8; line 4 commented, the others not: mixed
+goto "// if"
+key cmd-alt-down x4
+expect sel == "4:2 5:2 6:1 7:1 8:1"
+key cmd-/
+expect text == "package a\n\nfunc A() {\n\t// // if x {\n\t// \ty()\n\n\t// }\n\t// z()\n}\n"
+expect sel == "4:5 5:5 6:1 7:1 8:1"
+key cmd-z
+expect text == "package a\n\nfunc A() {\n\t// if x {\n\t\ty()\n\n\t}\n\tz()\n}\n"
+expect modified == true
+
+-- a.go --
+package a
+
+func A() {
+	if x {
+		y()
+
+	}
+	z()
+}

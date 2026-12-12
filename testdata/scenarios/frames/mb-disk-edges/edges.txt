@@ -1,0 +1,31 @@
+                                                              Review ×    Results ×
+     ws   a.go             Ln 1, Col 1   agent: idle    ?
+     1   package a                                             Results                 1 excerpts · 1 files live    ?
+     2
+
+                                                               b.go lines 4-6                              ↑ ↓ − zoom
+                                                                 5 FOUR
+                                                                 6 line 5 changed
+                                                                 7 SIX
+
+
+
+
+
+
+
+
+
+
+
+
+   cmd-alt-shift-enter open full file                          Cursor moved to line 5 (previous line outside excerpt)
+-- legend --
+00 fg:dim 69  fg:dim 82  under:accent 72-84
+01 fg:dim 5-6  fg:dim 27-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56
+02 bg:curline 9-59  fg:dim 87-111  keycap:border 115-116
+04 bg:title 60-119
+05 bg:title 60-119  chevron:down:text2 61-62
+06 bg:curline 67-119  caret:accent 67  expand:above:dim 60
+08 expand:below:dim 60
+21 fg:dim 23-36  fg:warn 63-116

@@ -1,0 +1,45 @@
+# R110: cmd-Z in a multibuffer undoes on the first press, even when the
+# edit (made in the file tab) is two lines above the excerpt: the first
+# press grows the excerpt just enough to show it, undoes it, scrolls to it,
+# and highlights what changed. The one stack stays the file's: the tab
+# redoes what the multibuffer undid.
+size 120 30
+loop d.go
+mb-open d.go:7-8
+wait mb == "file: d.go lines 7-8 ↑ ↓ − zoom fold\n    7\tline 7\n    8\tline 8"
+
+# typed in the file tab, above the excerpt
+key cmd-alt-\
+goto "line 5"
+type "tab "
+expect doc d.go ~ "tab line 5"
+
+# first press: the excerpt grows to line 5 and undoes immediately
+mb-goto "line 7"
+key cmd-z
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\n"
+expect mb == "file: d.go lines 7-8 ↑ ↓ − zoom fold\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8"
+expect focus == results
+frame-is highlighted
+# redo: first press puts it back
+key cmd-shift-z
+expect doc d.go ~ "tab line 5"
+
+# one stack: the tab undoes and redoes it too
+key cmd-alt-\
+key cmd-z
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\n"
+key cmd-shift-z
+expect doc d.go ~ "tab line 5"
+expect panics == 0
+
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9

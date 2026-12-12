@@ -1,0 +1,58 @@
+# A comment on removed lines (the base side) in the review pane's code view:
+# a press on a removed row opens the comment box on it; enter adds it with
+# comments.AddBase, naming the review's base; it shows as a gutter mark on
+# that removed row and, when the mark is pressed, in a box under the removed
+# rows (R33), as any comment does. It is read back from the Book (ListBase)
+# after a restart.
+size 150 60
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "func Two"
+key shift-down x2
+key backspace
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+expect code ~ "  − \tfunc Two() int { return 2 }"
+
+code-removed "func Two"
+expect composing == true
+expect caret-in == comment
+type "why is Two gone?"
+key enter
+wait idle
+expect composing == false
+expect focus == review
+expect caret-in == review
+expect comment "why is Two gone?" count == 1
+expect mark "why is Two gone?" == "draft"
+expect box "why is Two gone?" == "closed"
+expect code !~ "why is Two gone?"
+
+# the mark on the removed row opens its box, under the removed rows
+mark code-click "why is Two gone?"
+expect box "why is Two gone?" == "open"
+expect code ~ "  − \t\n  ┆ \tyou · draft"
+expect code ~ "  ┆ \t  why is Two gone?"
+mark code-click "why is Two gone?"
+expect box "why is Two gone?" == "closed"
+
+# read back from the Book after a restart, on its removed row again
+restart
+wait items == 1
+expect comment "why is Two gone?" count == 1
+expect mark "why is Two gone?" == "draft"
+mark code-click "why is Two gone?"
+expect code ~ "  ┆ \t  why is Two gone?"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }

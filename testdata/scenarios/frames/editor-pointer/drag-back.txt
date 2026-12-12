@@ -1,0 +1,8 @@
+     1 foo bar baz
+     2 second line
+     3
+
+
+ Ln 1, Col 2 (4 selected)
+-- legend --
+00 bg:sel 8-11  caret:accent 8

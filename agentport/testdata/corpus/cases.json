@@ -1,0 +1,155 @@
+{
+  "about": "Prompt corpus (R26). Each case is one batch made by a comments.Book from real files of this repository, packed into testdata/corpus/<commit>.txtar (4db7e8e is the pinned state; 54109b8 and 8847bfd are two states of agentport/render.go from its history). 'as' attaches a file under another workspace path; 'crlf' converts its line breaks to CR LF on load; 'edit' turns the open buffer into another file hunk by hunk, as an editor applying a newer version would; 'detach' then 'attach' of a newer file is the file closed, changed on disk and opened again. Lines are 1-based and inclusive; 'match' selects an exact substring (it must occur once).",
+  "pinned": "4db7e8e0e531a1c63bc99726ecd1c4b20893a96e",
+  "cases": [
+    {
+      "name": "01-single-line-question",
+      "steps": [
+        {"attach": "4db7e8e/comments/anchor.go"},
+        {"comment": {"file": "comments/anchor.go", "lines": [13, 13], "body": "Why 200 bytes of context? Is that enough to tell two identical one-line quotes apart in a generated file?"}}
+      ]
+    },
+    {
+      "name": "02-part-of-a-line-instruction",
+      "steps": [
+        {"attach": "4db7e8e/comments/batch.go"},
+        {"comment": {"file": "comments/batch.go", "match": "len(opts.Note) > b.opts.MaxBody", "body": "Check the note against maxNote, not MaxBody: a 64 KiB note makes no sense in a prompt."}}
+      ]
+    },
+    {
+      "name": "03-multi-line",
+      "steps": [
+        {"attach": "4db7e8e/agentport/routes.go"},
+        {"comment": {"file": "agentport/routes.go", "lines": [48, 56], "body": "This silently maps an unknown route prefix to \"\". Return an error from a ParseRoute helper instead so a typo in a stored Target is visible."}}
+      ]
+    },
+    {
+      "name": "04-whole-function",
+      "steps": [
+        {"attach": "4db7e8e/comments/anchor.go"},
+        {"comment": {"file": "comments/anchor.go", "lines": [122, 148], "body": "Add a table test for findAll: overlapping occurrences (\"aaa\" in \"aaaaa\"), a head longer than length, and the maxCandidates+1 cut-off."}}
+      ]
+    },
+    {
+      "name": "05-changed-since-commenting",
+      "steps": [
+        {"attach": "54109b8/agentport/render.go", "as": "agentport/render.go"},
+        {"comment": {"file": "agentport/render.go", "lines": [37, 55], "body": "The fence is computed before escaping. If escaping ever adds backticks this is wrong; compute it on the final text."}},
+        {"edit": {"file": "agentport/render.go", "to": "8847bfd/agentport/render.go"}}
+      ]
+    },
+    {
+      "name": "06-lost-anchor",
+      "seal": {"include_orphaned": true},
+      "steps": [
+        {"attach": "54109b8/agentport/render.go", "as": "agentport/render.go"},
+        {"comment": {"file": "agentport/render.go", "lines": [26, 29], "body": "Build this replacer once at package level instead of on every call."}},
+        {"comment": {"file": "agentport/render.go", "lines": [35, 35], "body": "prose is a vague name; call it escapeTags or similar."}},
+        {"detach": "agentport/render.go"},
+        {"attach": "8847bfd/agentport/render.go", "as": "agentport/render.go"}
+      ]
+    },
+    {
+      "name": "07-moved",
+      "steps": [
+        {"attach": "54109b8/agentport/render.go", "as": "agentport/render.go"},
+        {"comment": {"file": "agentport/render.go", "match": "func lineRange(l comments.Lines) string {", "body": "Return \"?\" rather than \"\" for an unknown range, so the attribute never reads as lines=\"\"."}},
+        {"edit": {"file": "agentport/render.go", "to": "8847bfd/agentport/render.go"}}
+      ]
+    },
+    {
+      "name": "08-crlf-file",
+      "steps": [
+        {"attach": "4db7e8e/comments/lock_unix.go", "crlf": true},
+        {"comment": {"file": "comments/lock_unix.go", "lines": [11, 17], "body": "Wrap the flock error with the file name so the message says which sidecar is locked."}},
+        {"comment": {"file": "comments/lock_unix.go", "match": "syscall.LOCK_UN) }", "body": "The error from the unlock is dropped; is that deliberate?"}}
+      ]
+    },
+    {
+      "name": "09-non-go-file",
+      "steps": [
+        {"attach": "4db7e8e/scripts/tidy"},
+        {"comment": {"file": "scripts/tidy", "lines": [23, 32], "body": "Use printf '%s' with the values instead of building a format string with \\t in it; a branch name with a % breaks this."}},
+        {"comment": {"file": "scripts/tidy", "lines": [7, 7], "body": "Should stream-a be protected too?"}}
+      ]
+    },
+    {
+      "name": "10-quote-with-backtick-runs",
+      "steps": [
+        {"attach": "4db7e8e/notes/design/03-comments-and-agent-sessions.md"},
+        {"comment": {"file": "notes/design/03-comments-and-agent-sessions.md", "lines": [269, 295], "body": "This example is out of date: the real format has was_lines, the bracketed editor notes and how_to_answer. Update it from agentport/testdata."}}
+      ]
+    },
+    {
+      "name": "11-cut-long-quote",
+      "steps": [
+        {"attach": "4db7e8e/review/changeset/zz_review3_oracle_test.go"},
+        {"comment": {"file": "review/changeset/zz_review3_oracle_test.go", "whole": true, "body": "This file is over 70 KB. Split it by topic (oracle, fuzz cases, regressions) without changing any test."}}
+      ]
+    },
+    {
+      "name": "12-path-with-spaces-and-non-ascii",
+      "steps": [
+        {"attach": "4db7e8e/notes/design/03-comments-and-agent-sessions.md", "as": "notes/design/entwürfe/03 comments & agent sessions (älter).md"},
+        {"comment": {"file": "notes/design/entwürfe/03 comments & agent sessions (älter).md", "lines": [162, 165], "body": "Does the third principle still hold now that the text route exists? Answer only; do not edit this old draft."}}
+      ]
+    },
+    {
+      "name": "13-thread-with-earlier-notes",
+      "thread": {"comment": 0, "outcome": "replied", "reply": "Retry keeps the batch's place in the order on purpose: later batches may depend on it.", "followup": "Then say so in the doc comment, and add a test that a retried batch goes out before a later one."},
+      "steps": [
+        {"attach": "4db7e8e/agentport/outbox.go"},
+        {"comment": {"file": "agentport/outbox.go", "lines": [394, 412], "body": "Why does a retried batch keep its old place instead of going to the back?"}}
+      ]
+    },
+    {
+      "name": "14-several-comments-in-one-file",
+      "steps": [
+        {"attach": "4db7e8e/comments/batch.go"},
+        {"comment": {"file": "comments/batch.go", "lines": [162, 171], "body": "Write this table as a comment block in the package doc too, so the states can be read without the code."}},
+        {"comment": {"file": "comments/batch.go", "lines": [267, 267], "body": "Is 2000 bytes the same limit the renderer assumes for a thread line?"}},
+        {"comment": {"file": "comments/batch.go", "match": "case Queued, Delivered, Uncertain, Done:", "body": "Accept HandedOver here too? A human may paste the agent's answer back by hand."}}
+      ]
+    },
+    {
+      "name": "15-comments-across-files",
+      "note": "naming pass on the text route; keep the promises numbered as they are",
+      "steps": [
+        {"attach": "4db7e8e/agentport/port.go"},
+        {"attach": "4db7e8e/agentport/textsink/textsink.go"},
+        {"attach": "4db7e8e/comments/types.go"},
+        {"comment": {"file": "agentport/textsink/textsink.go", "lines": [160, 163], "body": "Say here that idle does not mean the agent is idle, only that the terminal is free."}},
+        {"comment": {"file": "comments/types.go", "lines": [98, 102], "body": "Rename HandedOver to TypedOrCopied? \"handed over\" reads like delivered to people who skim."}},
+        {"comment": {"file": "agentport/port.go", "lines": [82, 84], "body": "List the three routes in the Port doc comment with one line each."}}
+      ]
+    },
+    {
+      "name": "16-question-and-instruction",
+      "steps": [
+        {"attach": "4db7e8e/agentport/routes.go"},
+        {"comment": {"file": "agentport/routes.go", "lines": [43, 43], "body": "What happens if id itself contains a colon, like a harness id \"tmux:3\"? Is RouteOf still right?"}},
+        {"comment": {"file": "agentport/routes.go", "lines": [59, 64], "body": "Shorten this doc comment to three sentences; the details are in DECISIONS."}}
+      ]
+    },
+    {
+      "name": "17-point-and-unchecked",
+      "steps": [
+        {"attach": "4db7e8e/comments/anchor.go"},
+        {"attach": "4db7e8e/agentport/routes.go"},
+        {"comment": {"file": "comments/anchor.go", "point": 150, "body": "Add a fuzz test for place() right here, before placement."}},
+        {"comment": {"file": "agentport/routes.go", "lines": [85, 85], "body": "Why is split a method and not a function?"}},
+        {"detach": "agentport/routes.go"}
+      ]
+    },
+    {
+      "name": "18-own-tags-in-code-with-edits",
+      "note": "the format is changing; keep the golden files in step",
+      "edit_diff": "--- a/agentport/render.go\n+++ b/agentport/render.go\n@@ -229,3 +229,3 @@\n \tw.WriteString(\"\\n<how_to_answer>\\n\" +\n-\t\t\"For each comment, make the change in the files, or if no change is right, reply.\\n\" +\n+\t\t\"For each comment, change the files, or if no change is right, reply.\\n\" +\n",
+      "steps": [
+        {"attach": "4db7e8e/agentport/render.go"},
+        {"comment": {"file": "agentport/render.go", "lines": [230, 236], "body": "Give an example answer line with a real id instead of the <comment id> placeholder."}},
+        {"comment": {"file": "agentport/render.go", "lines": [147, 147], "body": "Is comments=\"%d\" used by anyone? Drop it if not."}}
+      ]
+    }
+  ]
+}

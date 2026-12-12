@@ -1,0 +1,28 @@
+   Results                 2 excerpts · 2 files live    ?
+
+   b.go lines 3-5                              ↑ ↓ − zoom
+
+     3 // B is the second.
+     4 func B() int {
+     5     return 2
+         Comment on lines 4–5 of b.go
+
+
+
+   c.go lines 1-2                              ↑ ↓ − zoom
+     1 c line 1
+     2 c line 2
+
+-- legend --
+02 fg:dim 87-111  keycap:border 115-116
+04 bg:title 60-119  chevron:down:text2 61-62
+05 bg:title 60-119
+06 expand:above:dim 60
+07 bg:draft 67-71  bg:sel 72-81  bar:warn 66  mark:ring:warn 61
+08 bg:sel 67-78  bar:warn 66  expand:below:dim 60
+09 fg:warn 69-96
+10 bg:curline 69-117  caret:accent 70
+11 bg:warn 68-118
+12 bg:title 60-119
+13 bg:title 60-119  chevron:down:text2 61-62
+15 expand:below:dim 60

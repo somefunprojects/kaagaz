@@ -1,0 +1,82 @@
+# corpus case 14-several-comments-in-one-file (pinned 4db7e8e), rendered with root /home/dev/doctalk
+# route acp: session/prompt with one text block (the rich text), then resource_link file:///home/dev/doctalk/comments/batch.go
+# route harness: Prompt.Text (the rich text) and Prompt.Files comments/batch.go:162
+# route text: the compact text, typed into the terminal or put on the clipboard; ends handed over
+# ---- compact text (route text), 22 lines
+comments/batch.go:162-171 (c_9e3779b1)
+> var transitions = map[DeliveryState][]DeliveryState{
+> 	Sealed: {Sealed, Held, Withdrawn, Failed},
+> 	Held:   {Held, Sending, Withdrawn, Failed},
+> 	// Not Sending again: Held -> Sending is the claim that makes a send
+> 	// at-most-once, and only one caller may win it (see SetDelivery).
+> 	Sending:   {Held, Queued, Delivered, Uncertain, Rejected, HandedOver},
+> 	Queued:    {Queued, Delivered, Done, Failed, Uncertain},
+> 	Delivered: {Delivered, Done, Failed, Uncertain},
+> 	Uncertain: {Uncertain, Done, Failed},
+> }
+| Write this table as a comment block in the package doc too, so the states can be read without the code.
+
+comments/batch.go:267 (c_3c6ef362)
+> const maxNote = 2000
+| Is 2000 bytes the same limit the renderer assumes for a thread line?
+
+comments/batch.go:306 (c_daa66d13)
+> case Queued, Delivered, Uncertain, Done:
+[no line break at the end]
+| Accept HandedOver here too? A human may paste the agent's answer back by hand.
+End with one line per comment: <id>: done|reply|declined | note. Questions get a reply, not an edit. Paths are relative to /home/dev/doctalk.
+# ---- rich text (routes acp and harness; route text when set to rich), 54 lines
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/dev/doctalk`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_78dde6c4" comments="3">
+
+<comment id="c_9e3779b1" file="comments/batch.go" lines="162-171" status="current">
+<code_as_commented>
+```go
+var transitions = map[DeliveryState][]DeliveryState{
+	Sealed: {Sealed, Held, Withdrawn, Failed},
+	Held:   {Held, Sending, Withdrawn, Failed},
+	// Not Sending again: Held -> Sending is the claim that makes a send
+	// at-most-once, and only one caller may win it (see SetDelivery).
+	Sending:   {Held, Queued, Delivered, Uncertain, Rejected, HandedOver},
+	Queued:    {Queued, Delivered, Done, Failed, Uncertain},
+	Delivered: {Delivered, Done, Failed, Uncertain},
+	Uncertain: {Uncertain, Done, Failed},
+}
+```
+</code_as_commented>
+<ask>Write this table as a comment block in the package doc too, so the states can be read without the code.</ask>
+</comment>
+
+<comment id="c_3c6ef362" file="comments/batch.go" lines="267" status="current">
+<code_as_commented>
+```go
+const maxNote = 2000
+```
+</code_as_commented>
+<ask>Is 2000 bytes the same limit the renderer assumes for a thread line?</ask>
+</comment>
+
+<comment id="c_daa66d13" file="comments/batch.go" lines="306" status="current">
+<code_as_commented>
+```go
+case Queued, Delivered, Uncertain, Done:
+```
+[no line break at the end]
+</code_as_commented>
+<ask>Accept HandedOver here too? A human may paste the agent's answer back by hand.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_9e3779b1, c_3c6ef362, c_daa66d13.
+</how_to_answer>
+</review>

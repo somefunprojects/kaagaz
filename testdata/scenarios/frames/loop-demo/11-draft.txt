@@ -1,0 +1,68 @@
+ geometry.go  ×   NOTES.md  ×
+                                                               Review             2 reviewed · 3 open · 2 lapsed    ?
+     ws   geometry.go            agent: idle   saved    ?      Code
+
+    13
+    14   // Dx returns the width of r.                             geometry.go modified +5 −2
+    15   func (r Rect) Dx() float64 { return r.Max.X - r.Min
+    16                                                             func (r Rect) Area(… +2 −2   small change 11 lines
+    17   // Dy returns the height of r.
+    18   func (r Rect) Dy() float64 { return r.Max.Y - r.Min       func Dist(p, q Point) float64 +1   small change
+    19                                                         changed since tick **************** (geometry.go)
+    20   // Area returns the area of r.                         30 }
+    21   func (r Rect) Area() float64 {                         31
+    22       width := r.Dx()                                    32 // Dist returns the distance between p and q.
+    23       h := r.Dy()                                        33 // NOTE(agent): say which unit the distance is in
+    24       return width * h                                          [revised 1]
+    25   }                                                      34 func Dist(p, q Point) float64 {
+    26                                                          35     return math.Hypot(q.X-p.X, q.Y-p.Y)
+    27   // Contains reports whether p is inside r.             36 }
+    28   func (r Rect) Contains(p Point) bool {
+    29       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >       func (r Rect) Center() Point +1   small change
+    30   }                                                      55 func (r Rect) Center() Point {
+    31                                                          56     return Point{(r.Min.X + r.Max.X) / 2, (r.Min.Y
+    32   // Dist returns the distance between p and q.                     + r.Max.Y) / 2}
+    33   // NOTE(agent): say which unit the distance is in [    57 }
+    34   func Dist(p, q Point) float64 {                        58 // unsaved line, typed while the agent works
+    35       return math.Hypot(q.X-p.X, q.Y-p.Y)                59
+    36   }
+    37                                                             NOTES.md modified +4
+ Comments   1 draft · 0 sent · 3 answered
+ geometry.go:22 changed  rename…  done: edited · renam…  ×         line 2 +4   small change
+ geometry.go:34  say whic…  done: edited · added a no…   ×     tags: documentation            mark all documentation
+ geometry.go:39  why arou…  done: replied · answered …   ×
+ geometry.go:17  keep me as a draft               draft  ×     changed since tick **************** (NOTES.md)
+                                                                 1 # Notes from the agent
+   ctrl-minus back   cmd-K comment on this line                   Comment added (1 in drafts, ctrl-alt-enter to send)
+-- legend --
+00 fg:dim 14  fg:dim 28  under:accent 0-16
+01 dot:disc:warn 80  keycap:border 115-116
+02 fg:dim 5-6  fg:dim 33-43  fg:dim 47-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56
+03 bar:lane:dim 63-116
+05 bg:title 60-119  fg:ok 88-89  fg:bad 91-92  chevron:down:text2 61-62  checkbox:open:border 63-64
+06 fade:right:bg 57-59  tick-change:square:ok 59
+07 bg:item 60-119  fg:dim 67-86  fg:dim 88-89  fg:dim 91-92  fg:dim 109-116  chevron:right:text2 62  checkbox:done:dim 63-64  dot:fact:dim 95
+08 bg:draft 9-38  bg:curline 39-59  caret:accent 9  bar:warn 6  mark:ring:warn 1
+09 bg:item 60-119  fg:ok 97-98  fade:right:bg 57-59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 100
+10 tick-comment:square:warn 59  tick-caret:square:accent 59
+11 expand:above:dim 60
+12 chevron:down:dim 7-8  tick-change:square:ok 59  tick-comment:square:warn 59
+13 bg:done-quiet 9-27  bg:add 28-59  bar:warn 0  bar:ok 6  bar:dim 6  mark:ringdot:warn 1  change:triangle-right:bad 6  scroll:thumb:pill 59  tick-change:square:ok 59
+14 bg:done-quiet 9-23  bg:add 67-119  bar:warn 0  bar:dim 6  rule:ok 66
+15 bg:done-quiet 9-28  bg:add 29-59  bg:add 67-119  bar:warn 0  bar:ok 6  bar:dim 6  rule:ok 66  change:triangle-right:bad 6  tick-change:square:ok 119
+16 bg:done-quiet 67-97  bar:dim 66  tick-change:square:ok 59  mark:check:dim 61  tick-comment:square:dim 119
+17 tick-comment:square:dim 59
+18 expand:below:dim 60
+19 chevron:down:dim 7-8  scroll:thumb:pill 119
+20 bg:item 60-119  fg:ok 96-97  fade:right:bg 57-59  tick-comment:square:dim 59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 99
+21 expand:above:dim 60
+22 tick-change:square:ok 119
+24 bg:add 9-59  bar:ok 6  fade:right:bg 57-59
+25 bg:done-quiet 9-39  bg:add 67-119  bar:dim 6  bar:ok 66  mark:check:dim 1  chevron:down:dim 7-8
+28 bg:title 60-119  fg:ok 85-86  tick-change:square:ok 59  chevron:down:text2 61-62  checkbox:open:border 63-64
+29 tick-change:square:ok 119
+30 bg:item 60-119  fg:ok 74-75  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 77
+31 bg:accent 92-116
+33 fg:warn 50-54  bar:accent 0
+34 face:bold 69-88
+35 fg:dim 14-17  fg:dim 27-46  fg:warn 66-116

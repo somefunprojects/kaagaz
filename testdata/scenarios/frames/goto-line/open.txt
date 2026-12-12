@@ -1,0 +1,19 @@
+
+     ws   a.go       agent: idle    ?      Review    0 reviewed · 0 open    ?
+   5               line, or line:column    No changes yet.              More
+     1 package a
+     2
+     3 func A() {
+     4     x := 1
+     5     return
+     6 }
+     7
+     8 // tail
+     9
+
+   enter go   esc close
+-- legend --
+01 fg:dim 5-6  fg:dim 21-31  fg:dim 53-71  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 35-36  keycap:border 75-76
+02 bg:curline 2-16  bg:border 17  bg:accent 70-76  fg:dim 19-38  caret:accent 4
+03 bg:curline 7-39
+13 fg:dim 9-10  fg:dim 18-22

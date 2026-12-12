@@ -1,0 +1,27 @@
+# Review (revmbms2): one Document per file. On a case-insensitive disk (the
+# default on macOS) "C.go" and "c.go" are one file; a multibuffer opened
+# with both spellings, or with one while the tab has the other, makes two
+# documents with two histories for one file (Workspace.rel is lexical).
+# Typing in each and saving keeps one person's text and drops the other's
+# (HIGH where it happens: typed text lost at save). The probe of the disk
+# decides whether the run's disk is case-insensitive.
+size 120 30
+loop c.go
+mb-open C.go:2-2 c.go:3-3
+wait mb ~ "c line 3"
+expect same-doc c.go == true
+expect mb-stat files == 1
+mb-goto "c line 2"
+type "X"
+mb-goto "c line 3"
+type "Y"
+key cmd-s
+wait idle
+expect disk c.go ~ "Xc line 2"
+expect disk c.go ~ "Yc line 3"
+expect panics == 0
+
+-- c.go --
+c line 1
+c line 2
+c line 3

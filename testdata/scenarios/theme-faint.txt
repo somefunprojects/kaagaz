@@ -1,0 +1,35 @@
+# A theme that makes text hard to read is not repaired, and a text frame
+# says so (ruling R32: contrast is checked when a theme is applied and
+# reported, never fixed; backend/textsurface lists text under 2:1 on its
+# background as faint:, whatever the palette names). Plain text of the bare
+# text view at about 1.9:1: the check names the pair, the frame lists the
+# text, and the next theme is clean again.
+size 60 8
+editor hello.go
+expect frame !~ "faint:"
+expect colour 0:7 == "9fb2da on 252629"
+
+theme dark text=484848
+expect theme-issues ~ "text on canvas"
+expect theme-issues !~ "keyword"
+expect colour 2:11 == "484848 on 17181b"
+expect legend 2 ~ "faint:"
+# the keyword on the same row kept its own role and is not listed
+expect legend 2 !~ "faint:#484848 7-"
+frame-is faint
+
+theme light
+expect theme-issues == ""
+expect frame !~ "faint:"
+expect colour 2:11 == "1e1f21 on fcfcfa"
+
+# compact density: the status strip is a named length of the theme and
+# shrinks with it (24 px to 20), the text keeps its place
+theme dark compact
+expect frame !~ "faint:"
+expect row 2 ~ "var count = 12"
+
+-- hello.go --
+package hello
+
+var count = 12

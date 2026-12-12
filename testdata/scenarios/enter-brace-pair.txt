@@ -1,0 +1,46 @@
+# Enter between an opener and its closer (be-enter, promise 3): the caret
+# goes on a new line one level in, the closer on its own line below at the
+# line's indentation; one undo takes it all back, redo puts it again.
+# shift-enter does the same (as in VS Code).
+size 60 12
+editor a.go
+goto "f()"
+key right right
+key enter
+expect line 4 == "\tf("
+expect line 5 == "\t\t"
+expect line 6 == "\t)"
+expect sel == 5:3
+type "x"
+expect line 5 == "\t\tx"
+key cmd-z
+key cmd-z
+expect line 4 == "\tf()"
+expect line 5 == "\treturn"
+expect sel == 4:4
+key cmd-shift-z
+expect line 6 == "\t)"
+key cmd-z
+goto "{ }"
+key right right
+key shift-enter
+expect line 7 == "\tm := map[int]int{ "
+expect line 8 == "\t\t"
+expect line 9 == "\t}; n := [][]int{{}}"
+expect sel == 8:3
+key cmd-z
+goto "{{}}"
+key right right
+key enter
+expect line 7 == "\tm := map[int]int{ }; n := [][]int{{"
+expect line 8 == "\t\t"
+expect line 9 == "\t}}"
+
+-- a.go --
+package a
+
+func A() {
+	f()
+	return
+}
+	m := map[int]int{ }; n := [][]int{{}}

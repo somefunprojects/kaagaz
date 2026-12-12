@@ -1,0 +1,30 @@
+# Review 11c (fix-draft, R56a): "a line that already holds this person's
+# draft never gets a second box from the no-selection gesture (+, cmd-K);
+# that gesture opens the draft". A draft on lines 2-3 has its box under
+# line 3 and covers line 3; cmd-K with the caret on line 3 opens a second
+# comment box there (draftFor only finds drafts that BEGIN on the line).
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+select "second line\nthird line"
+key cmd-k
+type "two lines"
+key esc
+expect comment "two lines" count == 1
+expect mark "two lines" == draft
+goto "third line"
+key cmd-k
+expect frame !~ "Comment on line 3"
+expect composer == 2-3
+type " more"
+key esc
+expect comment "two lines more" count == 1
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

@@ -1,0 +1,34 @@
+# Reviewer (rev2-fl2-box): R56 says "Deleting a draft is emptying it
+# (empty boxes vanish) or the tray's delete", and ui/DECISIONS.md repeats
+# it. A finished draft opened again in the box, its text deleted to
+# nothing, then a click out of the box: parkComposer takes "nothing typed"
+# as "close, the draft as it was", so the draft stays with its old text
+# and emptying never deletes (enter on the empty box is refused too).
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "second line"
+key cmd-k
+type "drop me"
+key enter
+expect comment "drop me" count == 1
+mark click "drop me"
+box click "drop me"
+expect composing == true
+key cmd-a
+key backspace
+# a click on the text, out of the now empty box (row 7: note 14 step 3's
+# 40 px header moves the rows down one; positional only)
+click 7:30
+expect composing == false
+expect comment "drop me" count == 0
+expect frame !~ "1 draft"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

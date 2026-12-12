@@ -1,0 +1,21 @@
+# Closing the loop (what dt does on any exit: the window closed, SIGTERM,
+# SIGINT, SIGHUP) ends the agent and its process group, even one that
+# ignores SIGTERM and its stdin closing and is waiting on a question; the
+# next open starts a new agent. cmd/dt TestACPSignalKillsAgent sends dt a real SIGTERM.
+acp ask -helper -ignoreterm -hang
+size 140 30
+loop
+wait agentline ~ "ready"
+wait agent-procs == 2
+goto "func (r Rect) Area"
+key cmd-k
+type "edit if allowed"
+key ctrl-alt-enter
+wait question ~ "agent asks: Edit geometry.go"
+restart
+expect orphans == ""
+expect comment "edit if allowed" delivery == uncertain
+wait agentline == "agent (fake-acp): ready · 1 batch(es) UNCERTAIN"
+wait agent-procs == 2
+expect question == ""
+expect panics == 0

@@ -1,0 +1,32 @@
+# Review 11c (fix-draft, R56a): "A selection is an explicit 'comment on
+# this range' gesture and may start a separate range comment even on a
+# line holding a draft." Lines 2-4 selected whole (from the start of line
+# 2 to the end of line 4) with a draft on line 2: cmd-K opens the line-2
+# draft instead, and the three lines the person selected get no comment
+# (draftFor: "whole lines selected exactly count as the line gesture").
+size 100 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+goto "second line"
+key cmd-k
+type "on two"
+key esc
+expect comment "on two" count == 1
+goto "second line"
+key shift-down shift-down shift-end
+key cmd-k
+expect composer == 2-4
+type "on two to four"
+key enter
+wait idle
+expect comment "on two" count == 1
+expect comment "on two to four" lines == 2-4
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

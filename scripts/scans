@@ -1,0 +1,344 @@
+#!/usr/bin/env bash
+# scripts/scans: the mechanical scans of scripts/check fast, each failing loudly (failure
+# classes 7 to 10, notes/experiments/failure-classes.md), then the self-tests of the land
+# and claim scripts. Prints one line per step; exit 1 if any fails, after running all.
+#
+#   dropcheck  a dropped Close/Sleep error of embed.Editor or fyneembed.Pane, in every module,
+#              test and doc snippet (scripts/dropcheck; test files on a baseline)
+#   clockscan  a test outside scripts/check.serial that asserts on wall-clock time
+#              (scripts/clockscan; baseline scripts/check.clockbaseline)
+#   nocache    a tripwire (grep, not proof; its misses are in scripts/check.nocache): a _test.go
+#              file outside the packages of scripts/check.nocache that runs go, git, clang or bash
+#              or climbs out of its module; checknc: check fast runs the listed ones uncached
+#   claim, nextrows, nextstale (stale NEXT.md copies), land, landclock, landpin, check, fulltier: the shell tests of scripts/claim, scripts/nextrows,
+#              the NEXT.md row gate, the clockscan -add step and the pinned landing of scripts/land, and the call of
+#              this script from scripts/check (each plants a failing case; fulltier: the land
+#              warning for a stale full tier, and scripts/fulltier with a stand-in check; fulltierboot, btestfull:
+#              the bootstrap runs editor's head only, and btest / check fast wait for a full run;
+#              fulltierkeep: a red run keeps check's whole output and names each failed test in its log)
+#   absent     scripts/internal/absent.sh: in a tree without the scripts kept private (the public
+#              tree), a step whose test needs one is skipped and named on stderr, never passed
+#              silently; so is a test file that is not here (scripts/absent_test.sh)
+set -u
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 2 # this script's directory, before the cd
+cd "$here/.." || exit 2
+. "$here/internal/gitenv.sh" || exit 2
+shopt -s nullglob # a family of tests with no member here runs nothing and names no literal pattern
+# What a public tree leaves out (scripts/internal/absent.sh: the private scripts, and the one list
+# of reviewer tests that need them). A copy of this script in a test's throwaway repository may come
+# without it: then nothing counts as absent, and a test that needs a missing script runs and fails.
+if [ -f "$here/internal/absent.sh" ]; then
+	. "$here/internal/absent.sh" || exit 2
+else
+	absent_for() { return 1; }
+	absent_listed() { :; }
+	absent_editor() { git rev-parse -q --verify refs/heads/editor || git rev-parse -q --verify refs/remotes/origin/editor; }
+	absent_kept() { # PATH: not here, and editor (if any) has none either
+		local r
+		[ ! -e "$1" ] && [ ! -L "$1" ] || return 1
+		r=$(absent_editor) || return 0
+		! git cat-file -e "$r:$1" 2>/dev/null
+	}
+fi
+exec 3>&2 # scans' own stderr, for what is said inside a step (landgitrev's has)
+rc=0
+# has TEST: 0 when TEST is there to run. 1 when it is not and editor lacks it too (the public tree),
+# said on stderr by name: a listed reviewer test whose private script is kept out of this tree, a
+# test that is not here (a listed one was named at the start). 2, a FAIL (rc=1, said on stdout),
+# when it is here but not executable, or not here while editor has it: a branch that deletes a
+# test editor has, or drops its x bit, never passes by it.
+has() {
+	local n
+	if n=$(absent_for "$1"); then
+		absent_say scans "$n" "${1##*/}"
+		return 1
+	fi
+	[ -x "$1" ] && return 0
+	if [ -e "$1" ] || [ -L "$1" ]; then
+		printf 'scans: %-9s FAIL (not executable)\n' "${1##*/}"
+		rc=1
+		return 2
+	elif absent_listed | grep -qxF "scripts/${1##*/}"; then
+		: # named at the start
+	elif absent_kept "$1"; then
+		echo "scans: ${1##*/} is not in this tree, nor on editor: skipping it" >&2
+	else
+		printf 'scans: %-9s FAIL (not here, though editor has it)\n' "${1##*/}"
+		rc=1
+		return 2
+	fi
+	return 1
+} 2>&3
+step() { # step NAME CMD...
+	local name=$1 out
+	shift
+	if out=$("$@" 2>&1); then
+		printf 'scans: %-9s ok (%s)\n' "$name" "$(printf '%s\n' "$out" | tail -1 | cut -c1-150)"
+		# what the step skipped (lines "absent: ..." from scripts/internal/absent.sh), to stderr, each once
+		printf '%s\n' "$out" | grep '^absent: ' | awk '!s[$0]++' >&2 || :
+	else
+		printf 'scans: %-9s FAIL\n' "$name"
+		printf '%s\n' "$out" | cut -c1-400
+		rc=1
+	fi
+}
+# nocache: a _test.go file, not in a package listed in scripts/check.nocache and not an "ok FILE"
+# line, that names go, git, clang or bash in exec.Command,
+# CommandContext or LookPath, or runs testgit.Command* in the cwd (""), and makes no temp
+# dir; or names a path with more leading ".." than its depth in its module (a literal, raw or not, or
+# Join(".", "..", ...)); or, in a nested module, climbs by filepath.Dir of its cwd. The list is read by
+# its one parser, `scripts/check nocache-list`. `scans nocache`: this step alone.
+nocachewire() {
+	local recs=""
+	if [ -x scripts/check ]; then
+		recs=$(scripts/check nocache-list) || return 1
+	elif grep -qvE '^[[:space:]]*(#|$)' scripts/check.nocache 2>/dev/null; then
+		echo "scripts/check.nocache has lines, but no scripts/check to read them"; return 1
+	fi
+	printf '%s\n' "$recs" >"${TMPDIR:-/tmp}/nocache.$$"
+	git -c core.quotepath=false ls-files -co --exclude-standard -- '*_test.go' ':!refs' ':!*/testdata/*' ':!testdata/*' ':!*/vendor/*' |
+		awk -v recs="${TMPDIR:-/tmp}/nocache.$$" -v mods="$(git -c core.quotepath=false ls-files -co --exclude-standard -- '*/go.mod' ':!refs' ':!*/testdata/*' | xargs -n1 dirname | tr '\n' ' ')" '
+		BEGIN { nm = split(mods, m, " "); while ((getline l < recs) > 0) { split(l, f, " ")
+			if (f[1] == "O") ok[f[2]] = 1; else if (f[1] == "P") pk[f[2]] = 1 } }
+		{ d = $0; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."; if ((d in pk) || ($0 in ok)) next
+		  r = ""; for (i = 1; i <= nm; i++) if ((d == m[i] || index(d, m[i] "/") == 1) && length(m[i]) > length(r)) r = m[i]
+		  rel = r == "" ? d : substr(d, length(r) + 2); depth = (rel == "" || rel == ".") ? 0 : split(rel, x, "/")
+		  ex = tmp = up = wd = dir = 0
+		  while ((getline l < $0) > 0) {
+			if (l ~ /exec\.(Command|CommandContext|LookPath)\(([[:alnum:]_.]+(\(\))?, *)?"(\/bin\/)?(go|git|clang|bash)"|testgit\.Command[[:alnum:]]*\(""/) ex = 1
+			if (l ~ /TempDir\(|MkdirTemp\(/) tmp = 1
+			if (l ~ /os\.Getwd\(\)|filepath\.Abs\("\.?"\)/) wd = 1
+			if (l ~ /filepath\.Dir\(/) dir = 1
+			s = l; while (match(s, /["`]\.\.(\/[^"`]*)?["`]/)) { t = substr(s, RSTART + 1, RLENGTH - 2); c = 0
+				while (t ~ /^\.\.(\/|$)/) { c++; t = substr(t, 4) }; if (c > up) up = c; s = substr(s, RSTART + RLENGTH) }
+			if (match(l, /Join\(("\.", *)?("\.\.", *)+/)) { t = substr(l, RSTART, RLENGTH); c = gsub(/"\.\."/, "", t); if (c > up) up = c } }
+		  close($0)
+		  why = ex && !tmp ? "runs go, git, clang or bash and makes no temp dir" : up > depth ? "a path climbs " up " up, out of its module" : r != "" && wd && dir ? "climbs by filepath.Dir of its cwd, in a nested module" : ""
+		  if (why != "") { print $0 ": " why "; add \"pkg " d "  REASON\" to scripts/check.nocache, or \"ok " $0 "  REASON\" after checking it by hand"; bad = 1 } }
+		END { if (bad) exit 1; print "no test reads what the cache cannot see, by this tripwire" }'
+	local rc=$?
+	rm -f "${TMPDIR:-/tmp}/nocache.$$"
+	return $rc
+}
+if [ "${1:-}" = nocache ]; then nocachewire; exit; fi
+# No editor branch (a public tree is one commit, or a fresh clone): the gates below that compare with
+# editor cannot skip anything, so the land, queue and fail-fast tests all run. Said once.
+noeditor=0
+if ! git rev-parse -q --verify "editor^{commit}" >/dev/null; then
+	noeditor=1
+	echo "scans: no editor branch here: the land, queue and fail-fast tests run in full (nothing to compare with)" >&2
+fi
+# Reviewer tests on the list that are not in this tree: each named once. Kept out with their script
+# (the export drops them; there is no editor there): said and skipped. Where editor is here, every
+# listed path is too, or it is a FAIL.
+while IFS= read -r f; do
+	[ -e "$f" ] && continue
+	if ! absent_editor >/dev/null; then
+		echo "scans: ${f##*/} is kept out of this tree (scripts/public-private-tests.txt): skipping it" >&2
+	else
+		printf 'scans: %-9s FAIL (listed, not here, though editor is)\n' "${f##*/}"
+		rc=1
+	fi
+done < <(absent_listed)
+step dropcheck go run ./scripts/dropcheck
+step nocache nocachewire
+step clockscan go run ./scripts/clockscan
+has scripts/claim_test.sh && step claim scripts/claim_test.sh
+has scripts/absent_test.sh && step absent scripts/absent_test.sh
+has scripts/nextrows_test.sh && step nextrows scripts/nextrows_test.sh
+has scripts/nextrows_stale_test.sh && step nextstale scripts/nextrows_stale_test.sh
+has scripts/nextrows_copies_test.sh && step nextcopies scripts/nextrows_copies_test.sh
+for t in scripts/zz_rev*_scdup_*_test.sh; do # reviewer tests of nextrows' stale-copy refusal
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_scdup_/scdup-/')" "$t"
+done
+for t in scripts/zz_rev*_nxcopies_*_test.sh; do # reviewer tests of nextrows' copy and IN REVIEW refusals
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_nxcopies_/nxcopies-/')" "$t"
+done
+has scripts/land_nextrows_test.sh && step land scripts/land_nextrows_test.sh
+has scripts/land_bare_test.sh && step landbare scripts/land_bare_test.sh
+has scripts/land_nextrows_gate_test.sh && step landgate scripts/land_nextrows_gate_test.sh
+has scripts/hooks_test.sh && step hooks scripts/hooks_test.sh
+has scripts/zz_rulesrev2_hooks_test.sh && step hooksrev2 scripts/zz_rulesrev2_hooks_test.sh
+has scripts/zz_rulesrev3_hooks_test.sh && step hooksrev3 scripts/zz_rulesrev3_hooks_test.sh
+has scripts/testedits_test.sh && step testedits scripts/testedits_test.sh
+has scripts/land_clockscan_test.sh && step landclock scripts/land_clockscan_test.sh
+has scripts/zz_lf_land_clockscan_test.sh && step landclockrev scripts/zz_lf_land_clockscan_test.sh
+has scripts/check_scans_test.sh && step check scripts/check_scans_test.sh
+has scripts/check_nocache_test.sh && step checknc scripts/check_nocache_test.sh
+has scripts/land_faillog_test.sh && step landlog scripts/land_faillog_test.sh
+has scripts/land_runlog_test.sh && step landruns scripts/land_runlog_test.sh
+has scripts/land_runlog_git_test.sh && step landgit scripts/land_runlog_git_test.sh
+# landwt (~10 s): land's warning over 100 worktrees, and its reviewer tests (wtcount-); only when
+# scripts/land, its helpers or these tests differ from editor, or there is no editor.
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/land scripts/internal/ scripts/land_wtcount_test.sh "scripts/zz_rev*_wtcount_*" 2>/dev/null; then
+	has scripts/land_wtcount_test.sh && step landwt scripts/land_wtcount_test.sh </dev/null
+	for t in scripts/zz_rev*_wtcount_*_test.sh; do
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_wtcount_/wtcount-/')" "$t" </dev/null
+	done
+fi
+# landtrial (~45 s; the tests unset land's and the lock's variables themselves): land's trial while
+# it waits, and its reviewer tests (early-); only when scripts/land, its helpers, nextrows, testedits
+# or these tests differ from editor, or there is no editor.
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/land scripts/internal/ scripts/nextrows scripts/testedits scripts/land_trial_test.sh scripts/land_nextrows_copies_test.sh scripts/land_notessplit_test.sh "scripts/zz_rev*_early_*" 2>/dev/null; then
+	has scripts/land_trial_test.sh && step landtrial scripts/land_trial_test.sh </dev/null
+	has scripts/land_nextrows_copies_test.sh && step landcopies scripts/land_nextrows_copies_test.sh </dev/null
+	has scripts/land_notessplit_test.sh && step notessplit scripts/land_notessplit_test.sh </dev/null
+	# Skipped by name: zz_rev_early_sigterm and zz_rev2_early_reaped_pgid (round 3 removed the
+	# process group; TERM waits for the trial, bounded at 60 s).
+	for t in scripts/zz_rev*_early_*_test.sh; do
+		case $t in */zz_rev_early_sigterm_test.sh | */zz_rev2_early_reaped_pgid_test.sh) continue ;; esac
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_early_/early-/')" "$t" </dev/null
+	done
+fi
+# trimheld (~25 s): land's Go cache trim under its own lock (tidy --trim-cache --held), its reviewer
+# tests (trimheld), and tidy's cache tiers; only when scripts/scans, scripts/land, its helpers,
+# scripts/tidy or these tests differ from editor, or there is no editor.
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/scans scripts/land scripts/internal/ scripts/tidy scripts/land_trimheld_test.sh scripts/tidy_test.sh "scripts/zz_rev*_trimheld_*" 2>/dev/null; then
+	has scripts/land_trimheld_test.sh && step trimheld scripts/land_trimheld_test.sh </dev/null
+	for t in scripts/zz_rev*_trimheld_*_test.sh; do
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_trimheld_/trimheld-/')" "$t" </dev/null
+	done
+	has scripts/tidy_test.sh && step tidy scripts/tidy_test.sh </dev/null
+fi
+# tidywt (~80 s): tidy's cache cap and worktree cleanup, and land's side of the trim (a failure,
+# crash or signal in it, --held under land's lock); only when scripts/land, its helpers, scripts/tidy
+# or the test differ from editor.
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/land scripts/internal/ scripts/tidy scripts/tidy_worktrees_test.sh 2>/dev/null; then
+	has scripts/tidy_worktrees_test.sh && step tidywt scripts/tidy_worktrees_test.sh </dev/null
+fi
+# tidygb (~25 s): tidy's sweep of leftover go-build* temp dirs (--gobuild) on a stand-in TMPDIR, and
+# its reviewer tests (gobuild-); only when scripts/scans, scripts/tidy, its helpers or these tests
+# differ from editor, or there is no editor.
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/scans scripts/tidy scripts/internal/ scripts/tidy_gobuild_test.sh scripts/tidy_gobuild_queue_test.sh "scripts/zz_rev*_gobuild_*" 2>/dev/null; then
+	has scripts/tidy_gobuild_test.sh && step tidygb scripts/tidy_gobuild_test.sh </dev/null
+	has scripts/tidy_gobuild_queue_test.sh && step tidygbq scripts/tidy_gobuild_queue_test.sh </dev/null
+	for t in scripts/zz_rev*_gobuild_*_test.sh; do
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_gobuild_/gobuild-/')" "$t" </dev/null
+	done
+fi
+# Reviewer tests of the run log in git, in turn, stdin closed. Skipped by name (a known limit, see
+# notes/NEXT.md land-runs-in-git): zz_rev2_landgit_waiter_kill_window (a lock waiter killed inside
+# the instant between a landing's read of the shared log and its replacement loses its line).
+# None run: a failure where editor has such tests; where it has none (the public tree), said so.
+landgitrev() {
+	local t n=0 r
+	for t in scripts/zz_rev*_landgit_*_test.sh; do
+		case $t in */zz_rev2_landgit_waiter_kill_window_test.sh) continue ;; esac
+		has "$t"
+		case $? in 0) ;; 1) continue ;; *) echo "$t: not runnable, though editor has it"; return 1 ;; esac
+		"$t" </dev/null || { echo "$t FAILED"; return 1; }
+		n=$((n + 1))
+	done
+	if [ $n = 0 ]; then
+		if r=$(absent_editor) && git ls-tree --name-only "$r" -- scripts/ | grep -q '/zz_rev[0-9]*_landgit_.*_test\.sh$'; then
+			echo "no landgit reviewer test ran, though editor has them"
+			return 1
+		fi
+		echo "scans: no landgit reviewer tests in this tree: skipping landgitrev" >&3
+		echo "0 reviewer tests here"
+		return 0
+	fi
+	echo "$n reviewer tests pass"
+}
+step landgitrev landgitrev
+# landpin takes ~17 s (landnotes: the notes-only path; landqueue ~25 s and the fairq- reviewer tests: the lock queue) and runs only when scripts/land, its helpers or its tests,
+# or the other takers of the queue (check, bprobe, fulltier, review-speed, tidy) or landrate, differ from editor
+# (committed or not), or there is no editor; scripts/check full has no scans. Skipped by name (a known
+# limit, notes/NEXT.md land-queue fairness): zz_rev2_fairq_landfirst_tamper (a branch can edit LAND-FIRST).
+# Run under a land, scans inherit its LAND_DETACHED=1 and the check's CHECK_LOCKED=1: these tests
+# run without what land, check and lock.sh read, as from a shell (the reviewer tests unset only some).
+clean=(env -u CHECK_LOCKED -u CHECK_NOLOCK -u CHECK_LOCK_BAIL -u KAAGAZ_CHECK_LOCK -u KAAGAZ_LAND_LOG -u KAAGAZ_LAND_RUNS
+	-u KAAGAZ_LAND_TREE -u LAND_DETACHED -u LAND_FOREGROUND -u LAND_LOCK_POLL -u LOCK -u LOCK_ARRIVAL -u LOCK_TICKET)
+if [ $noeditor = 1 ] ||
+	! git diff --quiet editor -- scripts/land scripts/internal/ scripts/land_pinned_test.sh "scripts/zz_rev_mech_pinned*" scripts/land_notes_test.sh scripts/land_fairqueue_test.sh scripts/nextrows "scripts/land_oldcopy*" "scripts/land_firstwait*" scripts/tidy "scripts/runlog_takers*" "scripts/zz_rev*_qtrio_*" \
+		scripts/check scripts/bprobe scripts/fulltier scripts/review-speed scripts/landrate "scripts/zz_rev*_fairq_*" "scripts/runlog_lockers*" "scripts/fulltier_yield*" "scripts/zz_rev*_ftyield_*"; then
+	has scripts/land_pinned_test.sh && step landpin "${clean[@]}" scripts/land_pinned_test.sh
+	has scripts/land_notes_test.sh && step landnotes "${clean[@]}" scripts/land_notes_test.sh
+	has scripts/land_fairqueue_test.sh && step landqueue "${clean[@]}" scripts/land_fairqueue_test.sh
+	has scripts/land_oldcopy_test.sh && step landold "${clean[@]}" scripts/land_oldcopy_test.sh
+	has scripts/land_firstwait_test.sh && step landfirst "${clean[@]}" scripts/land_firstwait_test.sh
+	has scripts/runlog_takers_test.sh && step runtakers "${clean[@]}" scripts/runlog_takers_test.sh
+	has scripts/runlog_lockers_test.sh && step runlockers "${clean[@]}" scripts/runlog_lockers_test.sh
+	has scripts/fulltier_yield_test.sh && step ftyield "${clean[@]}" scripts/fulltier_yield_test.sh
+	# Reviewer tests of mach/fulltier-yield.
+	for t in scripts/zz_rev*_ftyield_*_test.sh; do
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_ftyield_/ftyield-/')" "${clean[@]}" "$t" </dev/null
+	done
+	for t in scripts/zz_rev*_fairq_*_test.sh; do
+		case $t in */zz_rev2_fairq_landfirst_tamper_test.sh) continue ;; esac
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_fairq_/fairq-/')" "${clean[@]}" "$t" </dev/null
+	done
+	# Reviewer tests of mach/queue-trio. Skipped by name (known open, notes/NEXT.md land-queue trio:
+	# an unusual way to call land): zz_rev_qtrio_mainland_oldwt (editor's main-checkout land run from
+	# an old worktree).
+	for t in scripts/zz_rev*_qtrio_*_test.sh; do
+		case $t in */zz_rev_qtrio_mainland_oldwt_test.sh) continue ;; esac
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_qtrio_/qtrio-/')" "${clean[@]}" "$t" </dev/null
+	done
+else
+	printf "scans: %-9s skipped (scripts/land and its tests are as on editor)\n" landpin
+fi
+# failfast (~1.5 min, stand-in go): the reviewer tests of check fast's fail fast, in turn, stdin
+# closed, without the caller's lock and land variables; only when scripts/check, its helpers or
+# these tests differ from editor (committed or not), or there is no editor. Skipped by name (known
+# open, notes/NEXT.md "check fast fails fast"): zz_rev3_failfast_chain_attribution (a stopped chain
+# is named under its module, not its package, and a stopped multi-package chain reads NOT ALL RUN).
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/check scripts/internal/ "scripts/zz_rev*_failfast_*" 2>/dev/null; then
+	for t in scripts/zz_rev*_failfast_*_test.sh; do
+		case $t in */zz_rev3_failfast_chain_attribution_test.sh) continue ;; esac
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_failfast_/ff-/')" "${clean[@]}" "$t" </dev/null
+	done
+else
+	printf "scans: %-9s skipped (scripts/check and its fail-fast tests are as on editor)\n" failfast
+fi
+has scripts/scans_failfast_test.sh && step scansff scripts/scans_failfast_test.sh
+has scripts/bprobe_test.sh && step bprobe scripts/bprobe_test.sh
+has scripts/bprobe_refuse_test.sh && step bprefuse scripts/bprobe_refuse_test.sh
+has scripts/bprobe_resume_test.sh && step bpresume scripts/bprobe_resume_test.sh </dev/null
+for t in scripts/zz_rev_bprobe_*_test.sh scripts/zz_rev[0-9]_bprobe_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_bprobe_/bp-/')" "$t" </dev/null; done
+for t in scripts/zz_rev*_bprobenarrow_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_bprobenarrow_/bpn-/')" "$t" </dev/null; done
+# Reviewer tests of the loud skip (pubabs-; a few seconds each, some run scans in a throwaway repo):
+# only when what they test differs from editor, or there is no editor.
+if [ $noeditor = 1 ] || ! git diff --quiet editor -- scripts/scans scripts/land scripts/internal/ scripts/absent_test.sh scripts/public-private-tests.txt "scripts/zz_rev*_pubabsent_*" 2>/dev/null; then
+	for t in scripts/zz_rev*_pubabsent_*_test.sh; do
+		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_pubabsent_/pubabs-/')" "$t" </dev/null
+	done
+fi
+has scripts/fulltier_test.sh && step fulltier scripts/fulltier_test.sh
+has scripts/zz_fulltier_review_test.sh && step fulltierrev scripts/zz_fulltier_review_test.sh
+has scripts/fulltier_boot_test.sh && step fulltierboot scripts/fulltier_boot_test.sh
+has scripts/fulltier_keeplog_test.sh && step fulltierkeep scripts/fulltier_keeplog_test.sh
+for t in scripts/zz_rev_keeplog_src_untrusted_test.sh scripts/zz_rev_keeplog_symlink_retention_test.sh scripts/zz_rev2_keeplog_guest_test.sh; do # reviewer tests of fulltier's keeplog
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev2*_keeplog_/keeplog-/')" "$t"
+done
+has scripts/btest_full_test.sh && step btestfull scripts/btest_full_test.sh
+has scripts/btest_runlog_test.sh && step btestlog scripts/btest_runlog_test.sh
+has scripts/zz_rev_nsbl_btest_term_pid_test.sh && step btestterm scripts/zz_rev_nsbl_btest_term_pid_test.sh
+has scripts/check_full_serial_test.sh && step fullserial scripts/check_full_serial_test.sh
+has scripts/check_guest_skip_test.sh && step guestskip scripts/check_guest_skip_test.sh
+for t in scripts/zz_rev_guestskip_*_test.sh scripts/zz_rev3_guestskip_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed "s/zz_rev3*_//")" "$t"; done
+has scripts/linux_sweep_test.sh && step linuxsweep scripts/linux_sweep_test.sh
+has scripts/linux_sweep_race_test.sh && step linuxsweeprace scripts/linux_sweep_race_test.sh
+has scripts/linux_sweep_keepreds_test.sh && step linuxsweepkeepreds scripts/linux_sweep_keepreds_test.sh
+for t in scripts/zz_rev*_keepreds_*_test.sh; do # reviewer tests of linux-sweep's kept red logs
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_keepreds_/keepreds-/')" "$t"
+done
+for t in scripts/zz_rev*_sweeprace_*_test.sh; do # reviewer tests of linux-sweep's race pass
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_sweeprace_/sweeprace-/')" "$t"
+done
+for t in scripts/zz_nightlyrev_*_test.sh; do # reviewer tests of linux-sweep
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_nightlyrev_/sweeprev-/')" "$t"
+done
+for t in scripts/zz_nightlyrev2_*_test.sh; do # round-2 reviewer tests of linux-sweep
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_nightlyrev2_/sweeprev2-/')" "$t"
+done
+for t in fetchcap knownmask; do # round-3 reviewer tests fixed in round 4 (stalelock, autoskip, nestedmod: named limits)
+	has "scripts/zz_nightlyrev3_${t}_test.sh" && step "sweeprev3-$t" "scripts/zz_nightlyrev3_${t}_test.sh"
+done
+for t in scripts/zz_nightlyrev4_*_test.sh; do # round-4 reviewer tests (known list never masks)
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_nightlyrev4_/sweeprev4-/')" "$t"
+done
+for t in scripts/zz_rev_mech_*_test.sh scripts/zz_rev_nocache_*_test.sh scripts/zz_rev2_nocache_*_test.sh scripts/zz_rev3_nocache_*_test.sh; do # reviewer tests of these scripts
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev_mech_//; s/zz_rev[0-9]*_//')" "$t"
+done
+exit $rc

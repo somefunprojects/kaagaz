@@ -1,0 +1,41 @@
+# Sourced by scripts/land: the warning that the full test tier has not passed lately.
+#
+#   fullwarn_line BRANCH_REF [NOW_EPOCH]
+#
+# Prints one line, or nothing when the last full PASS is recent. Never fails the caller (always
+# returns 0). The record is the "results" file scripts/fulltier appends to, one line per run:
+#
+#     FULL PASS|FAIL <sha> <iso date> <log path>
+#
+# in $KAAGAZ_FULLTIER_DIR (default ~/Library/Caches/kaagaz/fulltier), outside every working tree.
+# "Stale" is either: the last PASS is more than FULLWARN_MAX_DAYS (2) days old, or more than
+# FULLWARN_MAX_LANDINGS (15) landings back on BRANCH_REF (a landing is a commit whose subject
+# starts "CHECK ", the count scripts/nowcheck uses). A sha that is no longer an ancestor of
+# BRANCH_REF cannot be counted; the date test alone applies. Dates are read with BSD date
+# (this machine is a Mac; nothing else lands here).
+fullwarn_line() {
+	local ref=$1 now=${2:-$(date +%s)} dir res line sha when epoch age_days back="" why="" d
+	local max_days=${FULLWARN_MAX_DAYS:-2} max_land=${FULLWARN_MAX_LANDINGS:-15}
+	dir=${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}
+	res=$dir/results
+	line=$(grep '^FULL PASS ' "$res" 2>/dev/null | tail -n 1)
+	if [ -z "$line" ]; then
+		echo "land: WARNING: the full test tier (scripts/fulltier) has never passed on this machine: ping the front once"
+		return 0
+	fi
+	set -- $line
+	sha=$3 when=$4
+	epoch=$(date -j -f %Y-%m-%dT%H:%M:%S%z "$when" +%s 2>/dev/null) || epoch=
+	if [ -n "$epoch" ]; then
+		age=$((now - epoch)) # compared in seconds: 2 days and 1 hour is more than 2 days
+		[ "$age" -gt $((max_days * 86400)) ] && why="$((age / 86400)) days $((age % 86400 / 3600)) h old (limit $max_days days)"
+	fi
+	if git rev-parse -q --verify "$sha^{commit}" >/dev/null 2>&1 && git merge-base --is-ancestor "$sha" "$ref" 2>/dev/null; then
+		back=$(git log --format=%s "$sha..$ref" 2>/dev/null | grep -c '^CHECK ')
+		[ "$back" -gt "$max_land" ] && why="${why:+$why, }$back landings back (limit $max_land)"
+	fi
+	[ -z "$why" ] && return 0
+	d=${when%%T*}
+	echo "land: WARNING: the last full test tier PASS is $why: $d at $sha. Look at $dir/results; ping the front once"
+	return 0
+}

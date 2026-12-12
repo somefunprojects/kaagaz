@@ -1,0 +1,99 @@
+# The comment box takes the caret and the keys, and is as tall as its text
+# (Piyush on the real Mac, 2026-11-21). Opening it by any path (cmd-K, the
+# gutter button, a press on a draft in its box, ctrl-alt-shift-K) moves the caret
+# into its typing area: the file's caret stops (caret-in names the views
+# that report the caret; "file+comment" would be two blinking). Closing it
+# (enter, esc) gives the caret back to the file where it was. The box is
+# its heading and one row per row of text; no empty rows under the text.
+# A comment typed on a range that already has comments is typed under
+# them: the thread shows.
+size 80 16
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+# cmd-K: the box is the heading, one typing row and its padding (rounded
+# to whole rows); line 3 is right under it
+goto "second line"
+expect caret-in == file
+key cmd-k
+expect caret-in == comment
+expect row 4 ~ "Comment on line 2"
+expect row 6 !~ "third line"
+expect row 7 ~ "third line"
+frame-is empty rows 1-9 cols 0-40
+# typed keys land in the box, not in the file
+type "one"
+expect line 2 == "second line"
+# a second line of text: the box grows a row
+key shift-enter
+type "two"
+expect row 5 ~ "one"
+expect row 6 ~ "two"
+expect row 8 ~ "third line"
+frame-is two-lines rows 1-10 cols 0-40
+key esc
+expect caret-in == file
+expect sel == 2:1
+# what was typed is kept as a draft (no mode loses text); esc never
+# deletes it (R56): the tray's remove does
+expect comment "one\ntwo" count == 1
+key esc
+expect comment "one\ntwo" count == 1
+key cmd-alt-shift-backspace
+expect comment "one\ntwo" count == 0
+expect row 4 ~ "third line"
+
+# the gutter button: the same
+move 5:20
+button click
+expect caret-in == comment
+type "by the button"
+key enter
+wait idle
+expect caret-in == file
+expect mark "by the button" == draft
+
+# a press on the draft in its open box edits it there: the caret goes in
+mark click "by the button"
+expect box "by the button" == open
+box click "by the button"
+expect composing == true
+expect caret-in == comment
+key esc
+expect caret-in == file
+
+# the button on the draft's line again: no second box, the draft itself
+# in the comment box (front's ruling, 2026-11-21; here the box of "by the
+# button" was left open: close it first)
+mark click "by the button"
+expect box "by the button" == closed
+move 5:20
+button click
+expect caret-in == comment
+expect frame ~ "Draft on line 4"
+expect frame !~ "Comment on line 4"
+key esc
+expect comment "by the button" count == 1
+# another comment on a line whose comment was sent: the thread shows
+# above the box
+key ctrl-alt-enter
+wait idle
+expect mark "by the button" == "with the agent"
+move 5:20
+button click
+expect caret-in == comment
+expect row 7 ~ "by the button"
+frame-is thread rows 4-11 cols 0-40
+key esc
+expect row 6 ~ "fifth line"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line
+seventh line
+eighth line

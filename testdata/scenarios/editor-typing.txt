@@ -1,0 +1,20 @@
+# Typing, keyboard selection and undo in the bare text view.
+size 60 8
+editor hello.go
+expect sel == 1:1
+type "// hi\n"
+expect line 1 == "// hi"
+expect sel == 2:1
+expect modified == true
+key shift-end
+expect selected == "package hello"
+frame-is selected
+key cmd-z
+expect text == "package hello\n\nfunc A() {}\n"
+key cmd-shift-z
+expect line 1 == "// hi"
+
+-- hello.go --
+package hello
+
+func A() {}

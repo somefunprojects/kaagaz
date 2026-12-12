@@ -1,0 +1,22 @@
+# cmd-/ in a multibuffer excerpt comments the line in the file itself, as
+# one undo step of the multibuffer (R51).
+size 120 20
+loop a.go
+mb-open a.go:3-5
+wait mb ~ "x := 1"
+mb-goto "x :="
+key cmd-/
+expect doc a.go == "package a\n\nfunc A() {\n\t// x := 1\n}\n"
+expect mb-caret == "a.go:4"
+key cmd-/
+expect doc a.go == "package a\n\nfunc A() {\n\tx := 1\n}\n"
+# R110: first press undoes immediately in a multibuffer
+key cmd-z
+expect doc a.go == "package a\n\nfunc A() {\n\t// x := 1\n}\n"
+
+-- a.go --
+package a
+
+func A() {
+	x := 1
+}

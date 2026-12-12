@@ -1,0 +1,87 @@
+# Multibuffer step 6 in the review pane (note 06 plan §5): an excerpt of
+# the code view grows, shrinks and zooms by key with the caret in it, and
+# that never makes its item drift: drift is a byte check of what the review
+# read (the parts and the context around them as built), not of the lines
+# shown, so an expanded item is still marked. Typing in a line only the
+# expansion shows changes nothing the review read; typing in the built
+# context still drifts.
+size 150 60
+loop a.go
+
+goto "func Ten"
+key end
+type " // ten"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+expect code ~ "item: (open) func Ten"
+expect code ~ "    7\tfunc Seven() {}\n"
+expect code !~ "func Six"
+
+# grown above and below: more lines, the item still open (not changed)
+code-goto "// ten"
+key ctrl-alt-up
+key ctrl-alt-down
+expect code ~ "    4\tfunc Four() {}\n"
+expect code ~ "    16\tfunc Sixteen() {}"
+expect code ~ "item: (open) func Ten"
+# zoomed: the whole file; still open
+key cmd-alt-=
+expect code ~ "    1\tpackage a\n"
+expect code ~ "item: (open) func Ten"
+key cmd-alt-=
+expect code !~ "package a"
+# shrunk to the change: still open
+key cmd-alt--
+key cmd-alt--
+expect code !~ "func Seven"
+expect code ~ "item: (open) func Ten"
+key ctrl-alt-up
+key ctrl-alt-up
+key ctrl-alt-down
+
+# typed in a line only the expansion shows: nothing the review read
+code-goto "func Four"
+key end
+type " // four"
+expect code ~ "func Four() {} // four"
+expect code ~ "item: (open) func Ten"
+# typed in the built context (three lines around the change): changed
+code-goto "func Eight"
+key end
+type " // eight"
+expect code ~ "item: (changed) func Ten"
+# R110: one press undoes only "// eight" (restoring item open while "// four" stays)
+key cmd-z
+expect code ~ "func Four() {} // four"
+expect code !~ "// eight"
+expect code ~ "item: (open) func Ten"
+
+# the expanded item is marked
+code-mark 1
+expect summary Reviewed == 1
+expect item-states ~ ":reviewed"
+expect code ~ "item: (done) func Ten"
+expect panics == 0
+
+-- a.go --
+package a
+
+func Three() {}
+func Four() {}
+func Five() {}
+func Six() {}
+func Seven() {}
+func Eight() {}
+func Nine() {}
+func Ten() {}
+func Eleven() {}
+func Twelve() {}
+func Thirteen() {}
+func Fourteen() {}
+func Fifteen() {}
+func Sixteen() {}
+func Seventeen() {}
+func Eighteen() {}
+func Nineteen() {}

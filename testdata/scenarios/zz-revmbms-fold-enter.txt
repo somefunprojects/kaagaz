@@ -1,0 +1,33 @@
+# Review (revmbms): Enter typed after a fold of the excerpt with the
+# caret. Was MEDIUM (typed text landed on a line the one-line fold hid).
+# Changed (job B): the fold hides the excerpt and the caret goes to its
+# head: nothing is typed, and the strip says why.
+size 120 30
+loop a.go
+mb-open c.go:5-7 d.go:2-3
+wait mb ~ "d line 3"
+mb-goto "line 5"
+key cmd-alt-[
+expect mb ~ "lines 5-7 ⋯ 3 lines · unfold\nfile: d.go"
+key end
+type "\nnew"
+expect doc c.go !~ "new"
+expect message ~ "Click in an excerpt to edit"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+-- d.go --
+d line 1
+d line 2
+d line 3

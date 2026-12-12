@@ -1,0 +1,55 @@
+# The order a multibuffer's files are read in decides nothing (the mb-fold
+# flake, testrig/DECISIONS.md). c.go is read last, on purpose: until it
+# lands its excerpt says "loading…" and d.go's excerpt has the caret; when
+# it lands, the caret nobody moved goes to the first excerpt, as when the
+# files land in order. Then a moved caret is the person's: a later read
+# does not take it.
+size 120 30
+hold-read c.go
+loop a.go
+mb-open c.go:5-7 d.go:2-3
+wait mb ~ "d line 3"
+expect mb == "file: c.go lines 5-7\nnote: c.go: loading…\nfile: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3"
+expect mb-caret == "d.go:2"
+release-read c.go
+wait idle
+expect mb == "file: c.go lines 5-7 ↑ ↓ − zoom fold\n    5\tline 5\n    6\tline 6\n    7\tline 7\nfile: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3"
+expect mb-caret == "c.go:5"
+
+# moved by the person, the caret stays when a file read later lands
+hold-read e.go
+mb-open c.go:5-7 e.go:1-2 d.go:2-3
+mb-goto "d line 3"
+expect mb-caret == "d.go:3"
+expect mb-stat live == 2
+release-read e.go
+wait idle
+expect mb-stat live == 3
+mb-reveal 1
+expect mb ~ "file: e.go lines 1-2 ↑ ↓ − zoom fold\n    1\te line 1\n    2\te line 2\n"
+expect mb-caret == "d.go:3"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+-- d.go --
+d line 1
+d line 2
+d line 3
+d line 4
+d line 5
+d line 6
+-- e.go --
+e line 1
+e line 2
+e line 3

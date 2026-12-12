@@ -1,0 +1,51 @@
+# Go to line on lines with tabs, wide (CJK) and combining characters, in a
+# CRLF file, and in an empty one: columns are characters as the header's
+# Ln, Col counts them; a column inside a character (a combining mark) says
+# where the caret went; the CR of CRLF is never a column (ui/gotoline.go).
+size 80 12
+loop c.txt
+# the scenario's sections lose a CR: the file is written CRLF and brought in
+disk write c.txt "\tab\r\n\t\tx\r\n日本語です\r\ncafé!\r\n"
+wait text ~ "\r\n"
+key ctrl-g
+type "2:4"
+key enter
+expect sel == 2:4
+key ctrl-g
+type "3:3"
+key enter
+expect sel == 3:3
+key ctrl-g
+type "1:99"
+key enter
+expect sel == 1:4
+expect message == "Column 99 past end of line 1 — moved to column 4"
+# "e" (column 4) then a combining acute (5): column 5 is between them
+key ctrl-g
+type "4:5"
+key enter
+expect message ~ "Column 5 mid-character — moved to column "
+expect sel !~ "4:5"
+key ctrl-g
+type "4:6"
+key enter
+expect sel == 4:6
+key ctrl-g
+type "9"
+key enter
+expect sel == 5:1
+expect message == "Line 9 past end of file — moved to line 5"
+expect modified == false
+
+# an empty file: line 1 is the only line
+disk write c.txt ""
+wait text == ""
+key ctrl-g
+type "7:3"
+key enter
+expect sel == 1:1
+expect message == "Line 7 past end of file — moved to line 1; Column 3 past end of line 1 — moved to column 1"
+expect modified == false
+expect panics == 0
+-- c.txt --
+x

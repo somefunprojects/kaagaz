@@ -1,0 +1,75 @@
+# Multibuffer step 4 with R39/R40(a): the person types in an excerpt, a
+# plain process writes the file on disk (merged quietly, other lines),
+# then the person undoes in the excerpt: only the person's text goes; the
+# agent's lines stay. Where an agent has since changed the very text the
+# person typed, the undo is refused with a quiet note and nothing changes:
+# both stacks keep the person's text, so it can still be undone later.
+size 120 22
+loop b.go
+mb-open b.go:3-6
+wait mb ~ "line 6"
+mb-goto "line 4"
+type "typed "
+expect doc b.go == "line 1\nline 2\nline 3\ntyped line 4\nline 5\nline 6\nline 7\nline 8\n"
+
+# a disk write in other lines, above the excerpt and inside it
+disk write b.go @other-lines
+wait doc b.go ~ "by disk"
+wait idle
+expect doc b.go == "line 1\nadded by disk\nline 2\nline 3\ntyped line 4\nline 5 by disk\nline 6\nline 7\nline 8\n"
+expect mb == "file: b.go lines 3-6 ↑ ↓ − zoom fold\n    4\tline 3\n    5\ttyped line 4\n    6\tline 5 by disk\n    7\tline 6"
+
+# undo in the excerpt: the person's text goes, the disk's stays
+mb-goto "line 6"
+key cmd-z
+expect doc b.go == "line 1\nadded by disk\nline 2\nline 3\nline 4\nline 5 by disk\nline 6\nline 7\nline 8\n"
+expect mb == "    4\tline 3\n    5\tline 4\n    6\tline 5 by disk\n    7\tline 6"
+# and redo
+key cmd-shift-z
+expect doc b.go ~ "line 3\ntyped line 4\nline 5 by disk"
+
+# an agent changes the very word the person typed: the undo is refused
+# with a quiet note, and nothing changes (the first edit brings the
+# rig's agent up to date with the text)
+agent edit "line 7" "line seven"
+agent edit "typed" "TYPED"
+expect doc b.go ~ "TYPED line 4"
+mb-goto "line 6"
+key cmd-z
+expect doc b.go == "line 1\nadded by disk\nline 2\nline 3\nTYPED line 4\nline 5 by disk\nline 6\nline seven\nline 8\n"
+expect mb ~ "agent edited these lines; not undone"
+frame-is refused
+# the group stays on the one stack: the file tab's undo meets it too, and
+# is refused the same way; the text is as it was
+key cmd-alt-\
+key cmd-z
+expect doc b.go == "line 1\nadded by disk\nline 2\nline 3\nTYPED line 4\nline 5 by disk\nline 6\nline seven\nline 8\n"
+# typing in the excerpt takes the note away
+mb-goto "line 6"
+key end
+type "!"
+mb-reveal 1
+expect mb == "file: b.go lines 3-6 ↑ ↓ − zoom fold\n    4\tline 3\n    5\tTYPED line 4\n    6\tline 5 by disk\n    7\tline 6!"
+key cmd-z
+expect doc b.go ~ "line 5 by disk\nline 6\nline seven"
+expect panics == 0
+
+-- b.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+-- @other-lines --
+line 1
+added by disk
+line 2
+line 3
+line 4
+line 5 by disk
+line 6
+line 7
+line 8

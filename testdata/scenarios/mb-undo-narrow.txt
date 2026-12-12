@@ -1,0 +1,29 @@
+# R51/R52/R110 in a window too narrow for two panes (one at a time, the focused
+# one gets the window): cmd-Z in the multibuffer of an edit made in the file
+# tab, three lines above the excerpt, needs no other pane: the first press
+# grows the excerpt to show it and undoes it; the keys stay in the
+# multibuffer, at the change.
+size 15 30
+loop d.go
+mb-open d.go:5-5
+wait mb ~ "line 5"
+key cmd-alt-\
+goto "line 2"
+type "t"
+expect doc d.go ~ "tline 2"
+mb-goto "line 5"
+key cmd-z
+expect doc d.go == "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\n"
+expect focus == results
+expect mb ~ "    2\tline 2\n    3\tline 3\n    4\tline 4\n    5\tline 5"
+# the caret is where the undone text was
+type "Q"
+expect doc d.go ~ "Qline 2"
+expect panics == 0
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6

@@ -1,0 +1,7 @@
+# Image recipe for the doctalk test rig under Apple `container` (one micro-VM
+# per container). Same guest as the Lima definition: provision.sh does the work.
+FROM docker.io/library/ubuntu:24.04
+COPY provision.sh /tmp/provision.sh
+RUN sh /tmp/provision.sh && rm /tmp/provision.sh
+WORKDIR /work
+CMD ["sleep", "infinity"]

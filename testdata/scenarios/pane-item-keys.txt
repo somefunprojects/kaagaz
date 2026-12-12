@@ -1,0 +1,68 @@
+# The text pane's enter, n and p, in the review as code (rev-textpane
+# SMALL): alt-F5 and alt-shift-F5 (keys-fix; were cmd-alt-J, cmd-alt-shift-J) put the caret at the next or
+# previous item's first excerpt; cmd-alt-G shows the place at the caret in
+# the file pane (an excerpt is the file's own buffer: the same offset). The
+# key line names them where they apply.
+size 150 60
+loop a.go
+
+goto "return 1"
+key end
+type " // one"
+goto "return 9"
+key end
+type " // nine"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 2
+
+code-goto "return 1 // one"
+expect hints ~ "cmd-alt-G in the file"
+expect hints ~ "alt-F5 / alt-shift-F5 items"
+key cmd-alt-g
+expect focus == file
+expect file == a.go
+expect sel == "4:2"
+
+# the next item, and to its place in the file
+key cmd-alt-R
+key alt-f5
+expect focus == review
+key cmd-alt-g
+expect focus == file
+expect sel == "17:1"
+
+# back to the first; there is none before it
+key cmd-alt-R
+key alt-shift-f5
+key cmd-alt-g
+expect sel == "1:1"
+key cmd-alt-R
+key alt-shift-f5
+key alt-shift-f5
+expect message == "No more review items"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int {
+	return 1
+}
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }
+
+func Four() int { return 4 }
+
+func Five() int { return 5 }
+
+func Six() int { return 6 }
+
+func Seven() int { return 7 }
+
+func Nine() int {
+	return 9
+}

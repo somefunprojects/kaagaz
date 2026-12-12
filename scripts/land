@@ -1,0 +1,810 @@
+#!/usr/bin/env bash
+# scripts/land: put the branch you are on onto `editor`, safely, with other writers active.
+#
+# Run it from your own worktree, on your own branch, with everything committed:
+#
+#     scripts/land [BRANCH]
+#
+# BRANCH, if given, must be the branch checked out there (else exit 2, nothing queued).
+# scripts/land --withdraw BRANCH (from any worktree) stops BRANCH's queued or running land (withdraw below).
+#
+# Under ONE machine-wide lock (the same one scripts/check fast takes) it pins your branch's commit
+# and works on that commit alone, in the land tree (a detached worktree kept beside the main
+# checkout as <main>-land-tree, reset to exactly that commit at every try), never in your worktree:
+#   1. rebase onto `editor` as it is now, then scripts/nextrows: every LANDED or
+#      IN REVIEW row your branch adds to notes/NEXT.md names who built and who reviewed, no
+#      row is kept twice by the union rebase, your own row says LANDED, not IN REVIEW, and a
+#      branch that is not notes-only leaves notes/KNOWN-LIMITS.md and notes/FLAKES.md to a notes land;
+#      then scripts/clockscan -add: a test that asserts on wall-clock time and is not yet in
+#      scripts/check.serial gets its line there, committed by land (named on stderr);
+#   2. scripts/check fast on that commit's tree, nothing else in it; or, when the rebased branch
+#      changes only notes (see notesonly below), the short check: what of check fast reads notes/
+#      (seconds, not 15 minutes);
+#   3. on PASS: commit the CHECK.md row and notes/land-runs.log (the run log, below) on the
+#      checked commit; move your branch from the pinned commit to it (refused if the branch moved
+#      meanwhile: a commit made during a land is never landed unchecked), and fast-forward
+#      `editor` to exactly that commit.
+# So `editor` only gets a commit whose tree the check passed on, plus land's CHECK.md row and run
+# log; files in your worktree that are not committed are neither checked nor landed.
+# Because the lock is held from the rebase to the fast-forward, `editor` cannot move with
+# another checked merge in between, so nobody loses a race and nobody needs a "merge slot"
+# (front, 2026-11-24: two managers each lost three races in one day).
+#
+# It never pushes, never touches `main`, never forces anything. If the rebase conflicts it
+# stops, leaves your branch and worktree as they were, and says so: rebase by hand, then run it
+# again. If the check or the NEXT.md gate fails, `editor` is untouched and your branch is moved to
+# the rebased commit that failed (as a rebase in place did); the full log path is printed. Your
+# worktree follows your branch by git checkout's rules (an uncommitted change is kept, or the
+# files are left as they were and it says so).
+# Commits made directly on `editor` outside this script (the front's notes) are picked up: if
+# `editor` moved while the check ran, the rebase and the check run again (at most three tries; a
+# second check mostly hits Go's test cache).
+# On success it appends "<branch> <landed tip sha>" to kaagaz-landed in the shared git dir (the
+# record scripts/tidy --clean needs before it removes a worktree), runs `scripts/tidy --trim-cache
+# --held` (Go cache cap: oldest entries only, never anything from the last 2 h, one line printed)
+# while it still holds the lock, then gives the lock away.
+# That is housekeeping: a failure of it prints a warning and never changes land's exit status.
+# A nowcheck WARNING means: ping the front once (notes/NOW.md is stale; it never blocks a landing).
+# After the landing it also prints a WARNING, never a failure, when the full test tier has not
+# passed in over 2 days or 15 landings (scripts/fulltier records it; scripts/internal/fullwarn.sh).
+set -u
+self=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/$(basename -- "$0") # this script, for the detached run below
+# Keep caller-supplied commit identity for land's own git commit/rebase (used by throwaway
+# test sandboxes with GIT_CONFIG_GLOBAL=/dev/null); gitenv.sh still drops GIT_DIR and all
+# repo-steering variables.
+_kaagaz_an=${GIT_AUTHOR_NAME-} _kaagaz_ae=${GIT_AUTHOR_EMAIL-} _kaagaz_cn=${GIT_COMMITTER_NAME-} _kaagaz_ce=${GIT_COMMITTER_EMAIL-}
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+[ -n "$_kaagaz_an" ] && export GIT_AUTHOR_NAME="$_kaagaz_an"
+[ -n "$_kaagaz_ae" ] && export GIT_AUTHOR_EMAIL="$_kaagaz_ae"
+[ -n "$_kaagaz_cn" ] && export GIT_COMMITTER_NAME="$_kaagaz_cn"
+[ -n "$_kaagaz_ce" ] && export GIT_COMMITTER_EMAIL="$_kaagaz_ce"
+unset _kaagaz_an _kaagaz_ae _kaagaz_cn _kaagaz_ce
+# Builds and tests run with -trimpath, so worktrees at different paths share the Go cache
+# (audit manager, 2026-11-26: a second worktree added ~370 MB and 13 s without it, ~1 MB and 3 s with it).
+case " ${GOFLAGS:-} " in *" -trimpath "*) ;; *) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" ;; esac
+# A -trimpath binary has no GOROOT of its own (runtime.GOROOT reads $GOROOT), so tests that
+# load the standard library from source (go/importer "source") need it set.
+[ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
+# Every land, detached or not, records itself in kaagaz-land-out/<branch_>.<pid>.<rand>.who: one line,
+# tab-separated: its pid, its start time (ps lstart, UTC), its branch (exact, slashes kept), its
+# command (ps). It is written by the land process about itself, so the pid, start time and command
+# are surely the land's; scripts/land --withdraw and LAND-FIRST's warnings read it and trust a
+# record only while that pid still has that start time and that command (a reused pid never
+# matches). <rand>.gate decides between the land moving editor and --withdraw (below). Lands started
+# by a land older than this file have no record.
+land_rec_dir() { # the records' directory of this repository; false outside one (never a path under $PWD)
+	local c
+	c=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$c" ] && c=$(CDPATH= cd -- "$c" 2>/dev/null && pwd -P) && [ -n "$c" ] || return 1
+	printf '%s/kaagaz-land-out' "$c"
+}
+land_rec_live() { # land_rec_live FILE.who: prints "pid<TAB>branch" when its process is that land, still alive
+	local p s b c
+	IFS=$'\t' read -r p s b c 2>/dev/null <"$1" || return 1
+	[[ $p =~ ^[0-9]+$ ]] && [ -n "$b" ] || return 1
+	kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z &&
+		[ "$(LC_ALL=C TZ=UTC ps -o lstart= -p "$p" 2>/dev/null)" = "$s" ] &&
+		[ "$(LC_ALL=C ps -o command= -p "$p" 2>/dev/null)" = "$c" ] || return 1 # one locale, as recorded
+	printf '%s\t%s\n' "$p" "$b"
+}
+land_live() { # every live land: "pid<TAB>branch<TAB>record (without .who)" per line; false outside a repository
+	local f l d
+	d=$(land_rec_dir) || return 1
+	for f in "$d"/*.who; do
+		[ -f "$f" ] && l=$(land_rec_live "$f") && printf '%s\t%s\n' "$l" "${f%.who}"
+	done
+	return 0
+}
+# land_gate FILE WHAT: take FILE, holding WHAT, in one step (a hard link: it fails if FILE exists, and
+# FILE is never seen without its content). 0 taken, 1 not (FILE exists, or the link failed).
+land_gate() { local t="$1.$2.$$" r; echo "$2" >"$t" 2>/dev/null || return 1; ln "$t" "$1" 2>/dev/null; r=$?; rm -f "$t"; return $r; }
+# scripts/land --withdraw BRANCH: stop BRANCH's queued or running land(s). First it takes the land's
+# gate, <rand>.gate (land_gate): the land takes the same gate just before it moves editor, so exactly
+# one of the two wins. Withdraw won: the land never moves editor (it exits
+# at the gate if nothing stopped it before). The land won: it is past its check and lands; withdraw
+# says so. Then, queued: its ticket goes at once and it gets TERM (it stops at its next look, within
+# a poll or, during a trial, when the trial ends). Holding the lock (rebase or check under way): TERM,
+# which it takes when the check ends (editor never moved half way); it says so and does not wait.
+# Exit 0 when it stopped (or will stop) a land, 1 when none of BRANCH runs or the only one is past
+# its check, 2 on a usage error or outside a git repository. LAND_WITHDRAW_WAIT: seconds to wait for a queued land to end
+# (default 75: a trial lasts at most 60 s).
+# Known limit: a withdraw killed between taking the gate and sending TERM leaves the land running;
+# it runs its check and then stops at the gate (editor untouched), so the lock is held that long.
+withdraw() {
+	local want=$1 lock=${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock} p b r s list stopped=0 moving=0 w t
+	list=$(land_live) || { echo "land: --withdraw: not in a git repository" >&2; return 2; }
+	while IFS=$'\t' read -r p b r; do
+		[ "$b" = "$want" ] || continue
+		# The list was read before any wait below: each record is checked again just before it is acted on.
+		[ "$(land_rec_live "$r.who" 2>/dev/null)" = "$p"$'\t'"$want" ] || continue
+		s=$(cut -f2 "$r.who" 2>/dev/null)
+		if ! land_gate "$r.gate" withdraw; then
+			if [ "$(cat "$r.gate" 2>/dev/null)" = moving ]; then
+				echo "land: the land of $want (pid $p) is past its check and moving editor; it cannot be stopped" >&2
+				moving=$((moving + 1)); continue
+			fi
+			[ -e "$r.gate" ] || { echo "land: could not write $r.gate; the land of $want (pid $p) was not stopped" >&2; continue; }
+		fi
+		if [ "$(cat "$lock/pid" 2>/dev/null)" = "$p" ]; then
+			kill -TERM "$p" 2>/dev/null
+			echo "land: $want (pid $p) holds the check lock (rebase or check under way): it stops when the check ends; editor is not moved" >&2
+			stopped=$((stopped + 1)); continue
+		fi
+		# Only its own tickets: pid and start time as the record has them (lock_ticket_live's test), so a
+		# ticket of a later process that reuses the pid stays.
+		for t in $(ls "$lock.q" 2>/dev/null | LC_ALL=C grep -E "^[012][0-9]{19}\.$p\$"); do
+			[ "$(cat "$lock.q/$t" 2>/dev/null)" = "$s" ] && rm -f "$lock.q/$t"
+		done
+		kill -TERM "$p" 2>/dev/null
+		w=$((${LAND_WITHDRAW_WAIT:-75} * 10))
+		while [ $w -gt 0 ] && land_rec_live "$r.who" >/dev/null && [ "$(cat "$lock/pid" 2>/dev/null)" != "$p" ]; do
+			sleep 0.1; w=$((w - 1))
+		done
+		if ! land_rec_live "$r.who" >/dev/null; then
+			echo "land: withdrew $want (pid $p): its ticket is gone and it stopped" >&2
+		elif [ "$(cat "$lock/pid" 2>/dev/null)" = "$p" ]; then
+			echo "land: $want (pid $p) took the lock as it was withdrawn: it stops when the check ends; editor is not moved" >&2
+		else
+			echo "land: $want (pid $p): its ticket is gone and it has TERM; it stops when its trial ends; editor is not moved" >&2
+		fi
+		stopped=$((stopped + 1))
+	done <<<"$list"
+	[ $stopped -gt 0 ] && return 0
+	[ $moving -gt 0 ] || echo "land: no land of $want is running" >&2
+	return 1
+}
+case "${1-}" in
+--withdraw)
+	[ $# = 2 ] && [ -n "$2" ] || { echo "usage: scripts/land [BRANCH] | scripts/land --withdraw BRANCH" >&2; exit 2; }
+	withdraw "$2"; exit ;;
+-*) echo "usage: scripts/land [BRANCH] | scripts/land --withdraw BRANCH" >&2; exit 2 ;;
+esac
+[ $# -le 1 ] || { echo "usage: scripts/land [BRANCH] | scripts/land --withdraw BRANCH" >&2; exit 2; }
+branch=$(git symbolic-ref --short -q HEAD) || { echo "land: not on a branch" >&2; exit 2; }
+# A name given must be the branch checked out here (an agent once typed one name and landed another).
+if [ $# = 1 ] && [ "$1" != "$branch" ]; then
+	echo "land: you named $1, but this worktree has $branch checked out; nothing queued" >&2
+	exit 2
+fi
+case "$branch" in editor | main) echo "land: run it from your own branch, not $branch" >&2; exit 2 ;; esac
+top=$(git rev-parse --show-toplevel) || exit 2
+cd "$top" || exit 2
+if [ -n "$(git status --porcelain --untracked-files=no -- . ':(exclude)notes/CHECK.md')" ]; then
+	echo "land: uncommitted changes; commit them first" >&2
+	exit 2
+fi
+main=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
+bare=$(git -C "$main" config --bool core.bare 2>&1) || true
+if [ "$bare" != false ]; then
+	echo "land: the main checkout's core.bare is not false (git said: ${bare:-<empty>}); editor untouched" >&2
+	exit 2
+fi
+if [ "$(git -C "$main" symbolic-ref --short -q HEAD)" != editor ]; then
+	echo "land: the main checkout ($main) is not on editor" >&2
+	exit 2
+fi
+# Require the tracked stash hook on the main checkout once scripts/githooks is on editor
+# (checking $main lets the branch that introduces scripts/githooks land before install and
+# leaves scratch land tests that do not copy scripts/githooks unaffected).
+if [ -d "$main/scripts/githooks" ]; then
+	main_p=$(cd "$main" && pwd -P)
+	common_p=$(cd "$main_p" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+	want_hooks="$main_p/scripts/githooks"
+	got_hooks=$(git -C "$main_p" config --local --get core.hooksPath 2>/dev/null || true)
+	if [ "$got_hooks" != "$want_hooks" ] || [ ! -x "$want_hooks/reference-transaction" ]; then
+		echo "land: the stash hook is not installed (scripts/hooks install)" >&2
+		exit 2
+	fi
+	for _wf in "$common_p/config.worktree" "$common_p"/worktrees/*/config.worktree; do
+		[ -f "$_wf" ] || continue
+		if _wf_hooks=$(git config --file "$_wf" --get core.hooksPath 2>/dev/null); then
+			echo "land: $_wf sets core.hooksPath (${_wf_hooks:-<empty>}); unset it before landing" >&2
+			exit 2
+		fi
+	done
+fi
+
+lock="${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}" # one path machine-wide, whatever TMPDIR a worker has
+LOCK=$lock
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || exit 2 # the shared git dir
+# A land outlives its caller (front, 2026-12-08: callers' tool time limits killed waiting lands at
+# exactly 2 h and 40 min). It runs again in a session of its own (perl's setsid: macOS has no
+# setsid command), stdin closed, its output, pid and exit code in kaagaz-land-out/ (kept 7 days),
+# under a mktemp name of its own, so no other run reads them; this shell prints that output as it
+# comes and exits with its code. Killing this shell leaves the land running; it prints the land's
+# pid (kill PID stops it, and its ticket and lock go with it), also put in <branch>.<pid>.pid.
+# LAND_FOREGROUND=1 runs it in this process instead.
+if [ -z "${LAND_DETACHED:-}" ] && [ "${LAND_FOREGROUND:-}" != 1 ]; then
+	o="$common/kaagaz-land-out"
+	{ mkdir -p "$o" && [ -w "$o" ]; } 2>/dev/null || { echo "land: cannot write $o; nothing was started" >&2; exit 2; }
+	find "$o" -type f -mtime +7 -delete 2>/dev/null
+	o=$(mktemp "$o/${branch//\//_}.$$.XXXXXX") || exit 2; f1=0 f2=0 pid="" n=0 t0=$(date +%s)
+	# perl: a first fork returns to this shell at once; the second, in the new session, runs land
+	# while its parent writes the land's pid and, when it ends, its exit code (a signal: 128 + it).
+	LAND_DETACHED=1 LAND_OUT=$o perl -MPOSIX -e '
+		my $o = shift;
+		$SIG{$_} = "DEFAULT" for qw(INT TERM HUP QUIT);
+		exit 0 if fork;
+		POSIX::setsid();
+		my $p = fork;
+		exit 1 unless defined $p;
+		if (!$p) { open(STDOUT, ">", "$o.out") && open(STDERR, ">", "$o.err") or exit 127; exec @ARGV; exit 127 }
+		sub put { open(my $f, ">", "$o.$_[0].t") or return; print $f "$_[1]\n"; close $f; rename "$o.$_[0].t", "$o.$_[0]" }
+		put("pid", $p);
+		waitpid($p, 0);
+		put("rc", $? & 127 ? 128 + ($? & 127) : $? >> 8);' "$o" "$self" "$@" </dev/null >/dev/null 2>&1 ||
+		{ echo "land: could not start the detached land (perl)" >&2; exit 2; }
+	flush() { # what the land wrote since the last look, each stream to its own
+		local n
+		n=$({ wc -c <"$o.out"; } 2>/dev/null | tr -d ' '); [ "${n:-0}" -gt $f1 ] && { tail -c +$((f1 + 1)) "$o.out" | head -c $((n - f1)); f1=$n; }
+		n=$({ wc -c <"$o.err"; } 2>/dev/null | tr -d ' '); [ "${n:-0}" -gt $f2 ] && { tail -c +$((f2 + 1)) "$o.err" | head -c $((n - f2)) >&2; f2=$n; }
+	}
+	while ! rc=$(cat "$o.rc" 2>/dev/null) || [ -z "$rc" ]; do # read once: written whole (rename)
+		if [ -z "$pid" ]; then
+			pid=$(cat "$o.pid" 2>/dev/null)
+			if [ -n "$pid" ]; then
+				echo "$pid" >"${o%.*}.pid"
+				echo "land: running detached as pid $pid, so it outlives this shell (kill $pid or scripts/land --withdraw $branch stops it); its output and exit code: $o.out .err .rc" >&2
+			else
+				[ $(($(date +%s) - t0)) -lt 10 ] || { echo "land: the detached land did not start ($o.pid not written in 10 s)" >&2; exit 2; }
+			fi
+		fi
+		flush
+		if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+			for k in 1 2 3 4 5 6 7 8 9 10; do [ -s "$o.rc" ] && break; sleep 0.1; done # perl writes .rc just after
+			[ -s "$o.rc" ] || { flush; echo "land: pid $pid ended without writing its exit code to $o.rc" >&2; exit 1; }
+		fi
+		n=$((n + 1))
+		if [ $n -lt 40 ]; then sleep 0.05; else sleep 0.5; fi # quick for a land that fails fast
+	done
+	flush
+	exit "$rc"
+fi
+unset LAND_DETACHED # here the land runs; its check, scans and every child start as from a shell
+# This land's record (land_rec_dir above): beside its output when detached, else a name of its own.
+rec=${LAND_OUT:-}
+unset LAND_OUT
+rec_own=""
+if [ -z "$rec" ] && mkdir -p "$common/kaagaz-land-out" 2>/dev/null; then
+	rec=$(mktemp "$common/kaagaz-land-out/${branch//\//_}.$$.XXXXXX" 2>/dev/null) && rec_own=1 || rec=""
+fi
+# rec_clean: this land's record goes when it ends (the EXIT traps below; after a landing, at the
+# housekeeping); the base name too when it made it (a detached land's caller keeps its own .out
+# .err .pid .rc). Never its .gate: removed, it would open the one-shot gate again to a withdraw
+# already under way after editor moved; gates (one per run) and a SIGKILLed land's record go in
+# the 7-day sweep above (a dead pid's record is never trusted meanwhile).
+rec_clean() { [ -z "$rec" ] || rm -f "$rec.who" ${rec_own:+"$rec"} 2>/dev/null; }
+trap 'rec_clean' EXIT
+if [ -n "$rec" ]; then
+	{ printf '%s\t%s\t%s\t%s\n' $$ "$(LC_ALL=C TZ=UTC ps -o lstart= -p $$)" "$branch" "$(LC_ALL=C ps -o command= -p $$)" >"$rec.who.t" &&
+		mv -f "$rec.who.t" "$rec.who"; } 2>/dev/null || { rm -f "$rec.who.t" 2>/dev/null; rec=""; }
+fi
+# One line per failed check or rebase conflict, in a log beside the landed record in the shared
+# git dir (durable, machine-wide for this repo, not in the work tree; $TMPDIR is cleaned by macOS): scripts/scorecard counts failing tests from it. Tab-separated: ISO time, kind
+# (check | notes: the short check failed | conflict | nextrows | testedits), branch, editor tip, 1-min load average, failing tests as "pkg:Test"
+# comma-joined ("-" when none), taken from the check's "what failed" block and any
+# "scans: NAME FAIL" line. One append of one line; a failure to write only warns.
+faillog="${KAAGAZ_LAND_LOG:-$common/kaagaz-land-failures.log}"
+failed_names() { # failed_names FILE
+	awk '
+		/^what failed/ { f = 1; next }
+		/^first failure:/ { f = 0 }
+		f && /^  [^ +]/ { line = substr($0, 3); p = line; sub(/: .*/, "", p); rest = line; sub(/^[^:]*: /, "", rest)
+			n = split(rest, a, ", "); for (i = 1; i <= n; i++) printf "%s%s:%s", (c++ ? "," : ""), p, a[i] }
+		/^scans: .* FAIL/ { printf "%s%s", (c++ ? "," : ""), "scans:" $2 }
+	' "$1" 2>/dev/null | cut -c1-2000
+}
+log_failure() { # log_failure KIND [LOGFILE]
+	local names=- load line
+	run_end=$1
+	[ -n "${2:-}" ] && names=$(failed_names "$2")
+	[ -n "$names" ] || names=-
+	load=$(uptime 2>/dev/null | sed 's/.*load averages*: *//' | awk '{gsub(",", "", $1); print $1}')
+	line=$(printf '%s\t%s\t%s\t%s\tload=%s\t%s' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" "$branch" "$(git rev-parse --short editor 2>/dev/null)" "${load:-?}" "$names")
+	printf '%s\n' "$line" >>"$faillog" 2>/dev/null || echo "land: warning: could not write the failure log $faillog" >&2
+}
+# One line per land run, failed or not, in kaagaz-land-runs.log beside the failure log, so the
+# land rate and wall time are counted rather than guessed (machinery lead, 2026-12-07).
+# Tab-separated: start (ISO), end (ISO), branch, outcome (landed | check | notes | conflict | nextrows |
+# moved | stopped), seconds waiting for the lock, seconds from the lock to the end, check tries run.
+# "moved": the branch moved during the land, so it did not land. "stopped" is any other exit (a
+# commit that failed, editor moving three times, the main checkout off editor, a signal).
+# A run that took the notes-only path has an eighth field, "notes" (landed or not); a check that
+# stopped after its first failure (scripts/check: the rest of the tier did not run) has
+# "stopped after first failure" there instead.
+# Other holders of the lock add lines that are not lands (scripts/landrate skips them): a bare
+# scripts/check fast (six fields, "check-direct" third), scripts/bprobe, scripts/tidy, scripts/fulltier
+# and scripts/review-speed (seven, "probe", "tidy", "full" or "speed" third; lock.sh's lock_runline),
+# and scripts/btest ("btest", under its own lock).
+# One append at exit; a failure to write only warns.
+# The log is also in git: a landing's CHECK commit sets notes/land-runs.log to editor's copy, then
+# the shared log's lines editor lacks (failed runs since the last landing; a line whose local write
+# failed), then its own line; the shared log becomes that file too (runs_merge below). A line is
+# never in it twice, and nothing in git or the shared log is dropped. Land refuses a branch whose
+# own change touches the file, so the branch's copy is never used; a branch that took its change
+# back still rebases cleanly (merge=kaagaz-landruns in .gitattributes: land's rebase keeps editor's).
+runlog="${KAAGAZ_LAND_RUNS:-$(dirname "$faillog")/kaagaz-land-runs.log}"
+run_start=$(date +%s) run_end=stopped run_locked="" checks=0 tier=fast ff=""
+run_line() { # run_line OUTCOME: this run's line, ending now
+	local now t0 t=""
+	now=$(date +%s)
+	[ "$tier" = notes ] && t=$'\tnotes'
+	[ -n "$ff" ] && t=$'\tstopped after first failure'
+	t0=${run_locked:-$now}
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n' "$(date -r "$run_start" +%Y-%m-%dT%H:%M:%S%z)" "$(date -r "$now" +%Y-%m-%dT%H:%M:%S%z)" \
+		"$branch" "$1" "$((t0 - run_start))" "$((now - t0))" "$checks" "$t"
+}
+log_run() {
+	run_line "$run_end" 2>/dev/null >>"$runlog" || echo "land: warning: could not write the run log $runlog" >&2
+}
+runs_merge() { # runs_merge A B: A, then B's lines A lacks, in order, each line once (B may be missing)
+	if [ -e "$2" ]; then awk '!($0 in s) { s[$0] = 1; print }' "$1" "$2"; else cat "$1"; fi
+}
+# The trial (machinery, 2026-12-08: 205 min of waiting ended in three one-second rebase conflicts,
+# 58 min in a nextrows refusal). While it waits, at its first look and again whenever editor's tip
+# or the branch's moves, land rebases the branch's tip onto editor's as the real step does (same
+# command, merge driver and .gitattributes) in a throwaway detached worktree under $TMPDIR, removed
+# after (never the branch, the land tree or the caller's worktree), then runs nextrows and
+# testedits there. A refusal the real step would make ends the land at once: the same lines, then
+# "found while waiting", the ticket gone, the same failure and run log lines. The real steps under
+# the lock still run. It refuses only what it judged: a worktree that cannot be made, a rebase that
+# stops with no conflicted file, a check that exits other than 1 let it wait on.
+# Its git runs with no hooks (core.hooksPath=/dev/null: none fires, none can block, and the
+# reference-transaction stash guard is not needed: the trial updates no ref but its own worktree's
+# HEAD and makes no stash), no signing, no rerere, no terminal prompt, stdin /dev/null. It runs in
+# the foreground under perl's alarm, at most 60 s (LAND_TRIAL_SECS: a test hook); past that it
+# counts as not run (land waits on), and what it started may run on until it ends by itself.
+# land removes its worktree and directory after it, and the EXIT trap does if land stops in one.
+# Known open (round 3): a signal that comes during a trial takes effect when the trial ends (within
+# 60 s, mostly about 1 s), the ticket held meanwhile. Not tried: the land-runs.log refusal and
+# clockscan. Known limit: a land killed with SIGKILL during a trial leaves its kaagaz-land-trial.*
+# directory in $TMPDIR and its registration (git worktree remove -f -f PATH removes both).
+trial_key="" trial_kind="" trial_dir=""
+trial_clean() { # remove the trial's worktree and directory, if one is set
+	[ -n "$trial_dir" ] || return 0
+	git -C "$top" -c core.hooksPath=/dev/null worktree remove -f -f "$trial_dir/w" >/dev/null 2>&1
+	rm -rf "$trial_dir"
+	git -C "$top" -c core.hooksPath=/dev/null worktree prune >/dev/null 2>&1
+	trial_dir=""
+}
+trial_run() { # trial_run EDITOR BRANCHTIP DIR BRANCH: the trial itself, in a bash of its own; exit 10/11/12 when refused
+	local e=$1 b=$2 d=$3 branch=$4 f o
+	export GIT_TERMINAL_PROMPT=0
+	g() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c tag.gpgsign=false -c rerere.enabled=false "$@"; }
+	g worktree add -q --detach "$d/w" "$b" >/dev/null 2>&1 && cd "$d/w" || exit 0
+	if ! g -c merge.kaagaz-landruns.driver=true rebase -q --no-update-refs "$e" >/dev/null 2>&1; then
+		f=$(git diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
+		g rebase --abort >/dev/null 2>&1
+		[ -n "$f" ] || exit 0
+		echo "land: $branch conflicts with editor ($(git rev-parse --short "$e")); your branch is as it was: rebase by hand, then run again" >&2
+		echo "land: conflicting files: $f" >&2
+		exit 10
+	fi
+	f=$(nextrows_how "$e")
+	case $f in
+	run)
+		o=$(NEXTROWS_LANDING=$branch KAAGAZ_LAND_TIER=$(notesonly "$e" && echo notes || echo fast) scripts/nextrows check "$e" HEAD 2>&1)
+		[ $? != 1 ] || { printf '%s\n' "$o" >&2; echo "land: a NEXT.md row lacks its builder or reviewer model, or notes ride with code; editor untouched" >&2; exit 11; }
+		;;
+	absent) ;; # said by the land itself, once
+	*) echo "land: $f; editor untouched" >&2; exit 11 ;;
+	esac
+	if [ -x scripts/testedits ]; then
+		o=$(scripts/testedits "$e" HEAD 2>&1)
+		[ $? != 1 ] || { printf '%s\n' "$o" >&2; echo "land: edited or skipped tests are not named in the NEXT.md LANDED row; editor untouched" >&2; exit 12; }
+	fi
+	exit 0
+}
+trial() { # false when refused: trial_kind is conflict, nextrows or testedits, its lines printed
+	local e b rc
+	e=$(git rev-parse -q --verify editor) && b=$(git rev-parse -q --verify "refs/heads/$branch") || return 0
+	[ "$e $b" != "$trial_key" ] || return 0
+	trial_key="$e $b"
+	trial_dir=$(mktemp -d "${TMPDIR:-/tmp}/kaagaz-land-trial.XXXXXX") || { trial_dir=""; return 0; }
+	perl -e 'alarm shift; exec @ARGV' "${LAND_TRIAL_SECS:-60}" "$BASH" -c "$(declare -f notesonly nextrows_how trial_run); trial_run \"\$@\"" trial "$e" "$b" "$trial_dir" "$branch" </dev/null
+	rc=$?
+	trial_clean
+	case $rc in 10) trial_kind=conflict ;; 11) trial_kind=nextrows ;; 12) trial_kind=testedits ;; *) return 0 ;; esac
+	echo "land: found while waiting: fix and run again" >&2
+	return 1
+}
+# nextrows_how EDITOR: how this tree (the branch, rebased) stands for scripts/nextrows: "run" when it
+# is executable; "absent" when it is not here and EDITOR (the commit landed onto) has none either
+# (the public tree keeps it out; scripts/internal/absent.sh); otherwise the reason to refuse, so a
+# nextrows that is there but cannot run never skips the row check.
+nextrows_how() {
+	if [ -x scripts/nextrows ]; then
+		echo run
+	elif [ -e scripts/nextrows ] || [ -L scripts/nextrows ]; then
+		echo "scripts/nextrows is not executable"
+	elif git cat-file -e "$1:scripts/nextrows" 2>/dev/null; then
+		echo "scripts/nextrows is not here, though editor has it"
+	else
+		echo absent
+	fi
+}
+# notesonly BASE [TIP]: TIP (HEAD: in the land tree) changes files under notes/ and nothing else, the whole
+# range deciding, renames as a delete and an add: no symlink or submodule, not notes/CHECK.md (the
+# check's own output), not notes/linux-known-reds.txt (scans' linuxsweep self-test copies it; 34 s)
+# and no file Go builds from (*.go, go.mod, cgo and assembly sources: the
+# module has a package under notes/).
+# No Go test is needed: every file a Go test reads under notes/ is a .go or go.mod file (Go's cached
+# test logs, 2026-12-07), and those take check fast.
+notesonly() {
+	[ -n "$(git diff --no-renames --name-only "$1" "${2:-HEAD}")" ] &&
+		! git diff --no-renames --raw "$1" "${2:-HEAD}" | awk '$1 ~ /^:(120000|160000)$/ || $2 ~ /^(120000|160000)$/ { f = 1 } END { exit !f }' &&
+		git diff --no-renames --name-only -z "$1" "${2:-HEAD}" | while IFS= read -r -d '' p; do
+			case $p in
+			notes/CHECK.md | notes/linux-known-reds.txt | */go.mod | */go.sum | */go.work* | *.go | *.[csShSmfF] | *.sx | *.cc | *.cpp | *.cxx | *.hh | *.hpp | *.hxx | *.f90 | *.for | *.syso | *.swig*) exit 1 ;;
+			notes/?*) ;;
+			*) exit 1 ;;
+			esac
+		done
+}
+# Worktree count: one line on stderr, before land queues, when `git worktree list` has more than 100
+# entries, naming the three biggest owners. The owner is the branch's prefix up to its first '/'
+# ("t3/", "rv/", "mach/": the lead or tool that made it); path folders group nothing (one per agent
+# session). -z keeps a path with a newline whole; perl -C0 compares bytes whatever the locale or
+# PERL_UNICODE says. pipefail: no count from part of a list. ~0.05 s at 300.
+wt_warn() {
+	local line
+	line=$(set -o pipefail; git worktree list --porcelain -z 2>/dev/null | perl -C0 -0777 -ne '
+		my (%c, $n);
+		for my $r (split /\0\0/) {
+			next unless $r =~ /^worktree /;
+			$n++;
+			my $o = "(detached)";
+			if ($r =~ m{\0branch refs/heads/([^\0]*)}) { $o = $1 =~ m{^([^/]*)/} ? "$1/" : "(no prefix)" }
+			elsif ($r =~ /\0branch /) { $o = "(no prefix)" }
+			$c{$o}++;
+		}
+		exit unless $n > 100;
+		my @t = sort { $c{$b} <=> $c{$a} || $a cmp $b } keys %c;
+		splice @t, 3;
+		print "land: $n worktrees (over 100): ", join(", ", map { "$_ $c{$_}" } @t), "; remove your stale ones\n";
+	' 2>/dev/null) || return 0
+	[ -z "$line" ] || printf '%s\n' "$line" >&2
+}
+wt_warn
+# The lock is taken in queue order (scripts/internal/lock.sh), by class, then arrival, and never
+# during a check: 0, a branch the front marked first (a line of notes/LAND-FIRST as editor has it,
+# so no branch marks itself; read again at each look while it waits; the landing's commit removes
+# the line); 1, a branch that changes only notes since editor (notesonly on its own commits: seconds
+# of lock); 2, the rest.
+# A waiter stopped by INT, TERM or HUP removes its ticket (the EXIT trap). LAND_LOCK_POLL: seconds
+# between looks (a test hook).
+klass=2
+mb=$(git merge-base editor "refs/heads/$branch" 2>/dev/null) && notesonly "$mb" "refs/heads/$branch" && klass=1
+# LAND-FIRST's names: one branch per line; CRs, blanks around a name, blank lines and # lines ignored.
+lf_names() { tr -d '\r' | awk '{ sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") } $0 != "" && !/^#/'; }
+marked() { git show editor:notes/LAND-FIRST 2>/dev/null | lf_names | grep -qxF -- "$branch"; } # editor's copy, never the branch's
+lf_pid() { # lf_pid BRANCH: the patch id of BRANCH's change since editor; false when there is none
+	local mb p
+	git rev-parse -q --verify "refs/heads/$1" >/dev/null && mb=$(git merge-base editor "refs/heads/$1" 2>/dev/null) || return 1
+	p=$(git diff --no-ext-diff "$mb" "refs/heads/$1" 2>/dev/null | git patch-id --stable 2>/dev/null | cut -d' ' -f1)
+	[ -n "$p" ] && printf '%s\n' "$p"
+}
+# LAND-FIRST's warnings (stderr, never a failure), once, when this land has queued: a marked name
+# with no land of it queued or running (a stale line, or a branch queued under another name); a
+# queued or running land, not marked, whose change since editor is a marked branch's (patch id: a
+# misnamed copy). Queued or running: land_live, the lands' own records (this land's included); a land
+# started by a land older than the records is not seen.
+lf_warn() {
+	local names live n y py pids=""
+	names=$(git show editor:notes/LAND-FIRST 2>/dev/null | lf_names)
+	[ -n "$names" ] || return 0
+	live=$({ land_live || :; } | cut -f2 | LC_ALL=C sort -u)
+	while IFS= read -r n; do
+		printf '%s\n' "$live" | grep -qxF -- "$n" ||
+			echo "land: warning: notes/LAND-FIRST marks $n, but no land of $n is queued or running" >&2
+		py=$(lf_pid "$n") && pids="$pids$py $n"$'\n'
+	done <<<"$names"
+	[ -n "$pids" ] || return 0
+	while IFS= read -r y; do
+		[ -n "$y" ] && ! printf '%s\n' "$names" | grep -qxF -- "$y" && py=$(lf_pid "$y") || continue
+		printf '%s' "$pids" | while read -r p n; do
+			[ "$p" != "$py" ] || echo "land: warning: $y, queued or running, has the same change as $n, which notes/LAND-FIRST marks: a misnamed copy? (mark $y, or land $n)" >&2
+		done
+	done <<<"$live"
+}
+marked && klass=0
+wait_lock() {
+	local waited=0
+	while ! lock_take; do
+		trial || { log_failure "$trial_kind"; exit 1; } # the EXIT trap drops the ticket
+		[ $((waited % 120)) = 0 ] && echo "land: waiting for the check lock (pid $(cat "$lock/pid" 2>/dev/null || echo '?'); $(ls "$lock.q" 2>/dev/null |
+			LC_ALL=C grep "^[012]" | LC_ALL=C sort | awk -v t="${LOCK_TICKET##*/}" '$0 == t { print NR - 1; f = 1; exit } END { if (!f) print "?" }') ahead in the queue)" >&2
+		sleep "${LAND_LOCK_POLL:-5}"
+		waited=$((waited + 5))
+		# Marked first while it waits: class 0 at its first arrival (lock_queue writes the new ticket
+		# before the old one goes). One way only: a line taken off later does not move it back.
+		if [ $klass != 0 ] && marked && lock_queue 0; then # a ticket that could not be written: tried again next look
+			klass=0
+			echo "land: $branch is marked first (notes/LAND-FIRST); next in the queue" >&2
+		fi
+	done
+}
+trap 'trap "" INT TERM HUP; trial_clean; log_run; lock_unqueue; rec_clean' EXIT # a second signal cannot cut it short
+trap 'exit 130' INT TERM HUP
+. "$top/scripts/internal/lock.sh"
+lock_queue $klass # once: the re-queue below makes its own ticket before it gives the lock back
+# One "queued" line now, in the queue log beside the run log (kaagaz-land-queue.log; with
+# KAAGAZ_LAND_RUNS, beside that file), so the queue can be read back: lock_runline's seven fields,
+# "queued" third, its branch, "class C, arrival A, pid P" (A: the ticket's arrival). Not in the run
+# log (its readers take every line there as a run's end) and not in git (a commit at queue time is
+# not made).
+queuelog="$(dirname "$runlog")/kaagaz-land-queue.log"
+qt=$(date +%s)
+! declare -F lock_runline >/dev/null || KAAGAZ_LAND_RUNS=$queuelog lock_runline queued "class $klass, arrival ${LOCK_ARRIVAL:-?}, pid $$" "$qt" "$qt" # a branch's older lock.sh may lack it
+lf_warn
+wait_lock
+trap 'trap "" INT TERM HUP; trial_clean; log_run; lock_drop; lock_unqueue; rec_clean' EXIT # trial_clean: the re-queue below waits with trials
+trap 'exit 130' INT TERM HUP # the EXIT trap writes the run line, then drops the lock
+
+# What lands is the branch's commit now, rebased and checked, never a later tip: the steps below
+# use this pinned sha, in the land tree, and the branch moves only by compare-and-swap from it.
+orig=$(git rev-parse "refs/heads/$branch") || exit 1
+# A commit made while it waited as notes-only can make it a full check: then it gives the lock back
+# and waits again as class 2, in its first arrival's place (its ticket made before the lock goes).
+if [ $klass = 1 ] && ! { mb=$(git merge-base editor "$orig") && notesonly "$mb" "$orig"; }; then
+	echo "land: $branch is no longer notes-only; back in the queue as a full check" >&2
+	klass=2
+	lock_queue $klass
+	lock_drop
+	wait_lock
+	orig=$(git rev-parse "refs/heads/$branch") || exit 1
+fi
+run_locked=$(date +%s)
+short() { git rev-parse --short "$1" 2>/dev/null; }
+# The land tree is kept between lands, not made afresh: Go's test cache keys each file a test
+# opens by path and mtime, so a fresh checkout re-runs every test that reads testdata (measured
+# 2026-12-07; check fast takes about half its packages from the cache). prep sets it to exactly
+# $orig whatever a killed land left there (a rebase under way, changed, new or ignored files),
+# makes it again if that fails, and is false unless HEAD is $orig and git status shows nothing.
+# It sits beside the main checkout, out of the git dir (KAAGAZ_LAND_TREE: elsewhere, for
+# self-tests). Its git commands run, and it is removed, only while it is a worktree of this
+# repository (ours): in any other directory git would act on whatever repository encloses it,
+# so anything else at that path is left alone and land stops.
+lt="${KAAGAZ_LAND_TREE:-$(dirname "$main")/$(basename "$main")-land-tree}"
+# The land tree is ours only if the path itself (not a symlink) is a worktree of this repository
+# registered at exactly this path: a symlink to someone's worktree must never be reset or cleaned.
+ours() { [ ! -L "$lt" ] && [ -f "$lt/.git" ] && [ "$(cd "$lt" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" = "$common" ] &&
+	git worktree list --porcelain | grep -qxF "worktree $(cd "$lt" && pwd -P)" &&
+	[ "$(git -C "$lt" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$lt" && pwd -P)" ] &&
+	[ "$(cat "$(git -C "$lt" rev-parse --absolute-git-dir 2>/dev/null)/gitdir" 2>/dev/null)" = "$(cd "$lt" && pwd -P)/.git" ]; } # its gitdir names it back
+prep() {
+	if ours; then
+		git -C "$lt" rebase --quit >/dev/null 2>&1
+		git -C "$lt" checkout -q -f --detach "$orig" >/dev/null 2>&1 && git -C "$lt" clean -qffdx >/dev/null 2>&1
+	else false; fi || {
+		if ours; then git worktree remove --force "$lt" >/dev/null 2>&1; chmod -R u+w "$lt" 2>/dev/null; rm -rf "$lt"; fi
+		# -f: replaces this path's own stale registration (deleted directory), no other worktree's
+		[ -e "$lt" ] || git worktree add -f -q --detach "$lt" "$orig" >/dev/null 2>&1
+	}
+	ours && [ "$(git -C "$lt" rev-parse HEAD 2>/dev/null)" = "$orig" ] &&
+		[ -z "$(git -C "$lt" status --porcelain --ignored --untracked-files=all 2>&1)" ]
+}
+# adopt SHA: move the branch from $orig to SHA only if it is still at $orig (false if it moved),
+# then bring the worktree that has it checked out from $orig's files to SHA's by git checkout's
+# two-way rules: an uncommitted change to a file SHA does not change is kept; one to a file SHA
+# changes leaves every file as it was, and a warning says so. Its notes/CHECK.md (the check's
+# own output) is reset first, as land always has.
+adopt() {
+	local wt
+	git update-ref -m "scripts/land" "refs/heads/$branch" "$1" "$orig" 2>/dev/null || return 1
+	wt=$(git worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree /{w = substr($0, 10)} $0 == b {print w; exit}')
+	[ -n "$wt" ] || return 0
+	git -C "$wt" checkout -q -- notes/CHECK.md 2>/dev/null
+	git -C "$wt" update-index -q --refresh >/dev/null 2>&1
+	git -C "$wt" read-tree -m -u "$orig" "$1" 2>/dev/null ||
+		echo "land: warning: $wt has uncommitted changes to files the landing changed, so its files were left as they were (its branch is now $(short "$1")): save the changes, then git reset --hard there" >&2
+	return 0
+}
+# The short check, in the land tree: what check fast runs that reads notes/ (merge-conflict
+# markers, scripts/rulings check, nowcheck, retired, dropcheck's Go blocks in *.md; the NEXT.md
+# rows had scripts/nextrows above). On a pass, the "notes" section of notes/CHECK.md (one row,
+# replaced each time). Failures print as check fast's do (failure log).
+notescheck() {
+	local r=0 t0 n
+	t0=$(date +%s)
+	if git grep -nIE '^(<<<<<<< |=======$|>>>>>>> )' -- notes ':!**/testdata/**'; then echo "scans: markers FAIL"; r=1; fi
+	for n in "rulings check" nowcheck retired; do
+		[ -x "scripts/${n%% *}" ] || continue
+		scripts/$n || { echo "scans: ${n%% *} FAIL"; r=1; }
+	done
+	[ -f scripts/dropcheck/main.go ] && { go run ./scripts/dropcheck || { echo "scans: dropcheck FAIL"; r=1; }; }
+	[ $r = 0 ] || return 1
+	{ awk '/^## /{ p = ($0 == "## notes") } !p { a[n++] = $0 } END { while (n > 0 && a[n-1] == "") n--; for (i = 0; i < n; i++) print a[i] }' notes/CHECK.md 2>/dev/null
+		printf '\n## notes\n\n| commit | result | wall time | when | load |\n|---|---|---|---|---|\n| %s | PASS notes-only (short check, no Go build) | %s s | %s | %s |\n' \
+			"$(git rev-parse --short HEAD)" $(($(date +%s) - t0)) "$(date '+%Y-%m-%d %H:%M')" "$(uptime | sed 's/.*load averages*: //')"
+	} >"$lock/CHECK.md" && mv -f "$lock/CHECK.md" notes/CHECK.md
+}
+try=0
+while :; do
+	try=$((try + 1))
+	base=$(git rev-parse editor)
+	prep || { echo "land: could not set the land tree $lt to $(short "$orig") (anything there that is not a worktree of this repository is left alone: move it away); editor untouched" >&2; exit 1; }
+	cd "$lt" || exit 1
+	mb=$(git merge-base "$base" "$orig") && git diff --quiet "$mb" "$orig" -- notes/land-runs.log || {
+		if git cat-file -e "${mb:-editor}:notes/land-runs.log" 2>/dev/null; then undo="git checkout $(short "${mb:-editor}") -- notes/land-runs.log"; else undo="git rm notes/land-runs.log"; fi
+		echo "land: $branch changes notes/land-runs.log, which only land writes; editor untouched: $undo, commit, run again" >&2
+		exit 1
+	}
+	if ! git -c merge.kaagaz-landruns.driver=true rebase -q "$base" >/dev/null 2>&1; then
+		git rebase --abort >/dev/null 2>&1
+		log_failure conflict
+		echo "land: $branch conflicts with editor ($(short "$base")); your branch is as it was: rebase by hand, then run again" >&2
+		exit 1
+	fi
+	# Which standing notes still name what this branch removes: a report to the lander, never a
+	# failure (front, 2026-11-26).
+	[ -x scripts/died ] && { scripts/died "$base" HEAD || true; }
+	# NEXT.md rows this landing adds or changes (LANDED, IN REVIEW) name builder and reviewer
+	# (house rule 2026-11-26). Text only, so it runs before the check and fails in a moment.
+	how=$(nextrows_how "$base")
+	if [ "$how" = absent ]; then
+		echo "land: scripts/nextrows is not in this tree, nor on editor: NEXT.md rows not checked" >&2
+	elif [ "$how" != run ] || ! NEXTROWS_LANDING=$branch KAAGAZ_LAND_TIER=$(notesonly "$base" && echo notes || echo fast) scripts/nextrows check "$base" HEAD; then
+		log_failure nextrows # a land try too, though no check ran: counted with the rest
+		adopt "$(git rev-parse HEAD)" || echo "land: $branch moved during the land and was left as it was" >&2
+		if [ "$how" = run ]; then
+			echo "land: a NEXT.md row lacks its builder or reviewer model, or notes ride with code; editor untouched" >&2
+		else
+			echo "land: $how; editor untouched" >&2
+		fi
+		exit 1
+	fi
+	if [ -x scripts/testedits ] && ! scripts/testedits "$base" HEAD; then
+		log_failure testedits
+		echo "land: edited or skipped tests are not named in the NEXT.md LANDED row; editor untouched" >&2
+		exit 1
+	fi
+	# A test that asserts on wall-clock time belongs in scripts/check.serial; a missing line
+	# failed 16 of 89 land tries (2026-12-03..05), each one a whole check. clockscan -add puts
+	# the line in (seconds, on the rebased tree) and land commits it, saying so. The land tree
+	# holds the commit's files only, so an untracked test file gets no line. If the scan itself
+	# cannot run, the check's own scan reports it. A failed commit stops the landing (fail
+	# closed): editor and the branch untouched.
+	if [ -f scripts/clockscan/main.go ] && [ -f scripts/check.serial ]; then
+		go run ./scripts/clockscan -add >"$lock/clockscan.out" 2>&1 || git checkout -q -- scripts/check.serial
+		if ! git diff --quiet -- scripts/check.serial; then
+			if ! { git add scripts/check.serial &&
+				git commit -q -m "scripts/check.serial: wall-clock tests clockscan found, added by scripts/land" -m "$(grep 'added `' "$lock/clockscan.out" | sed 's/^[^ ]*: //' | cut -c1-200)"; }; then
+				echo "land: could not commit the check.serial line(s) clockscan found; editor untouched" >&2
+				exit 1
+			fi
+			grep 'added `' "$lock/clockscan.out" | sed 's/^/land: /' >&2
+		fi
+	fi
+	checked=$(git rev-parse HEAD)
+	if [ -n "$(git status --porcelain --ignored --untracked-files=all 2>&1)" ]; then
+		echo "land: the land tree is not exactly $(short "$checked") before the check; editor untouched: $(git status --porcelain --ignored --untracked-files=all 2>&1 | head -3 | tr '\n' ' ')" >&2
+		exit 1
+	fi
+	tier=fast kind=check what=check
+	notesonly "$base" && tier=notes kind=notes what="notes-only check"
+	echo "land: checking $branch on editor $(short "$base") (try $try, $tier)" >&2
+	checks=$((checks + 1))
+	if [ $tier = notes ]; then notescheck; else CHECK_LOCKED=1 scripts/check fast; fi >"$lock/check.log" 2>&1
+	rc=$?
+	if [ $rc -ne 0 ]; then
+		keep="${TMPDIR:-/tmp}/kaagaz-land-${branch//\//_}-$$.log"
+		cp "$lock/check.log" "$keep" 2>/dev/null
+		[ $kind = check ] && grep -q '^stopped after first failure' "$keep" && ff=1
+		log_failure $kind "$keep"
+		adopt "$checked" || echo "land: $branch moved during the land and was left as it was" >&2
+		echo "land: $what FAILED; editor untouched; log: $keep" >&2
+		grep -A8 -E 'what failed|^scans: .* FAIL|^stopped after first failure' "$keep" | cut -c1-300 >&2
+		[ $kind = check ] && echo "land: before it queues, a branch should pass scripts/btest on the packages it touches" >&2
+		exit 1
+	fi
+	# The CHECK.md row's commit is made from the checked commit by name (a private index and
+	# commit-tree, no hooks), so nothing committed in the land tree after the check can be in it.
+	# It also sets notes/land-runs.log (above): editor's copy at $base, the shared log's lines it
+	# lacks, this run's line (the shared log gets them only once editor has them; any other exit
+	# writes its own line instead). An unreadable shared log adds only this run's line.
+	idx="$lock/land.index" rl="$lock/land-runs.log" lf=""
+	# A branch the front marked first comes off notes/LAND-FIRST in its landing's commit: the
+	# checked commit's copy (the rebase merged editor's and the branch's three ways, under the lock,
+	# again if editor moved), less each line that is this branch's name (lf_names: CRs dropped,
+	# blanks around it ignored). The front marks and unmarks through its own branch, so a branch's
+	# change to the file lands with it.
+	if git show "$checked:notes/LAND-FIRST" 2>/dev/null | lf_names | grep -qxF -- "$branch"; then
+		lf=$(git show "$checked:notes/LAND-FIRST" | tr -d '\r' | awk -v b="$branch" '{ t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t) } (t "") != (b "")' | git hash-object -w --stdin) ||
+			{ echo "land: could not write notes/LAND-FIRST without $branch; editor untouched" >&2; exit 1; }
+	fi
+	if ! { { ! git cat-file -e "$base:notes/land-runs.log" 2>/dev/null || git show "$base:notes/land-runs.log"; } >"$rl.ed" &&
+		{ { runs_merge "$rl.ed" "$runlog" 2>/dev/null && run_line landed; } >"$rl" ||
+			{ echo "land: warning: could not read the run log $runlog; notes/land-runs.log is editor's copy and this run's line" >&2; { cat "$rl.ed" && run_line landed; } >"$rl"; }; } &&
+		rm -f "$idx" && GIT_INDEX_FILE="$idx" git read-tree "$checked" &&
+		{ git diff --quiet -- notes/CHECK.md || GIT_INDEX_FILE="$idx" git update-index --add -- notes/CHECK.md; } &&
+		GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$(git hash-object -w "$rl"),notes/land-runs.log" &&
+		{ [ -z "$lf" ] || GIT_INDEX_FILE="$idx" git update-index --cacheinfo "100644,$lf,notes/LAND-FIRST"; } &&
+		tree=$(GIT_INDEX_FILE="$idx" git write-tree) && new=$checked &&
+		{ [ "$tree" = "$(git rev-parse "$checked^{tree}")" ] ||
+			new=$(git commit-tree "$tree" -p "$checked" -m "CHECK ${tier/notes/notes-only}: $branch PASS on editor $(short "$base")"); }; }; then
+		echo "land: could not commit the CHECK.md row and run log; editor untouched" >&2
+		exit 1
+	fi
+	if [ "$(git rev-parse editor)" = "$base" ]; then
+		break
+	fi
+	if [ $try -ge 3 ]; then
+		echo "land: editor moved three times during the check; stopping, editor untouched" >&2
+		exit 1
+	fi
+done
+cd "$top" || exit 1
+# The fast-forward moves whatever branch the main checkout has out, so it must still be editor:
+# checked before the branch moves (nothing moves if not) and again just before the merge.
+on_editor() { [ "$(git -C "$main" symbolic-ref -q HEAD)" = refs/heads/editor ]; }
+if ! on_editor; then
+	echo "land: the main checkout ($main) is no longer on editor; nothing moved" >&2
+	exit 1
+fi
+# From the branch's move on, the run finishes, landed or refused for its own reasons: a signal must
+# not turn a landing into a failure (exit 130 after editor moved) or log it as stopped, so the rest
+# ignores INT, HUP and TERM.
+# The gate (withdraw, above): taken here, or this land was withdrawn and stops, editor untouched. A
+# gate that cannot be written at all (no record) does not stop a landing.
+if [ -n "$rec" ] && ! land_gate "$rec.gate" moving && [ -e "$rec.gate" ]; then
+	echo "land: withdrawn (scripts/land --withdraw $branch); editor untouched" >&2
+	exit 130
+fi
+trap '' INT HUP TERM
+if ! adopt "$new"; then
+	run_end=moved
+	echo "land: REFUSED: $branch moved during the land (pinned $(short "$orig"), now $(short "refs/heads/$branch")); what was committed since was not checked; editor untouched; run land again" >&2
+	exit 1
+fi
+if ! on_editor; then
+	echo "land: the main checkout ($main) left editor; editor untouched ($branch is now the checked $(short "$new"))" >&2
+	exit 1
+fi
+if ! ff_err=$(git -C "$main" merge -q --ff-only "$new" 2>&1); then
+	echo "land: fast-forward of editor refused; editor untouched: ${ff_err:-git merge exited non-zero}" >&2
+	exit 1
+fi
+# Known limit: the main checkout switched off editor in the instant between on_editor and the
+# merge would fast-forward that branch instead; this says so rather than claim a landing.
+if [ "$(git rev-parse editor)" != "$new" ]; then
+	echo "land: editor is $(short editor), not $(short "$new"), after the fast-forward: the main checkout left editor during it; see git -C $main reflog" >&2
+	exit 1
+fi
+run_end=landed
+echo "land: editor is now $(short editor) ($branch landed)"
+# The record scripts/tidy --clean needs before it may remove this branch's worktree: the branch
+# and the tip that landed. A failure to write it only means the worktree is kept.
+echo "$branch $new" >>"$common/kaagaz-landed" ||
+	echo "land: warning: could not record the landing (scripts/tidy will keep this worktree)" >&2
+# Housekeeping, never part of the landing (clear the EXIT trap first; a failure here is a warning
+# only). The Go cache cap runs under this land's lock, before it goes (machinery, 2026-12-10: a
+# trim that took the lock after the landing found the next land holding it on a busy day, every
+# time, and the cache went from 37 to 70 GB against its 40 GB cap). It costs the lock a du of the
+# cache when under the cap, and the trim itself when over (tidy's run line, "tidy", has the seconds).
+# tidy --held trims only while the lock's pid is land's own (its parent), so never while another
+# check, land, probe or full tier holds it (tidy's known limit stays: a check that gave up its
+# 40 min wait runs without the lock; the 2 h idle floor is what protects that one).
+trap - EXIT
+rec_clean
+{ runs_merge "$rl" "$runlog" >"$runlog.$$" && mv -f "$runlog.$$" "$runlog"; } 2>/dev/null ||
+	{ rm -f "$runlog.$$"; echo "land: warning: could not write the run log $runlog" >&2; }
+# A tidy that cannot run is a warning (a trim, not a check); one that is not here, and not on editor
+# either (the public tree keeps it out), is one line.
+if [ -x "$top/scripts/tidy" ]; then
+	"$top/scripts/tidy" --trim-cache --held 2>&1 | sed 's/^/land: /'
+	[ "${PIPESTATUS[0]}" -eq 0 ] || echo "land: warning: the Go cache trim failed or refused, or left the cache over its cap (landing is unaffected)" >&2
+elif [ -e "$top/scripts/tidy" ] || [ -L "$top/scripts/tidy" ]; then
+	echo "land: warning: scripts/tidy is not executable: no Go cache trim (landing is unaffected)" >&2
+elif git -C "$top" cat-file -e "$base:scripts/tidy" 2>/dev/null; then
+	echo "land: warning: scripts/tidy is not here, though editor has it: no Go cache trim (landing is unaffected)" >&2
+else
+	echo "land: scripts/tidy is not in this tree, nor on editor: no Go cache trim" >&2
+fi
+lock_drop
+# The full tier's age (scripts/fulltier runs it daily): one WARNING line, never a failure. Nothing
+# where fulltier is not here and not on editor either (the public tree keeps it out).
+if [ -f "$top/scripts/internal/fullwarn.sh" ] &&
+	{ [ -e "$top/scripts/fulltier" ] || git -C "$top" cat-file -e "$base:scripts/fulltier" 2>/dev/null; }; then
+	( . "$top/scripts/internal/fullwarn.sh"; fullwarn_line editor ) 2>/dev/null || true
+fi
+exit 0

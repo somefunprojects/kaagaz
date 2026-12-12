@@ -1,0 +1,38 @@
+# Review of the pane (adversarial): a comment made with the review pane's
+# code view holding the keys lands on what is selected THERE (note 12: a
+# selection in an excerpt is commented on, shown in both panes), not on
+# wherever the file pane's caret was left.
+size 150 40
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "func Two"
+type "// changed by hand\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+# the file pane's caret is left far away, on the first line
+key cmd-up
+expect sel == 1:1
+code-goto "changed by hand"
+expect focus == review
+key shift-end
+key cmd-k
+type "about the changed line"
+key enter
+wait idle
+expect comment "about the changed line" count == 1
+key ctrl-alt-j
+expect selected ~ "changed by hand"
+expect selected !~ "package"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }

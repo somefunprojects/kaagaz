@@ -1,0 +1,7 @@
+# Names of things that no longer exist, and what replaced them. Read by scripts/retired.
+# One per line: the old path, then the new path, or - when nothing replaced it.
+# Add a line in the same change that removes or renames the thing.
+# A path that still exists does not belong here; the check refuses it.
+# The command of the same name (the last part of the path) is checked too.
+cmd/dt        cmd/kgz
+cmd/dtreview  -

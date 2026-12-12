@@ -1,0 +1,22 @@
+# The extra level is the file's own unit (be-enter, promise 2): four spaces
+# here; trailing blanks after the opener do not stop it and stay; a line that
+# ends in anything else keeps its indentation only (promise 5).
+size 60 10
+editor s.py
+goto "[  "
+key end
+key enter
+expect line 2 == "    xs = [  "
+expect line 3 == "        "
+expect sel == 3:9
+key cmd-z
+goto "pass"
+key end
+key enter
+expect line 4 == "    "
+expect sel == 4:5
+
+-- s.py --
+def f():
+    xs = [  
+    pass

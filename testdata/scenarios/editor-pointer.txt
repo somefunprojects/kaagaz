@@ -1,0 +1,38 @@
+# Clicks, multi-clicks, shift-click, drag and alt-click at cell positions
+# (layer C): view/editor_test.go TestClicks, TestDrag, TestAltClickAddsCursors.
+# The gutter is 6 cells and one blank: column 7 is the text's first character.
+size 40 6
+editor t.txt
+
+click 0:12
+expect sel == 1:6
+click 0:12 x2
+expect sel == 1:5-1:8
+expect selected == "bar"
+click 0:12 x3
+expect sel == 1:1-2:1
+click 0:12
+click 1:10 shift
+expect sel == 1:6-2:4
+# past the line's end, short of the scrollbar's zone (the last two cells)
+click 0:36
+expect sel == 1:12
+
+# drag from the second character to the fourth of the next line, and back
+drag 0:8 1:10
+expect sel == 1:2-2:4
+drag 0:12 0:8
+expect sel == 1:6-1:2
+frame-is drag-back
+
+# alt-click adds cursors; typing goes to all of them
+click 0:8
+click 1:8 alt
+expect sel == "1:2 2:2"
+type "X"
+expect text == "fXoo bar baz\nsXecond line\n"
+frame-is two-carets
+
+-- t.txt --
+foo bar baz
+second line

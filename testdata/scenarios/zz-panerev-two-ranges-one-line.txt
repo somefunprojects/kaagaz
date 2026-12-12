@@ -1,0 +1,35 @@
+# Review of the pane (adversarial): two comments on one line with different
+# ranges (the line, and a selection in it: the common case). Each must be
+# readable: the gutter mark of the second, or the key with the caret in its
+# range, opens a box that shows it. Today both paths open only the first
+# comment's box, and the second can never be read under its line.
+size 150 40
+redact "c_[0-9a-f]{8}"
+loop a.go
+
+goto "func Two"
+key cmd-k
+type "whole line"
+key enter
+select "return 2"
+key cmd-k
+type "just the return"
+key enter
+wait idle
+expect ranges == 2
+expect box "just the return" == closed
+
+# the pointer path: its mark
+mark click "just the return"
+expect box "just the return" == open
+expect box-text "just the return" ~ "just the return"
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int { return 1 }
+
+func Two() int { return 2 }
+
+func Three() int { return 3 }

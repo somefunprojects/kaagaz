@@ -1,0 +1,19 @@
+# Reviewer (rev-be-comment): neighbour caretAtChange (R51/R52). A typed
+# change at the top of a long file, then select all and undo, then redo:
+# the redo goes to what it redid (the caret after the change, the top in
+# view), as before this branch.
+size 60 8
+numbered a.go 200
+editor a.go
+goto "line 1"
+type "x"
+key cmd-a
+key cmd-z
+key cmd-z
+expect line 1 == "line 1"
+key cmd-shift-z
+key cmd-shift-z
+expect line 1 == "xline 1"
+dump
+expect sel == "1:2"
+expect top == 1

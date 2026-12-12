@@ -1,0 +1,10 @@
+     1 foo bar baz
+     2 second line
+     3 third
+     4 last!
+     5
+ Ln 2, Col 4 (14 selected)
+-- legend --
+00 bg:sel 8-18
+01 bg:sel 0-1  bg:sel 7-9  caret:accent 10  button:plus:accent 1  tick-caret:square:accent 39
+02 scroll:thumb:pill 39

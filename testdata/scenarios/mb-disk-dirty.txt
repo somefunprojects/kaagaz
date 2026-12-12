@@ -1,0 +1,70 @@
+# Multibuffer step 3 with R39/R40(a): the person has typed in an excerpt
+# and not saved; a plain process writes the file on disk. Changes in other
+# lines merge quietly, above the excerpt and inside it, and the excerpt
+# shows them in place; on the line the person typed on, the person's text
+# stands. No typed character is lost, and the excerpt keeps its lines.
+size 120 22
+loop b.go
+mb-open b.go:3-6
+wait mb ~ "line 6"
+mb-goto "line 4"
+type "typed "
+key end
+type "\nnew"
+expect doc b.go == "line 1\nline 2\nline 3\ntyped line 4\nnew\nline 5\nline 6\nline 7\nline 8\n"
+expect mb == "file: b.go lines 3-6 ↑ ↓ − zoom fold\n    3\tline 3\n    4\ttyped line 4\n    5\tnew\n    6\tline 5\n    7\tline 6"
+
+# above the excerpt, and inside it on a line not typed on
+disk write b.go @other-lines
+wait doc b.go ~ "by disk"
+wait idle
+expect doc b.go == "line 1\nadded by disk\nline 2\nline 3\ntyped line 4\nnew\nline 5 by disk\nline 6\nline 7\nline 8\n"
+expect mb == "file: b.go lines 3-6 ↑ ↓ − zoom fold\n    4\tline 3\n    5\ttyped line 4\n    6\tnew\n    7\tline 5 by disk\n    8\tline 6"
+expect status ~ "agent changed"
+expect modified == true
+frame-is merged
+
+# on the line the person typed on: the person's text stands
+disk write b.go @same-line
+wait status ~ "kept your edits"
+wait idle
+expect doc b.go == "line 1\nadded by disk\nline 2\nline 3\ntyped line 4\nnew\nline 5 by disk\nline 6\nline 7\nline 8\n"
+expect mb == "file: b.go lines 3-6 ↑ ↓ − zoom fold\n    4\tline 3\n    5\ttyped line 4\n    6\tnew\n    7\tline 5 by disk\n    8\tline 6"
+
+# typing in the excerpt goes on after the merges
+mb-goto "new"
+key end
+type " again"
+expect doc b.go ~ "typed line 4\nnew again\nline 5 by disk"
+expect mb ~ "    6\tnew again"
+expect panics == 0
+
+-- b.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+-- @other-lines --
+line 1
+added by disk
+line 2
+line 3
+line 4
+line 5 by disk
+line 6
+line 7
+line 8
+-- @same-line --
+line 1
+added by disk
+line 2
+line 3
+LINE 4 BY THE AGENT
+line 5 by disk
+line 6
+line 7
+line 8

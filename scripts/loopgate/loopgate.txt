@@ -1,0 +1,91 @@
+# The loop gate: one real task on a scratch copy of this repository, with a
+# real agent over ACP (testrig TestLoopGate; scripts/loopgate/run). No file
+# sections: the working tree is the copy. Waits are long: a real agent.
+size 140 40
+loop text/rope/chunk.go
+
+# open, through the control channel (what `dt open` sends)
+control open text/rope/chunk.go:62
+expect file == text/rope/chunk.go
+expect text ~ "\tw := i // the line's width"
+
+# select the lines that use w, write the comment, add it
+select @wlines
+expect selected == @wlines
+key cmd-k
+type "rename variable w to width in this function (newChunk); change nothing else"
+key enter
+expect summary Drafts == 1
+expect ranges == 1
+
+# send; then type in the same file while the agent works, without saving
+key cmd-enter
+wait comment "rename variable w to width in this function (newChunk); change nothing else" state == sent
+goto "// countUnits returns"
+type @loose
+expect modified == true
+
+# the agent's change reaches the disk, then the buffer, merged under the typing
+wait disk text/rope/chunk.go ~ "width := i"
+wait text ~ "width := i"
+expect text ~ @loose
+expect modified == true
+expect disk text/rope/chunk.go !~ @loose
+expect disk text/rope/chunk.go !~ "\tw := i"
+
+# the turn ends; the review pane, through the control channel (`dt review`)
+wait comment "rename variable w to width in this function (newChunk); change nothing else" delivery == done
+expect comment "rename variable w to width in this function (newChunk); change nothing else" outcome == edited
+expect disk text/rope/chunk.go !~ "w--"
+expect disk text/rope/chunk.go !~ "uint16(w)"
+expect disk text/rope/chunk.go ~ "width > int(p.widest)"
+wait idle
+control review
+expect focus == review
+wait review ~ "width := i"
+wait items >= 1
+expect item-states ~ "text/rope/chunk.go:unreviewed"
+
+# save the merged buffer (agent's change + the typing); the review reloads
+# with both (a read of .git that raced a git command is read again here)
+key cmd-1
+key cmd-s
+wait modified == false
+expect disk text/rope/chunk.go ~ @loose
+expect disk text/rope/chunk.go ~ "width := i"
+wait idle
+control review
+wait review ~ "unsaved line, typed while the agent works"
+expect review !~ ".git  unreadable"
+expect items == 2
+
+# mark the first item
+key cmd-up
+type "n"
+type "m"
+expect summary Reviewed >= 1
+expect item-states ~ "text/rope/chunk.go:reviewed"
+expect panics == 0
+
+# restart (a new agent process): comments, batch and marks are still there
+restart
+expect summary Reviewed >= 1
+expect item-states ~ "text/rope/chunk.go:reviewed"
+expect comment "rename variable w to width in this function (newChunk); change nothing else" count == 1
+expect summary Batches == 1
+expect summary Drafts == 0
+expect panics == 0
+
+-- @wlines --
+		w := i // the line's width, without its terminator
+		if w > 0 && s[start+w-1] == '\r' {
+			w--
+		}
+		if row == 0 {
+			p.head = uint16(w)
+		}
+		if row == 0 || w > int(p.widest) {
+			p.widest, p.widestRow = uint16(w), uint16(row)
+		}
+-- @loose --
+// unsaved line, typed while the agent works

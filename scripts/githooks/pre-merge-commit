@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The commit guard of pre-commit (editor in the main worktree), for git merge --no-ff and the like.
+exec "$(dirname -- "$0")/pre-commit" "$@"

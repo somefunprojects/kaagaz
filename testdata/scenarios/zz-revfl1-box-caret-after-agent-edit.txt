@@ -1,0 +1,29 @@
+# fl-comment review: the box takes the caret; while it is open the agent
+# inserts lines above the file's caret. Closing the box gives the caret
+# back "where it was": the same text, not the same offset. Typed text must
+# land at that text, and the box's text must not reach the file.
+size 80 16
+loop notes.txt
+goto "fourth line"
+expect sel == 4:1
+key cmd-k
+expect caret-in == comment
+type "boxed"
+agent edit "first line\n" "zero line\nzero two\nfirst line\n"
+wait idle
+expect line 1 == "zero line"
+key esc
+expect caret-in == file
+expect sel == 6:1
+type "X"
+expect line 6 == "Xfourth line"
+expect text !~ "boxed"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+fifth line
+sixth line

@@ -1,0 +1,24 @@
+# fl-comment review: the comment box opened from a multibuffer excerpt
+# (cmd-K with the caret there) goes back to the excerpt on esc and on
+# enter; the file's caret does not blink too, and typing after it goes
+# to the excerpt.
+size 100 24
+loop
+mb-open geometry.go:13-14
+mb-goto "func (r Rect) Dx"
+expect focus == results
+key cmd-k
+expect caret-in == comment
+type "zz"
+key esc
+expect caret-in == results
+expect focus == results
+key cmd-k
+expect caret-in == comment
+type "kept"
+key enter
+wait idle
+expect caret-in == results
+type "Q"
+expect doc geometry.go ~ "Qfunc (r Rect) Dx"
+expect panics == 0

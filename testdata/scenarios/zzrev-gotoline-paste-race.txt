@@ -1,0 +1,28 @@
+# Reviewer (be-goto): a paste asked for by the go-to-line input, then a key
+# in the same batch that moves the keys to another editable text, before the
+# host answers. The paste was the input's: it must not land in any code.
+size 90 14
+loop a.go
+goto "tail"
+key alt-shift-right
+key cmd-c
+expect clipboard == "tail"
+mb-open a.go:3-5
+key cmd-alt-\
+expect focus == file
+key ctrl-g
+key cmd-v cmd-alt-\
+frame
+expect focus == results
+expect mb !~ "tail"
+expect modified == false
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+
+// tail
+func Helper() {}

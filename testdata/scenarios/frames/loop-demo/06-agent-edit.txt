@@ -1,0 +1,67 @@
+
+     ws   geometry.go  ●                          +2    ?      Review             0 reviewed · 4 open   By rank     ?
+    34   func Dist(p, q Point) float64 {                       Code
+    35       return math.Hypot(q.X-p.X, q.Y-p.Y)
+    36   }                                                     Changes since commit bd0e858158a5                More
+    37
+    38   // Scale returns r scaled by s around the origin.         Code 0 of 4 reviewed
+    39   func (r Rect) Scale(s float64) Rect {
+    40       return Rect{Point{r.Min.X * s, r.Min.Y * s}, Po
+    41   }                                                         geometry.go modified +4 −2
+    42
+    43   // Union returns the smallest rectangle that holds        type Point struct{ X, Y float64…  +1  small change
+    44   func (r Rect) Union(o Rect) Rect {                      4
+    45       return Rect{                                        5 import "math"
+    46           Point{math.Min(r.Min.X, o.Min.X), math.Min(     6
+    47           Point{math.Max(r.Max.X, o.Max.X), math.Max(     7 // Edited by hand.
+    48       }                                                   8 // Point is a position in logical pixels.
+    49   }                                                       9 type Point struct{ X, Y float64 }
+    50                                                          10
+    51   // Empty reports whether r holds no point.
+    52   func (r Rect) Empty() bool { return r.Dx() <= 0 ||        func (r Rect) Area() float64 +2 −2   small change
+    53                                                          19
+    54   // Center returns the middle of r.                     20 // Area returns the area of r.
+    55   func (r Rect) Center() Point {                         21 func (r Rect) Area() float64 {
+    56       return Point{(r.Min.X + r.Max.X) / 2, (r.Min.Y       −    w := r.Dx()
+    57   }                                                      22     width := r.Dx()
+    58   // unsaved line, typed while the agent works           23     h := r.Dy()
+    59                                                            −    return w * h
+                                                                24     return width * h
+                                                                25 }
+                                                                26
+ Comments   0 draft · 0 sent · 2 answered                       27 // Contains reports whether p is inside r.
+ geometry.go:22 changed  rename…  done: edited · renam…  ×
+ geometry.go:34  say whic…  done: edited · added a no…   ×         func Dist(p, q Point) float64 +1   small change
+                                                                30 }
+   cmd-K comment on this line   cmd-alt-R review           agent: idle  Sent batch 1 (2 comment(s)) to stand-in agent
+-- legend --
+01 fg:dim 5-6  fg:dim 50-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+02 bg:done-quiet 9-39  bar:dim 6  mark:check:dim 1  chevron:down:dim 7-8
+03 bar:lane:dim 63-116
+04 bg:accent 110-116  tick-change:square:ok 59
+06 checkbox:open:border 63-64
+07 chevron:down:dim 7-8
+08 fade:right:bg 57-59
+09 bg:title 60-119  fg:ok 88-89  fg:bad 91-92  chevron:down:text2 61-62  checkbox:open:border 63-64
+10 bg:item 60-119
+11 bg:item 60-119  fg:ok 101-102  fade:right:bg 57-59  tick-change:square:ok 59  tick-comment:square:warn 59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 104  tick-change:square:ok 119
+12 chevron:down:dim 7-8  tick-change:square:ok 59  expand:above:dim 60
+14 fade:right:bg 57-59  scroll:thumb:pill 119
+15 bg:add 67-119  bar:ok 66  fade:right:bg 57-59
+16 tick-change:square:ok 59
+17 tick-comment:square:dim 59  tick-change:square:ok 119  tick-comment:square:warn 119
+18 expand:below:dim 60
+19 bg:item 60-119  tick-change:square:ok 119
+20 bg:item 60-119  fg:ok 96-97  fg:bad 99-100  fade:right:bg 57-59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 102
+21 expand:above:dim 60
+23 chevron:down:dim 7-8
+24 bg:del 60-119  fg:bad 66  fade:right:bg 57-59  scroll:thumb:pill 59
+25 bg:done-quiet 67-85  bg:add 86-119  bar:warn 60  bar:ok 66  bar:dim 66  mark:ringdot:warn 61  tick-change:square:ok 119  tick-comment:square:dim 119
+26 bg:add 9-59  bg:done-quiet 67-81  bar:ok 6  bar:warn 60  bar:dim 66
+27 bg:curline 9-59  bg:del 60-119  fg:bad 66  caret:accent 9
+28 bg:done-quiet 67-86  bg:add 87-119  bar:warn 60  bar:ok 66  bar:dim 66  tick-change:square:ok 59
+29 tick-caret:square:accent 59
+31 expand:below:dim 60  tick-change:square:ok 119
+32 bg:item 60-119  chevron:down:text2 61-62
+33 bg:item 60-119  fg:ok 97-98  expand:above:dim 60  checkbox:open:border 63-64  dot:fact:dim 100
+35 fg:dim 9-28  fg:dim 42-47  fg:dim 59-69  fg:warn 72-116

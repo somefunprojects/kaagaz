@@ -1,0 +1,48 @@
+
+     ws   geometry.go      Ln 1, Col 1   agent: idle    ?      Review             0 reviewed · 0 open   By rank     ?
+     1   // Package geometry is a small sample for the kaaga   No changes yet.                                  More
+     2   // comment on it, send the comments to the stand-in
+     3   package geometry
+     4
+     5   import "math"
+     6
+     7   // Point is a position in logical pixels.
+     8   type Point struct{ X, Y float64 }
+     9
+    10   // Rect is an axis-aligned rectangle.
+    11   type Rect struct{ Min, Max Point }
+    12
+    13   // Dx returns the width of r.
+    14   func (r Rect) Dx() float64 { return r.Max.X - r.Min
+    15
+    16   // Dy returns the height of r.
+    17   func (r Rect) Dy() float64 { return r.Max.Y - r.Min
+    18
+    19   // Area returns the area of r.
+    20   func (r Rect) Area() float64 {
+    21       w := r.Dx()
+    22       h := r.Dy()
+    23       return w * h
+    24   }
+    25
+    26   // Contains reports whether p is inside r.
+    27   func (r Rect) Contains(p Point) bool {
+    28       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >
+    29   }
+    30
+    31   // Dist returns the distance between p and q.
+    32   func Dist(p, q Point) float64 {
+    33       return math.Hypot(q.X-p.X, q.Y-p.Y)
+   cmd-K comment on this line   cmd-alt-R review   cmd-S save
+-- legend --
+01 fg:dim 5-6  fg:dim 27-37  fg:dim 41-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+02 bg:curline 9-59  bg:accent 110-116  caret:accent 9  fade:right:bg 57-59  tick-caret:square:accent 59
+03 fade:right:bg 57-59
+11 scroll:thumb:pill 59
+15 fade:right:bg 57-59
+18 fade:right:bg 57-59
+21 chevron:down:dim 7-8
+28 chevron:down:dim 7-8
+29 fade:right:bg 57-59
+33 chevron:down:dim 7-8
+35 fg:dim 9-28  fg:dim 42-47  fg:dim 57-60

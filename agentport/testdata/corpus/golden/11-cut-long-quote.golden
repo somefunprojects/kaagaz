@@ -1,0 +1,2221 @@
+# corpus case 11-cut-long-quote (pinned 4db7e8e), rendered with root /home/dev/doctalk
+# route acp: session/prompt with one text block (the rich text), then resource_link file:///home/dev/doctalk/review/changeset/zz_review3_oracle_test.go
+# route harness: Prompt.Text (the rich text) and Prompt.Files review/changeset/zz_review3_oracle_test.go:1
+# route text: the compact text, typed into the terminal or put on the clipboard; ends handed over
+# ---- compact text (route text), 34 lines
+review/changeset/zz_review3_oracle_test.go:1-2337
+> package changeset_test
+> 
+> // Review 3: an independent oracle for the working-tree ledger.
+> //
+> // The oracle uses nothing from review/: the base is read with `git cat-file
+> // --batch` in a clean environment (trees parsed here), the directory is
+> // walked here with Lstat. The comparison then takes a loaded ChangeSet and
+> // checks that the oracle's base plus the ledger's changes give the oracle's
+> // disk, path by path, by type, executable bit and blob id.
+> //
+> // Finding classes:
+> //
+> //	(i)   a difference on disk that no change of the ledger mentions
+> //	(ii)  mentioned, but with wrong bytes, ids or mode
+> //	(iii) Load fails, hangs or panics, or Verify fails, on a hostile repository
+> //	(iv)  a label or classification oddity only
+> 
+> import (
+> 	"bufio"
+> 	"bytes"
+[lines 21-2327 of 1-2337 not shown]
+> 				old := c.NewOID
+> 				c.NewOID = strings.Repeat("0", len(old))
+> 				if len(zz3Compare(o, cs, zz3NewStats())) == 0 {
+> 					t.Errorf("a wrong NewOID at %q is not noticed", c.Path)
+> 				}
+> 				c.NewOID = old
+> 			}
+> 		}
+> 	}
+> }
+| This file is over 70 KB. Split it by topic (oracle, fuzz cases, regressions) without changing any test.
+End with one line: c_9e3779b1: done|reply|declined | note. Questions get a reply, not an edit. Paths are relative to /home/dev/doctalk.
+# ---- rich text (routes acp and harness; route text when set to rich), 2181 lines
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/dev/doctalk`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_3c6ef362" comments="1">
+
+<comment id="c_9e3779b1" file="review/changeset/zz_review3_oracle_test.go" lines="1-2337" status="current">
+<code_as_commented>
+```go
+package changeset_test
+
+// Review 3: an independent oracle for the working-tree ledger.
+//
+// The oracle uses nothing from review/: the base is read with `git cat-file
+// --batch` in a clean environment (trees parsed here), the directory is
+// walked here with Lstat. The comparison then takes a loaded ChangeSet and
+// checks that the oracle's base plus the ledger's changes give the oracle's
+// disk, path by path, by type, executable bit and blob id.
+//
+// Finding classes:
+//
+//	(i)   a difference on disk that no change of the ledger mentions
+//	(ii)  mentioned, but with wrong bytes, ids or mode
+//	(iii) Load fails, hangs or panics, or Verify fails, on a hostile repository
+//	(iv)  a label or classification oddity only
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+	"unicode"
+
+	"github.com/somefunprojects/doctalk/review/changeset"
+)
+
+// ---------------------------------------------------------------- oracle
+
+// zz3St is the state of one path: kind 0 absent, 'f' file, 'l' symlink, 'g'
+// gitlink, 's' special file, 'd' empty directory, 'u' unreadable.
+type zz3St struct {
+	kind byte
+	exec bool
+	oid  string
+}
+
+func (s zz3St) eq(o zz3St) bool { return s == o }
+
+func (s zz3St) String() string {
+	if s.kind == 0 {
+		return "absent"
+	}
+	x := ""
+	if s.exec {
+		x = "+x"
+	}
+	return fmt.Sprintf("%c%s %.10s", s.kind, x, s.oid)
+}
+
+type zz3Oracle struct {
+	top    string
+	sha256 bool
+	env    []string
+	base   map[string]changeset.Entry // the base tree, gitlinks as one entry
+	baseX  map[string]zz3St           // files of submodule commits the base records, where readable
+	// baseXE: the same files with their bytes. R22: a submodule is a
+	// directory of files, so the ledger's changes apply to them.
+	baseXE  map[string]changeset.Entry
+	subHead map[string]string // base gitlink path -> HEAD of the repository on disk there, if any
+	disk    map[string]zz3St
+}
+
+func zz3Hash(sha bool, data []byte) string {
+	var h hash.Hash = sha1.New()
+	if sha {
+		h = sha256.New()
+	}
+	fmt.Fprintf(h, "blob %d\x00", len(data))
+	h.Write(data)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// zz3Cat is one `git cat-file --batch` process.
+type zz3Cat struct {
+	cmd *exec.Cmd
+	in  io.WriteCloser
+	out *bufio.Reader
+}
+
+func zz3OpenCat(env []string, gitDir string) (*zz3Cat, error) {
+	cmd := exec.Command("git", "--git-dir="+gitDir, "cat-file", "--batch")
+	cmd.Env = env
+	cmd.Dir = os.TempDir()
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &zz3Cat{cmd, in, bufio.NewReaderSize(out, 1<<16)}, nil
+}
+
+func (c *zz3Cat) close() {
+	c.in.Close()
+	c.cmd.Wait()
+}
+
+func (c *zz3Cat) get(id string) (typ string, data []byte, err error) {
+	if _, err := fmt.Fprintf(c.in, "%s\n", id); err != nil {
+		return "", nil, err
+	}
+	line, err := c.out.ReadString('\n')
+	if err != nil {
+		return "", nil, fmt.Errorf("cat-file %s: %v", id, err)
+	}
+	f := strings.Fields(line)
+	if len(f) != 3 {
+		return "", nil, fmt.Errorf("cat-file %s: %s", id, strings.TrimSpace(line))
+	}
+	n, err := strconv.Atoi(f[2])
+	if err != nil {
+		return "", nil, err
+	}
+	buf := make([]byte, n+1)
+	if _, err := io.ReadFull(c.out, buf); err != nil {
+		return "", nil, err
+	}
+	return f[1], buf[:n], nil
+}
+
+type zz3TreeEnt struct {
+	mode uint32
+	oid  string
+	data []byte
+}
+
+// tree lists the tree (or the tree of the commit) id recursively: files and
+// symlinks with their bytes, gitlinks as one entry.
+func (c *zz3Cat) tree(id string, idLen int) (map[string]zz3TreeEnt, error) {
+	typ, data, err := c.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if typ == "commit" {
+		line, _, _ := bytes.Cut(data, []byte{'\n'})
+		t, ok := strings.CutPrefix(string(line), "tree ")
+		if !ok {
+			return nil, fmt.Errorf("commit %s has no tree line", id)
+		}
+		if typ, data, err = c.get(t); err != nil {
+			return nil, err
+		}
+	}
+	if typ != "tree" {
+		return nil, fmt.Errorf("%s is a %s", id, typ)
+	}
+	out := map[string]zz3TreeEnt{}
+	var walk func(prefix string, data []byte) error
+	walk = func(prefix string, data []byte) error {
+		for len(data) > 0 {
+			sp := bytes.IndexByte(data, ' ')
+			nul := bytes.IndexByte(data, 0)
+			if sp < 0 || nul < sp || len(data) < nul+1+idLen {
+				return errors.New("malformed tree")
+			}
+			mode, err := strconv.ParseUint(string(data[:sp]), 8, 32)
+			if err != nil {
+				return err
+			}
+			name := string(data[sp+1 : nul])
+			oid := fmt.Sprintf("%x", data[nul+1:nul+1+idLen])
+			data = data[nul+1+idLen:]
+			p := prefix + name
+			switch mode {
+			case 0o40000:
+				typ, sub, err := c.get(oid)
+				if err != nil || typ != "tree" {
+					return fmt.Errorf("tree %s: %v", oid, err)
+				}
+				if err := walk(p+"/", sub); err != nil {
+					return err
+				}
+			case 0o160000:
+				out[p] = zz3TreeEnt{mode: uint32(mode), oid: oid, data: []byte(oid)}
+			default:
+				typ, blob, err := c.get(oid)
+				if err != nil || typ != "blob" {
+					return fmt.Errorf("blob %s: %v", oid, err)
+				}
+				out[p] = zz3TreeEnt{mode: uint32(mode), oid: oid, data: blob}
+			}
+		}
+		return nil
+	}
+	return out, walk("", data)
+}
+
+// zz3GitDirOf returns the git directory of the repository at dir: dir/.git,
+// or the directory a .git file names.
+func zz3GitDirOf(dir string) (string, bool) {
+	gp := filepath.Join(dir, ".git")
+	fi, err := os.Lstat(gp)
+	if err != nil {
+		return "", false
+	}
+	if fi.IsDir() {
+		return gp, true
+	}
+	if !fi.Mode().IsRegular() {
+		return "", false
+	}
+	data, err := os.ReadFile(gp)
+	if err != nil {
+		return "", false
+	}
+	t, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	if !ok {
+		return "", false
+	}
+	if !filepath.IsAbs(t) {
+		t = filepath.Join(dir, t)
+	}
+	return t, true
+}
+
+func zz3TreeState(e zz3TreeEnt) zz3St {
+	switch e.mode {
+	case 0o120000:
+		return zz3St{kind: 'l', oid: e.oid}
+	case 0o160000:
+		return zz3St{kind: 'g', oid: e.oid}
+	}
+	return zz3St{kind: 'f', exec: e.mode&0o100 != 0, oid: e.oid}
+}
+
+// zz3NewOracle reads the base and walks the directory.
+func zz3NewOracle(env []string, top, base string) (*zz3Oracle, error) {
+	o := &zz3Oracle{top: top, env: env, sha256: len(base) == 64, base: map[string]changeset.Entry{},
+		baseX: map[string]zz3St{}, baseXE: map[string]changeset.Entry{}, subHead: map[string]string{}, disk: map[string]zz3St{}}
+	gd, ok := zz3GitDirOf(top)
+	if !ok {
+		return nil, errors.New("oracle: no .git in " + top)
+	}
+	cat, err := zz3OpenCat(env, gd)
+	if err != nil {
+		return nil, err
+	}
+	list, err := cat.tree(base, len(base)/2)
+	cat.close()
+	if err != nil {
+		return nil, fmt.Errorf("oracle: base: %v", err)
+	}
+	for p, e := range list {
+		o.base[p] = changeset.Entry{Mode: changeset.Mode(e.mode), Data: e.data}
+		if e.mode != 0o160000 {
+			continue
+		}
+		sub := filepath.Join(top, filepath.FromSlash(p))
+		if sgd, ok := zz3GitDirOf(sub); ok {
+			cmd := exec.Command("git", "--git-dir="+sgd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+			cmd.Env, cmd.Dir = env, sub
+			if out, err := cmd.Output(); err == nil {
+				o.subHead[p] = strings.TrimSpace(string(out))
+			}
+		}
+		// R22: the submodule's files are read from the first store that
+		// holds the recorded commit and its trees: the directory's own git
+		// directory, or the superproject's modules/<path> (objects are
+		// verified, whichever store holds them). A modules store's
+		// core.worktree may name a missing directory: overridden.
+		var stores [][2]string // git dir, extra environment
+		if sgd, ok := zz3GitDirOf(sub); ok {
+			stores = append(stores, [2]string{sgd, ""})
+		}
+		common := gd // a linked worktree's modules are in the common directory
+		if data, err := os.ReadFile(filepath.Join(gd, "commondir")); err == nil {
+			if c := strings.TrimSpace(string(data)); c != "" {
+				if !filepath.IsAbs(c) {
+					c = filepath.Join(gd, c)
+				}
+				common = c
+			}
+		}
+		if fi, err := os.Stat(filepath.Join(common, "modules", filepath.FromSlash(p))); err == nil && fi.IsDir() {
+			stores = append(stores, [2]string{filepath.Join(common, "modules", filepath.FromSlash(p)), "GIT_WORK_TREE=" + os.TempDir()})
+		}
+		for _, st := range stores {
+			senv := env
+			if st[1] != "" {
+				senv = append(slices.Clone(env), st[1])
+			}
+			sc, err := zz3OpenCat(senv, st[0])
+			if err != nil {
+				continue
+			}
+			files, err := sc.tree(e.oid, len(e.oid)/2)
+			sc.close()
+			if err != nil {
+				continue
+			}
+			for q, f := range files {
+				o.baseX[p+"/"+q] = zz3TreeState(f)
+				o.baseXE[p+"/"+q] = changeset.Entry{Mode: changeset.Mode(f.mode), Data: f.data}
+			}
+			break
+		}
+	}
+	err = filepath.WalkDir(top, func(p string, d fs.DirEntry, werr error) error {
+		rel, _ := filepath.Rel(top, p)
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			return werr
+		}
+		if rel == ".git" {
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		fi, err := os.Lstat(p)
+		if err != nil {
+			o.disk[rel] = zz3St{kind: 'u'}
+			return nil
+		}
+		switch m := fi.Mode(); {
+		case m.IsDir():
+			names, err := os.ReadDir(p)
+			if err != nil {
+				o.disk[rel+"/"] = zz3St{kind: 'u'}
+				return fs.SkipDir
+			}
+			if len(names) == 0 {
+				o.disk[rel+"/"] = zz3St{kind: 'd'}
+			}
+		case m&fs.ModeSymlink != 0:
+			t, err := os.Readlink(p)
+			if err != nil {
+				o.disk[rel] = zz3St{kind: 'u'}
+				return nil
+			}
+			o.disk[rel] = zz3St{kind: 'l', oid: zz3Hash(o.sha256, []byte(t))}
+		case m.IsRegular():
+			data, err := os.ReadFile(p)
+			if err != nil {
+				o.disk[rel] = zz3St{kind: 'u'}
+				return nil
+			}
+			o.disk[rel] = zz3St{kind: 'f', exec: m&0o100 != 0, oid: zz3Hash(o.sha256, data)}
+		default:
+			o.disk[rel] = zz3St{kind: 's'}
+		}
+		return nil
+	})
+	return o, err
+}
+
+// baseState is the oracle's base at p, submodule files included.
+func (o *zz3Oracle) baseState(p string) zz3St {
+	if e, ok := o.base[p]; ok {
+		switch e.Mode {
+		case changeset.ModeSymlink:
+			return zz3St{kind: 'l', oid: zz3Hash(o.sha256, e.Data)}
+		case changeset.ModeGitlink:
+			return zz3St{kind: 'g', oid: string(e.Data)}
+		}
+		return zz3St{kind: 'f', exec: e.Mode&0o100 != 0, oid: zz3Hash(o.sha256, e.Data)}
+	}
+	return o.baseX[p]
+}
+
+// diskState is the oracle's disk at p; a base gitlink's directory holding a
+// repository is a gitlink at that repository's HEAD.
+func (o *zz3Oracle) diskState(p string) zz3St {
+	if d, ok := o.disk[p]; ok {
+		return d
+	}
+	if h, ok := o.subHead[p]; ok {
+		return zz3St{kind: 'g', oid: h}
+	}
+	return zz3St{}
+}
+
+// ---------------------------------------------------------------- comparison
+
+type zz3Finding struct {
+	class, path, msg string
+}
+
+func (f zz3Finding) String() string { return fmt.Sprintf("(%s) %q: %s", f.class, f.path, f.msg) }
+
+// zz3Stats collects counts over all repositories.
+type zz3Stats struct {
+	mu        sync.Mutex
+	repos     int
+	features  map[string]int
+	classes   map[string]int
+	identical map[string]int
+	example   map[string]string
+	covered   int // disk paths below a listed unreadable/unexamined/special entry
+	differing int // oracle-differing paths
+	changes   int
+	loadErr   int
+}
+
+func zz3NewStats() *zz3Stats {
+	return &zz3Stats{features: map[string]int{}, classes: map[string]int{}, identical: map[string]int{}, example: map[string]string{}}
+}
+
+func (s *zz3Stats) report(t *testing.T) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t.Logf("repositories: %d; oracle-differing paths: %d; ledger changes: %d; paths below listed entries: %d; load errors: %d",
+		s.repos, s.differing, s.changes, s.covered, s.loadErr)
+	keys := func(m map[string]int) []string {
+		var k []string
+		for x := range m {
+			k = append(k, x)
+		}
+		sort.Strings(k)
+		return k
+	}
+	var b strings.Builder
+	for _, k := range keys(s.classes) {
+		fmt.Fprintf(&b, " (%s)=%d", k, s.classes[k])
+	}
+	t.Logf("findings by class:%s", b.String())
+	b.Reset()
+	for _, k := range keys(s.features) {
+		fmt.Fprintf(&b, " %s=%d", k, s.features[k])
+	}
+	t.Logf("features:%s", b.String())
+	for _, k := range keys(s.identical) {
+		t.Logf("touched by the ledger, identical for the oracle: %-60s %5d  e.g. %s", k, s.identical[k], s.example[k])
+	}
+}
+
+// zz3Compare checks the change set against the oracle.
+func zz3Compare(o *zz3Oracle, cs *changeset.ChangeSet, st *zz3Stats) (out []zz3Finding) {
+	add := func(class, p, format string, a ...any) {
+		out = append(out, zz3Finding{class, p, fmt.Sprintf(format, a...)})
+	}
+	listed := map[string]string{}
+	touched := map[string][]string{}
+	touch := func(p, d string) {
+		if p != "" {
+			touched[p] = append(touched[p], d)
+		}
+	}
+	var inView []*changeset.Change
+	var onDisk, names []*changeset.Change
+	nChanges := 0
+	for _, f := range cs.Files {
+		if !f.Grouped {
+			if f.Status != changeset.Copied {
+				touch(f.OldPath, "")
+			}
+			touch(f.NewPath, "")
+		}
+		for i := range f.Changes {
+			c := &f.Changes[i]
+			nChanges++
+			d := c.Kind.String()
+			if c.Rule != "" {
+				d += ":" + c.Rule
+			}
+			if c.Kind == changeset.KindWorktree && c.OldOID == c.NewOID && c.OldMode != c.NewMode {
+				d += ":mode"
+			}
+			touch(c.Path, d)
+			touch(c.From, d)
+			switch {
+			case c.Kind == changeset.KindNested:
+				// R22: a .git below the top is one opaque unit; what is
+				// on disk inside it is that one atom.
+				listed[c.Path] = "repo-meta"
+				listed[c.Path+"/"] = "repo-meta"
+			case c.Kind == changeset.KindUnreadable:
+				listed[c.Path] = "unreadable"
+			case c.Kind.InTree():
+				inView = append(inView, c)
+			case c.Kind == changeset.KindName:
+				names = append(names, c)
+				touch(path.Join(path.Dir(c.Path), string(c.New)), d)
+			case c.Kind.OnDisk():
+				onDisk = append(onDisk, c)
+				if c.NewMode != 0 && c.New != nil && zz3Hash(o.sha256, c.New) != c.NewOID {
+					add("ii", c.Path, "the change's New bytes do not hash to its NewOID")
+				}
+				if c.OldMode != 0 && c.Old != nil && c.OldMode != changeset.ModeGitlink && zz3Hash(o.sha256, c.Old) != c.OldOID {
+					add("ii", c.Path, "the change's Old bytes do not hash to its OldOID")
+				}
+			case c.Kind == changeset.KindSpecial:
+				listed[c.Path] = "special"
+			case c.Kind == changeset.KindUnexamined:
+				listed[c.Path] = "unexamined"
+			}
+		}
+	}
+	// R22: the .git of a submodule the base records is outside the claim
+	// of a base from the repository (ChangeSet.Unclaimed), and said so.
+	for _, p := range cs.Unclaimed {
+		listed[p] = "repo-meta"
+		listed[p+"/"] = "repo-meta"
+	}
+	// An unreadable file is listed under the name git records, which may
+	// differ in case or normalization from the name on disk: find the
+	// entry on disk that is the same file.
+	var unread []string
+	for l, k := range listed {
+		if k == "unreadable" {
+			unread = append(unread, l)
+		}
+		if _, ok := o.disk[l]; ok || k != "unreadable" || strings.HasSuffix(l, "/") {
+			continue
+		}
+		fi, err := os.Lstat(filepath.Join(o.top, filepath.FromSlash(l)))
+		if err != nil {
+			continue
+		}
+		list, _ := os.ReadDir(filepath.Join(o.top, filepath.FromSlash(path.Dir(l))))
+		for _, e := range list {
+			q := path.Join(path.Dir(l), e.Name())
+			if fj, err := os.Lstat(filepath.Join(o.top, filepath.FromSlash(q))); err == nil && os.SameFile(fi, fj) && o.disk[q].kind == 'u' {
+				add("iv", l, "listed as unreadable under the name git records; on disk it is %q", q)
+				delete(listed, l)
+				listed[q] = k
+			}
+		}
+	}
+	under := func(p string) bool {
+		if listed[p] != "" || listed[p+"/"] != "" {
+			return true
+		}
+		for d := path.Dir(p); d != "." && d != "/"; d = path.Dir(d) {
+			if listed[d+"/"] != "" {
+				return true
+			}
+		}
+		return false
+	}
+	underU := func(p string) bool { // below an entry the oracle could not read either
+		if o.disk[p].kind == 'u' || o.disk[p+"/"].kind == 'u' {
+			return true
+		}
+		for d := path.Dir(p); d != "." && d != "/"; d = path.Dir(d) {
+			if o.disk[d+"/"].kind == 'u' {
+				return true
+			}
+		}
+		return false
+	}
+
+	// git's view: the oracle's base with the ledger's in-view changes.
+	// R22: the base is a tree of files, a submodule's included (its
+	// recorded commit's files, where readable), and the changes apply to
+	// that.
+	base := map[string]changeset.Entry{}
+	for p, e := range o.base {
+		if e.Mode != changeset.ModeGitlink {
+			base[p] = e
+		}
+	}
+	for p, e := range o.baseXE {
+		base[p] = e
+	}
+	view, err := changeset.Apply(base, inView)
+	if err != nil {
+		add("ii", "", "the in-view changes do not apply to the oracle's base: %v", err)
+		return out
+	}
+	for _, p := range unread {
+		delete(view, p)
+	}
+	state := func(e changeset.Entry) zz3St {
+		if e.Mode == changeset.ModeSymlink {
+			return zz3St{kind: 'l', oid: zz3Hash(o.sha256, e.Data)}
+		}
+		return zz3St{kind: 'f', exec: e.Mode == changeset.ModeExec, oid: zz3Hash(o.sha256, e.Data)}
+	}
+	modeState := func(m changeset.Mode, oid string) zz3St {
+		switch m {
+		case 0:
+			return zz3St{}
+		case changeset.ModeSymlink:
+			return zz3St{kind: 'l', oid: oid}
+		case changeset.ModeGitlink:
+			return zz3St{kind: 'g', oid: oid}
+		}
+		return zz3St{kind: 'f', exec: m == changeset.ModeExec, oid: oid}
+	}
+	viewDisk := map[string]zz3St{}
+	for p, e := range view {
+		if e.Mode != changeset.ModeGitlink {
+			viewDisk[p] = state(e)
+		}
+	}
+	extra := map[string]zz3St{} // R22: no second tree beside the view; the submodule's files are in it
+	prev := map[string]string{}
+	for _, c := range onDisk {
+		space := extra
+		if _, ok := view[c.Path]; ok {
+			space = viewDisk
+		}
+		cur, want := space[c.Path], modeState(c.OldMode, c.OldOID)
+		if !cur.eq(want) {
+			add("ii", c.Path, "%v change expects %v, the oracle's rebuild has %v there [this change: %.45s; before it: %.45s]", c.Kind, want, cur, c.Detail, prev[c.Path])
+			continue
+		}
+		prev[c.Path] = c.Detail
+		if c.NewMode == 0 {
+			delete(space, c.Path)
+		} else {
+			space[c.Path] = modeState(c.NewMode, c.NewOID)
+		}
+	}
+	for _, c := range names {
+		e, ok := viewDisk[c.Path]
+		if !ok {
+			add("ii", c.Path, "name change for a path not in the view")
+			continue
+		}
+		delete(viewDisk, c.Path)
+		viewDisk[path.Join(path.Dir(c.Path), string(c.New))] = e
+	}
+	got := extra
+	for p, e := range viewDisk {
+		if x, ok := got[p]; ok && !x.eq(e) {
+			add("ii", p, "both in the view (%v) and outside it (%v)", e, x)
+		}
+		got[p] = e
+	}
+
+	class := func(p string) string {
+		if _, ok := touched[p]; ok {
+			return "ii"
+		}
+		return "i"
+	}
+	covered := 0
+	for p, d := range o.disk {
+		switch d.kind {
+		case 'f', 'l':
+			if under(p) {
+				covered++
+				continue
+			}
+			if g, ok := got[p]; !ok || !g.eq(d) {
+				add(class(p), p, "on disk %v, base %v, the ledger's changes give %v", d, o.baseState(p), g)
+			}
+		default:
+			q := strings.TrimSuffix(p, "/")
+			if under(q) {
+				continue
+			}
+			if e, ok := view[q]; ok && d.kind == 'd' && e.Mode == changeset.ModeGitlink {
+				continue // a submodule not checked out
+			}
+			add("i", p, "on disk as %q (special, empty directory or unreadable), and the ledger does not list it", string(d.kind))
+		}
+	}
+	for p, g := range got {
+		if d := o.disk[p]; d.kind != 'f' && d.kind != 'l' && !under(p) {
+			add(class(p), p, "not on disk (%v), base %v, the ledger's changes give %v", d, o.baseState(p), g)
+		}
+	}
+	for l, k := range listed {
+		d := o.disk[l]
+		switch k {
+		case "special":
+			if d.kind != 's' && d.kind != 'd' {
+				add("ii", l, "listed as special, the oracle finds %v", d)
+			}
+		case "unreadable":
+			// R22: a submodule whose recorded commit cannot be read is a
+			// directory whose base is unknown: unreadable on the base's
+			// side, whatever the disk holds.
+			if e, ok := o.base[strings.TrimSuffix(l, "/")]; ok && e.Mode == changeset.ModeGitlink && strings.HasSuffix(l, "/") {
+				continue
+			}
+			if !underU(strings.TrimSuffix(l, "/")) {
+				add("ii", l, "listed as unreadable, the oracle read it: %v", d)
+			}
+		case "repo-meta":
+			// What the unit holds is one atom; the (i) loop above checks the disk.
+		case "unexamined":
+			add("iv", l, "listed as not examined")
+		}
+	}
+
+	// Gitlinks: the base's pointer against the directory.
+	for p, e := range o.base {
+		if e.Mode != changeset.ModeGitlink {
+			continue
+		}
+		v, inView := view[p]
+		fi, err := os.Lstat(filepath.Join(o.top, filepath.FromSlash(p)))
+		isDir := err == nil && fi.IsDir()
+		switch {
+		case !isDir && inView && v.Mode == changeset.ModeGitlink:
+			if err != nil {
+				add("i", p, "the base records a submodule here (%.10s), nothing is on disk at the path, and the ledger's view keeps the submodule (view %.10s): the removal is no change at this path", e.Data, v.Data)
+			} else {
+				add("iv", p, "the base records a submodule, a non-directory is on disk, and the ledger's view keeps the submodule")
+			}
+		case isDir && inView && v.Mode == changeset.ModeGitlink && o.subHead[p] != "" && string(v.Data) != o.subHead[p]:
+			add("ii", p, "the view records submodule commit %.10s, the repository on disk is at %.10s", v.Data, o.subHead[p])
+		}
+	}
+	for p, e := range view {
+		if _, inBase := o.base[p]; e.Mode == changeset.ModeGitlink && !inBase {
+			if fi, err := os.Lstat(filepath.Join(o.top, filepath.FromSlash(p))); err != nil || !fi.IsDir() {
+				add("iv", p, "the view adds a submodule where no directory is on disk")
+			}
+		}
+	}
+
+	// What the ledger shows as changed and the oracle finds identical.
+	differing := 0
+	all := map[string]bool{}
+	for p := range o.base {
+		all[p] = true
+	}
+	for p := range o.baseX {
+		all[p] = true
+	}
+	for p := range o.disk {
+		all[p] = true
+	}
+	for p := range all {
+		if !o.baseState(p).eq(o.diskState(p)) {
+			differing++
+		}
+	}
+	ident := map[string]string{}
+	for p, descs := range touched {
+		if strings.HasSuffix(p, "/") || under(p) {
+			continue
+		}
+		b, d := o.baseState(p), o.diskState(p)
+		if b.kind == 'g' && d.kind == 0 {
+			if fi, err := os.Lstat(filepath.Join(o.top, filepath.FromSlash(p))); err == nil && fi.IsDir() {
+				continue // a directory without a repository: not comparable
+			}
+		}
+		if !b.eq(d) {
+			continue
+		}
+		ds := slices.DeleteFunc(slices.Clone(descs), func(s string) bool { return s == "" })
+		sort.Strings(ds)
+		ds = slices.Compact(ds)
+		k := strings.Join(ds, "+")
+		if b.kind == 0 {
+			k = "absent on both sides: " + k
+		}
+		ident[p] = k
+	}
+	st.mu.Lock()
+	st.covered += covered
+	st.differing += differing
+	st.changes += nChanges
+	for p, k := range ident {
+		st.identical[k]++
+		if st.example[k] == "" {
+			st.example[k] = fmt.Sprintf("%q in %s", p, filepath.Base(filepath.Dir(o.top)))
+		}
+	}
+	st.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].class+out[i].path+out[i].msg < out[j].class+out[j].path+out[j].msg
+	})
+	return out
+}
+
+// zz3Check loads dir against base, runs the oracle and the comparison and
+// returns the findings.
+func zz3Check(t *testing.T, env []string, dir, base string, st *zz3Stats) (findings []zz3Finding, cs *changeset.ChangeSet) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	var err error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("panic: %v", r)
+			}
+		}()
+		cs, err = changeset.Load(ctx, dir, base, "", changeset.Options{})
+	}()
+	if err != nil {
+		st.mu.Lock()
+		st.loadErr++
+		st.mu.Unlock()
+		return []zz3Finding{{"iii", "", "Load: " + err.Error()}}, nil
+	}
+	o, err := zz3NewOracle(env, dir, base)
+	if err != nil {
+		t.Fatalf("oracle: %v", err)
+	}
+	findings = zz3Compare(o, cs, st)
+	if os.Getenv("ZZ3_VERBOSE") != "" {
+		for _, f := range findings {
+			for _, fc := range cs.Files {
+				for _, c := range fc.Changes {
+					if f.path != "" && (c.Path == f.path || fc.OldPath == f.path || fc.NewPath == f.path || strings.TrimSuffix(c.Path, "/") == strings.TrimSuffix(f.path, "/")) {
+						t.Logf("  %q: file %v %q->%q labels %v note %q | change %v path %q %v %.10s -> %v %.10s rule %q new %q detail %q",
+							f.path, fc.Status, fc.OldPath, fc.NewPath, fc.Labels, fc.Note, c.Kind, c.Path, c.OldMode, c.OldOID, c.NewMode, c.NewOID, c.Rule, zz3Trunc(c.New), c.Detail)
+					}
+				}
+			}
+		}
+		for _, w := range cs.Warnings {
+			t.Logf("  warning: %s", w)
+		}
+	}
+	if cs.Torn {
+		findings = append(findings, zz3Finding{"iii", "", "the load is torn though nothing writes"})
+		return findings, cs
+	}
+	hasUnreadable := false
+	for _, c := range cs.Changes() {
+		if c.Kind == changeset.KindUnreadable {
+			hasUnreadable = true
+		}
+	}
+	if err := cs.Verify(); err != nil {
+		errs := []error{err}
+		if j, ok := err.(interface{ Unwrap() []error }); ok {
+			errs = j.Unwrap()
+		}
+		for _, e := range errs {
+			if hasUnreadable && errors.Is(e, changeset.ErrUnverifiable) {
+				continue
+			}
+			findings = append(findings, zz3Finding{"iii", "", "Verify: " + e.Error()})
+		}
+	}
+	return findings, cs
+}
+
+// ---------------------------------------------------------------- generator
+
+// zz3Setup isolates the test from the user's git configuration and returns
+// the clean environment for the oracle and for generating repositories.
+func zz3Setup(t *testing.T) (env []string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found")
+	}
+	home := t.TempDir()
+	empty := filepath.Join(home, "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", empty)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") && k != "GIT_CONFIG_GLOBAL" && k != "GIT_CONFIG_NOSYSTEM" {
+			t.Setenv(k, "")
+			os.Unsetenv(k)
+		}
+	}
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + empty, "GIT_NO_REPLACE_OBJECTS=1"}
+}
+
+type zz3Gen struct {
+	t      *testing.T
+	rng    *rand.Rand
+	root   string // holds the repository and its helpers
+	top    string // the working tree under test
+	env    []string
+	sha256 bool
+	subs   []string
+	feats  []string
+	n      int
+	cache  []string
+	cacheN int
+}
+
+func (g *zz3Gen) feat(name string) { g.feats = append(g.feats, name) }
+
+func (g *zz3Gen) gitIn(dir string, stdin []byte, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(slices.Clone(g.env),
+		"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com", "GIT_COMMITTER_NAME=c", "GIT_COMMITTER_EMAIL=c@example.com",
+		"GIT_AUTHOR_DATE=2001-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2001-01-01T00:00:00Z", "GIT_TERMINAL_PROMPT=0")
+	// GIT_NO_REPLACE_OBJECTS is the oracle's; harmless here.
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil && os.Getenv("ZZ3_VERBOSE") != "" {
+		g.t.Logf("git %q in %s: %v: %s", args, filepath.Base(dir), err, bytes.TrimSpace(out))
+	}
+	return string(out), err
+}
+
+func (g *zz3Gen) git(args ...string) string {
+	out, _ := g.gitIn(g.top, nil, args...)
+	return out
+}
+
+func (g *zz3Gen) abs(p string) string { return filepath.Join(g.top, filepath.FromSlash(p)) }
+
+func (g *zz3Gen) write(p string, data []byte) {
+	full := g.abs(p)
+	os.MkdirAll(filepath.Dir(full), 0o755)
+	if fi, err := os.Lstat(full); err == nil && !fi.Mode().IsRegular() {
+		os.RemoveAll(full)
+	}
+	os.WriteFile(full, data, 0o644)
+	g.cacheN = 0
+}
+
+func (g *zz3Gen) lines(eol string, n int) []byte {
+	var b bytes.Buffer
+	for i := range n {
+		fmt.Fprintf(&b, "line %d %x%s", i, g.rng.Uint32(), eol)
+	}
+	return b.Bytes()
+}
+
+func (g *zz3Gen) content() []byte {
+	r := g.rng
+	switch r.IntN(18) {
+	case 0:
+		return []byte{}
+	case 1:
+		return g.lines("\r\n", 1+r.IntN(8))
+	case 2:
+		return append(append(g.lines("\n", 2), g.lines("\r\n", 2)...), g.lines("\n", 1)...)
+	case 3:
+		return g.lines("\r", 1+r.IntN(5))
+	case 4:
+		return []byte{0, 1, 2, byte(r.IntN(256)), 0, 'x', '\n'}
+	case 5:
+		return append([]byte("$Id$\n"), g.lines("\n", 3)...)
+	case 6:
+		return append([]byte("# $Id: 0123456789abcdef0123456789abcdef01234567 $\r\n"), g.lines("\r\n", 2)...)
+	case 7:
+		b := []byte{0xff, 0xfe}
+		for _, c := range g.lines("\n", 3) {
+			b = append(b, c, 0)
+		}
+		return b
+	case 8:
+		return append([]byte{0xff, 0xc3, 0x28, 0xa0, '\n'}, g.lines("\n", 2)...)
+	case 9:
+		return bytes.TrimSuffix(g.lines("\n", 1+r.IntN(4)), []byte("\n"))
+	case 10:
+		return append([]byte("\xef\xbb\xbf"), g.lines("\n", 3)...)
+	case 11:
+		return []byte("\r\n")
+	case 12:
+		if r.IntN(5) == 0 {
+			b := make([]byte, 2<<20)
+			for i := range b {
+				b[i] = byte(r.Uint32())
+			}
+			return b
+		}
+		return []byte("\n\n\n")
+	case 13:
+		return append(g.lines("\r\n", 2), []byte("last without eol\r")...)
+	}
+	return g.lines("\n", 1+r.IntN(12))
+}
+
+var zz3Dirs = []string{"", "", "", "src/", "src/", "docs/a b/", "Dir/", "deep/x/y/", "-opt/", "sp ace/tab\there/", "é/", "build/"}
+
+var zz3Names = []string{
+	"a.txt", "b.go", "main.go", "README.md", "with space.txt", "tab\there.txt", "new\nline.txt", "quo\"te.go",
+	"back\\slash.txt", "-dash", "--", "é.txt", "e\u0301.txt", "Case.txt", "case.txt", "CASE.TXT", "*star", "?q.go",
+	"[b]racket.txt", ":colon", "#hash", "!bang.txt", ".hidden", "..dots", "trailing.", " lead", "~tilde", "$dollar.go",
+	"名前.txt", "x.log", "Makefile", "data.bin", "a", "b", "c.txt", "ｆｕｌｌ.txt", "ﬁ.txt", "fi.txt", "Straße.txt", "STRASSE.txt",
+	"x\x7fdel", "semi;colon", "amp&.txt", "pipe|.txt", "'single'.txt", "{brace}.go", "per%cent", "comma,.txt", ".gitkeep",
+	"Å.txt", "A\u030a.txt", "\u212b.txt", "ign-a", "\u200bzero-width.txt",
+}
+
+func (g *zz3Gen) newName() string {
+	g.n++
+	n := zz3Names[g.rng.IntN(len(zz3Names))]
+	if g.rng.IntN(6) == 0 {
+		n = fmt.Sprintf("n%d-%s", g.n, n)
+	}
+	return zz3Dirs[g.rng.IntN(len(zz3Dirs))] + n
+}
+
+// files returns the regular files and symlinks of the working tree, outside
+// every .git.
+func (g *zz3Gen) files() []string {
+	if g.cacheN > 0 && g.cache != nil {
+		g.cacheN--
+		return g.cache
+	}
+	var out []string
+	filepath.WalkDir(g.top, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return fs.SkipDir
+		}
+		if d.Name() == ".git" {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() || d.Type()&fs.ModeSymlink != 0 {
+			rel, _ := filepath.Rel(g.top, p)
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	sort.Strings(out)
+	g.cache, g.cacheN = out, 0
+	return out
+}
+
+func (g *zz3Gen) anyFile() string {
+	fs := g.files()
+	if len(fs) == 0 {
+		return ""
+	}
+	return fs[g.rng.IntN(len(fs))]
+}
+
+func (g *zz3Gen) anyRegular() string {
+	for range 8 {
+		p := g.anyFile()
+		if fi, err := os.Lstat(g.abs(p)); p != "" && err == nil && fi.Mode().IsRegular() && fi.Mode()&0o400 != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+func zz3SwapCase(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsUpper(r) {
+			return unicode.ToLower(r)
+		}
+		return unicode.ToUpper(r)
+	}, s)
+}
+
+func (g *zz3Gen) restorePerms() {
+	// Directories first, top down, so that their content can be reached.
+	for range 4 {
+		filepath.WalkDir(g.root, func(p string, d fs.DirEntry, err error) error {
+			if fi, e := os.Lstat(p); e == nil && fi.Mode()&fs.ModeSymlink == 0 {
+				if fi.IsDir() && fi.Mode().Perm()&0o700 != 0o700 {
+					os.Chmod(p, 0o755)
+				} else if fi.Mode().IsRegular() && fi.Mode().Perm()&0o600 != 0o600 {
+					os.Chmod(p, fi.Mode().Perm()|0o600)
+				}
+			}
+			return nil
+		})
+	}
+}
+
+type zz3Mut struct {
+	name string
+	f    func(g *zz3Gen)
+}
+
+func (g *zz3Gen) edit(p string) {
+	if p == "" {
+		return
+	}
+	fi, err := os.Lstat(g.abs(p))
+	if err != nil || !fi.Mode().IsRegular() {
+		return
+	}
+	data, err := os.ReadFile(g.abs(p))
+	if err != nil {
+		return
+	}
+	switch g.rng.IntN(9) {
+	case 0:
+		data = append(data, []byte("appended\n")...)
+	case 1:
+		data = append([]byte("prepended\r\n"), data...)
+	case 2:
+		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+		if g.rng.IntN(2) == 0 {
+			data = bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n"))
+		}
+	case 3:
+		data = nil
+	case 4:
+		data = g.content()
+	case 5:
+		if len(data) > 0 {
+			data[g.rng.IntN(len(data))] ^= 0x20
+		}
+	case 6:
+		data = append(data, 0)
+	case 7:
+		data = append(data, []byte("$Id$\n")...)
+	default:
+		data = append(data, g.lines("\n", 2)...)
+	}
+	os.WriteFile(g.abs(p), data, fi.Mode().Perm())
+}
+
+func (g *zz3Gen) appendTo(full, text string) {
+	os.MkdirAll(filepath.Dir(full), 0o755)
+	if fi, err := os.Lstat(full); err == nil && !fi.Mode().IsRegular() {
+		return
+	}
+	f, err := os.OpenFile(full, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	f.WriteString(text)
+	f.Close()
+	g.cacheN = 0
+}
+
+// gitDir is the git directory of the working tree under test (for a linked
+// worktree, the common one, where info/ and config live).
+func (g *zz3Gen) gitDir() string {
+	gd, _ := zz3GitDirOf(g.top)
+	if data, err := os.ReadFile(filepath.Join(gd, "commondir")); err == nil {
+		c := strings.TrimSpace(string(data))
+		if !filepath.IsAbs(c) {
+			c = filepath.Join(gd, c)
+		}
+		return c
+	}
+	return gd
+}
+
+func (g *zz3Gen) tracked() []string {
+	var out []string
+	for _
+```
+[no line break at the end]
+[5591 bytes not shown]
+```go
+.Base(p), ".git") {
+			os.Chmod(g.abs(p), 0)
+		}
+	}},
+	{"chmod-000-dir", func(g *zz3Gen) {
+		if p := g.anyFile(); strings.Contains(p, "/") {
+			d := path.Dir(p)
+			if g.rng.IntN(2) == 0 {
+				d = g.newName() + ".d"
+				g.write(d+"/hidden.txt", g.content())
+			}
+			os.Chmod(g.abs(d), 0)
+			g.cacheN = 0
+		}
+	}},
+	{"nested-repo", func(g *zz3Gen) {
+		d := []string{"nested", "src/vendor/lib", "deep/x/repo", "build/repo", "Nested Repo"}[g.rng.IntN(5)]
+		os.MkdirAll(g.abs(d), 0o755)
+		if _, err := g.gitInDir(d, "init", "-q"); err != nil {
+			return
+		}
+		g.write(d+"/n1.txt", g.content())
+		g.write(d+"/dir/n2.go", g.content())
+		switch g.rng.IntN(4) {
+		case 0: // no commit
+		case 1:
+			g.gitInDir(d, "add", "-A")
+		default:
+			g.gitInDir(d, "add", "-A")
+			g.gitInDir(d, "commit", "-q", "-m", "nested")
+			if g.rng.IntN(2) == 0 {
+				g.write(d+"/n1.txt", g.content())
+				g.write(d+"/untracked-in-nested", g.content())
+				g.appendTo(g.abs(d+"/.gitignore"), "*.o\n")
+				g.write(d+"/ignored.o", g.content())
+			}
+		}
+		if g.rng.IntN(4) == 0 {
+			g.git("add", d) // staged as a gitlink
+		}
+	}},
+	{"tracked-dir-becomes-repo", func(g *zz3Gen) {
+		if p := g.anyFile(); strings.Contains(p, "/") {
+			d := strings.SplitN(p, "/", 2)[0]
+			if g.rng.IntN(2) == 0 {
+				d = path.Dir(p)
+			}
+			if fi, err := os.Lstat(g.abs(d)); err != nil || !fi.IsDir() || slices.Contains(g.subs, d) {
+				return
+			}
+			if _, err := g.gitInDir(d, "init", "-q"); err != nil {
+				return
+			}
+			if g.rng.IntN(3) > 0 {
+				g.gitInDir(d, "add", "-A")
+				g.gitInDir(d, "commit", "-q", "-m", "now a repository")
+			}
+			if g.rng.IntN(2) == 0 {
+				g.edit(p)
+			}
+			g.cacheN = 0
+		}
+	}},
+	{"submodule", func(g *zz3Gen) {
+		if len(g.subs) == 0 {
+			return
+		}
+		s := g.subs[g.rng.IntN(len(g.subs))]
+		if fi, err := os.Lstat(g.abs(s)); err != nil || !fi.IsDir() {
+			return
+		}
+		k := g.rng.IntN(13)
+		g.feat(fmt.Sprintf("submodule-%d", k))
+		switch k {
+		case 0:
+			g.write(s+"/s1.txt", g.content())
+		case 1:
+			g.write(s+"/new-in-sub.txt", g.content())
+			g.gitInDir(s, "add", "-A")
+			g.gitInDir(s, "commit", "-q", "-m", "more")
+		case 2:
+			g.gitInDir(s, "checkout", "-q", "HEAD~1")
+		case 3:
+			os.RemoveAll(g.abs(s + "/.git"))
+		case 4:
+			os.RemoveAll(g.abs(s))
+		case 5:
+			os.RemoveAll(g.abs(s))
+			g.write(s, g.content())
+		case 6:
+			os.RemoveAll(g.abs(s))
+			os.MkdirAll(g.abs(s), 0o755)
+		case 7:
+			os.RemoveAll(g.abs(s + "/.git"))
+			os.WriteFile(g.abs(s+"/.git"), []byte("gitdir: /nonexistent/place\n"), 0o644)
+		case 8:
+			g.git("rm", "-q", "--cached", s)
+		case 9:
+			g.write(s+"/new-in-sub.txt", g.content())
+			g.gitInDir(s, "add", "-A")
+			g.gitInDir(s, "commit", "-q", "-m", "more")
+			g.git("add", s)
+		case 10:
+			os.Remove(g.abs(s + "/s2.go"))
+			os.Chmod(g.abs(s+"/s1.txt"), 0o755)
+			g.write(s+"/sdir/s3.txt", []byte("changed in place\n"))
+		case 11: // the submodule's files tracked directly by the outer index
+			gitp := g.abs(s + "/.git")
+			if os.Rename(gitp, gitp+"-away") == nil {
+				g.git("rm", "-q", "--cached", s)
+				g.git("add", "-f", s)
+				os.Rename(gitp+"-away", gitp)
+			}
+		case 12:
+			os.RemoveAll(g.abs(s))
+			os.Symlink("src", g.abs(s))
+		}
+		g.cacheN = 0
+	}},
+	{"dotgit-oddities", func(g *zz3Gen) {
+		d := []string{"odd", "src/odd", "docs/a b"}[g.rng.IntN(3)]
+		os.MkdirAll(g.abs(d), 0o755)
+		g.write(d+"/beside.txt", g.content())
+		dg := g.abs(d + "/.git")
+		if _, err := os.Lstat(dg); err == nil {
+			return
+		}
+		top, _ := zz3GitDirOf(g.top)
+		switch g.rng.IntN(7) {
+		case 0:
+			os.MkdirAll(dg, 0o755)
+		case 1:
+			os.WriteFile(dg, []byte("garbage\n"), 0o644)
+		case 2:
+			os.Symlink(top, dg)
+		case 3:
+			os.WriteFile(dg, []byte("gitdir: "+top+"\n"), 0o644)
+		case 4:
+			os.Symlink("/nonexistent", dg)
+		case 5:
+			os.MkdirAll(filepath.Join(dg, "objects"), 0o755)
+			os.WriteFile(filepath.Join(dg, "HEAD"), []byte("ref: refs/heads/x\n"), 0o644)
+			os.MkdirAll(filepath.Join(dg, "refs"), 0o755)
+		default:
+			os.WriteFile(dg, nil, 0)
+		}
+		g.cacheN = 0
+	}},
+	{"gitattributes-on-disk", func(g *zz3Gen) { g.attrs(g.abs([]string{".gitattributes", "src/.gitattributes"}[g.rng.IntN(2)])) }},
+}
+
+func (g *zz3Gen) gitInDir(d string, args ...string) (string, error) {
+	return g.gitIn(g.abs(d), nil, args...)
+}
+
+var zz3AttrLines = []string{"* text eol=crlf", "* -text", "* ident", "*.go filter=x", "*.txt working-tree-encoding=UTF-16",
+	"* export-ignore", "* text=auto", "*.txt eol=lf", "* binary", "* -diff", "*.go text eol=crlf working-tree-encoding=UTF-16LE",
+	"* filter=x ident text eol=crlf", "* text", "*.txt text ident", "* text=auto eol=crlf", "*.go ident", "* filter=y",
+	"* eol=crlf", "* crlf=input", "* !text", "\"quo*\" text eol=crlf", "[attr]mine text eol=crlf\n* mine"}
+
+func (g *zz3Gen) attrs(file string) {
+	for range 1 + g.rng.IntN(3) {
+		g.appendTo(file, zz3AttrLines[g.rng.IntN(len(zz3AttrLines))]+"\n")
+	}
+}
+
+var zz3IndexMuts = []zz3Mut{
+	{"skip-worktree", func(g *zz3Gen) {
+		tr := g.tracked()
+		for range 1 + g.rng.IntN(4) {
+			if len(tr) == 0 {
+				return
+			}
+			p := tr[g.rng.IntN(len(tr))]
+			g.git("update-index", []string{"--skip-worktree", "--assume-unchanged"}[g.rng.IntN(2)], "--", p)
+			switch g.rng.IntN(4) {
+			case 0:
+				os.Remove(g.abs(p))
+			case 1, 2:
+				g.edit(p)
+			}
+		}
+		g.cacheN = 0
+	}},
+	{"sparse-checkout", func(g *zz3Gen) {
+		switch g.rng.IntN(4) {
+		case 0:
+			g.git("sparse-checkout", "set", "--cone", "src")
+		case 1:
+			g.git("sparse-checkout", "set", "--cone", "--sparse-index", "docs")
+		case 2:
+			g.git("sparse-checkout", "set", "--no-cone", "/*", "!/src/", "!*.txt")
+		default:
+			g.git("config", "core.sparseCheckout", "true")
+			g.git("config", "core.sparseCheckoutCone", []string{"true", "false"}[g.rng.IntN(2)])
+			g.appendTo(filepath.Join(g.gitDir(), "info", "sparse-checkout"), "/src/\n")
+		}
+		g.cacheN = 0
+	}},
+	{"attributes", func(g *zz3Gen) {
+		g.attrs([]string{g.abs(".gitattributes"), filepath.Join(g.gitDir(), "info", "attributes"), g.abs("src/.gitattributes")}[g.rng.IntN(3)])
+		g.git("config", "filter.x.clean", "tr a-z A-Z")
+		g.git("config", "filter.x.smudge", "tr A-Z a-z")
+		if g.rng.IntN(2) == 0 {
+			g.git("config", "filter.x.required", "true")
+			g.git("config", "filter.y.process", "false")
+		}
+	}},
+	{"autocrlf", func(g *zz3Gen) {
+		g.git("config", "core.autocrlf", []string{"true", "input", "false"}[g.rng.IntN(3)])
+		if g.rng.IntN(2) == 0 {
+			g.git("config", "core.eol", []string{"crlf", "lf", "native"}[g.rng.IntN(3)])
+		}
+		if g.rng.IntN(3) == 0 {
+			g.git("config", "core.safecrlf", []string{"true", "warn", "false"}[g.rng.IntN(3)])
+		}
+	}},
+	{"filemode-false", func(g *zz3Gen) {
+		g.git("config", "core.filemode", "false")
+		for range 1 + g.rng.IntN(3) {
+			if p := g.anyRegular(); p != "" {
+				fi, _ := os.Lstat(g.abs(p))
+				os.Chmod(g.abs(p), fi.Mode().Perm()^0o111)
+				if g.rng.IntN(3) == 0 {
+					g.edit(p)
+				}
+			}
+		}
+	}},
+	{"symlinks-false", func(g *zz3Gen) {
+		g.git("config", "core.symlinks", "false")
+		for _, p := range g.files() {
+			if fi, err := os.Lstat(g.abs(p)); err == nil && fi.Mode()&fs.ModeSymlink != 0 && g.rng.IntN(2) == 0 {
+				t, _ := os.Readlink(g.abs(p))
+				os.Remove(g.abs(p))
+				os.WriteFile(g.abs(p), []byte(t), 0o644)
+			}
+		}
+	}},
+	{"ignorecase", func(g *zz3Gen) { g.git("config", "core.ignorecase", []string{"true", "false"}[g.rng.IntN(2)]) }},
+	{"precomposeunicode", func(g *zz3Gen) {
+		g.git("config", "core.precomposeunicode", []string{"true", "false"}[g.rng.IntN(2)])
+	}},
+	{"intent-to-add", func(g *zz3Gen) {
+		p := g.newName()
+		g.write(p, g.content())
+		g.git("add", "-N", "--", p)
+	}},
+	{"unmerged", func(g *zz3Gen) {
+		tr := g.tracked()
+		if len(tr) == 0 {
+			return
+		}
+		p := tr[g.rng.IntN(len(tr))]
+		var in bytes.Buffer
+		zero := strings.Repeat("0", 40)
+		if g.sha256 {
+			zero = strings.Repeat("0", 64)
+		}
+		fmt.Fprintf(&in, "0 %s\t%s\x00", zero, p)
+		for stage := 1; stage <= 3; stage++ {
+			if g.rng.IntN(4) == 0 {
+				continue
+			}
+			oid, _ := g.gitIn(g.top, []byte(fmt.Sprintf("stage %d\n", stage)), "hash-object", "-w", "--stdin")
+			fmt.Fprintf(&in, "100644 %s %d\t%s\x00", strings.TrimSpace(oid), stage, p)
+		}
+		g.gitIn(g.top, in.Bytes(), "update-index", "-z", "--index-info")
+		if g.rng.IntN(2) == 0 {
+			g.write(p, []byte("<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n"))
+		}
+	}},
+	{"staged-then-changed", func(g *zz3Gen) {
+		p := g.anyRegular()
+		if p == "" || g.rng.IntN(3) == 0 {
+			p = g.newName()
+		}
+		g.write(p, []byte("staged content X\n"))
+		g.git("add", "-f", "--", p)
+		switch g.rng.IntN(3) {
+		case 0:
+			g.write(p, []byte("disk content Y\n"))
+		case 1:
+			os.Remove(g.abs(p))
+			g.cacheN = 0
+		}
+	}},
+	{"add-all", func(g *zz3Gen) { g.git("add", "-A") }},
+	{"rm-cached", func(g *zz3Gen) {
+		if tr := g.tracked(); len(tr) > 0 {
+			g.git("rm", "-q", "--cached", "--", tr[g.rng.IntN(len(tr))])
+		}
+	}},
+	{"commit-after-base", func(g *zz3Gen) {
+		g.git("add", "-A")
+		g.git("commit", "-q", "-m", "after the base")
+	}},
+	{"head", func(g *zz3Gen) {
+		switch g.rng.IntN(4) {
+		case 0:
+			g.git("checkout", "-q", "--detach")
+		case 1:
+			g.git("symbolic-ref", "HEAD", "refs/heads/unborn")
+		case 2:
+			first := strings.TrimSpace(g.git("rev-list", "--max-parents=0", "HEAD"))
+			g.git("update-ref", "--no-deref", "HEAD", first)
+		default:
+			g.git("reset", "-q", "--soft", "HEAD~1")
+		}
+	}},
+	{"index-format", func(g *zz3Gen) {
+		switch g.rng.IntN(4) {
+		case 0:
+			g.git("update-index", "--split-index")
+		case 1:
+			g.git("update-index", "--index-version", "4")
+		case 2:
+			g.git("update-index", "--untracked-cache")
+		default:
+			g.git("config", "feature.manyFiles", "true")
+			g.git("update-index", "--refresh")
+		}
+	}},
+	{"excludes-file", func(g *zz3Gen) {
+		ex := filepath.Join(g.root, "global-ignore")
+		os.WriteFile(ex, []byte([]string{"*\n", "*.go\n*.txt\n", "src/\n"}[g.rng.IntN(3)]), 0o644)
+		g.git("config", "core.excludesFile", ex)
+	}},
+	{"misc-config", func(g *zz3Gen) {
+		kv := [][2]string{{"core.quotePath", "false"}, {"core.checkStat", "minimal"}, {"core.trustctime", "false"},
+			{"status.showUntrackedFiles", "no"}, {"core.protectHFS", "false"}, {"core.protectNTFS", "true"},
+			{"core.attributesFile", filepath.Join(g.root, "global-attrs")}, {"submodule.recurse", "true"},
+			{"core.fsmonitor", "true"}, {"core.untrackedCache", "true"}, {"status.submoduleSummary", "true"},
+			{"diff.ignoreSubmodules", "all"}, {"core.bigFileThreshold", "1"}, {"core.safecrlf", "true"}}[g.rng.IntN(14)]
+		os.WriteFile(filepath.Join(g.root, "global-attrs"), []byte("* text eol=crlf ident\n"), 0o644)
+		g.git("config", kv[0], kv[1])
+	}},
+}
+
+var zz3Breakers = []zz3Mut{
+	{"index-deleted", func(g *zz3Gen) {
+		gd, _ := zz3GitDirOf(g.top)
+		os.Remove(filepath.Join(gd, "index"))
+	}},
+	{"core.worktree-elsewhere", func(g *zz3Gen) {
+		other := filepath.Join(g.root, "elsewhere")
+		os.MkdirAll(other, 0o755)
+		os.WriteFile(filepath.Join(other, "decoy.txt"), []byte("decoy\n"), 0o644)
+		g.git("config", "core.worktree", other)
+	}},
+	{"index-deleted", func(g *zz3Gen) {
+		gd, _ := zz3GitDirOf(g.top)
+		os.Remove(filepath.Join(gd, "index"))
+	}},
+}
+
+// zz3Generate builds one hostile repository and returns its working tree
+// and the base id to load against.
+func zz3Generate(t *testing.T, env []string, root string, seed uint64) (g *zz3Gen, base string) {
+	g = &zz3Gen{t: t, rng: rand.New(rand.NewPCG(seed, 0x5eed)), root: root, top: filepath.Join(root, "r"), env: env}
+	t.Cleanup(g.restorePerms)
+	r := g.rng
+	os.MkdirAll(g.top, 0o755)
+	initArgs := []string{"init", "-q", "-b", "main"}
+	if r.IntN(12) == 0 {
+		g.sha256 = true
+		initArgs = append(initArgs, "--object-format=sha256")
+		g.feat("sha256")
+	}
+	if _, err := g.gitIn(g.top, nil, initArgs...); err != nil {
+		t.Fatalf("git init failed")
+	}
+	if r.IntN(4) == 0 {
+		g.git("config", "core.autocrlf", []string{"true", "input"}[r.IntN(2)])
+		g.feat("base-autocrlf")
+	}
+	if r.IntN(4) == 0 {
+		g.attrs(g.abs(".gitattributes"))
+		g.feat("base-gitattributes")
+	}
+	if r.IntN(4) == 0 {
+		g.appendTo(g.abs(".gitignore"), []string{"*.log\n", "build/\n", "*.txt\n", "*\n"}[r.IntN(4)])
+		g.feat("base-gitignore")
+	}
+	for range 6 + r.IntN(14) {
+		p := g.newName()
+		g.write(p, g.content())
+		if r.IntN(6) == 0 {
+			os.Chmod(g.abs(p), 0o755)
+		}
+	}
+	for range r.IntN(4) {
+		p := g.newName() + ".lnk"
+		os.MkdirAll(filepath.Dir(g.abs(p)), 0o755)
+		os.Symlink([]string{"a.txt", "nowhere", "/etc/hosts", "..", "src"}[r.IntN(5)], g.abs(p))
+	}
+	g.git("add", "-A", "-f")
+	// Paths this file system cannot hold beside the others, or at all:
+	// names differing in case or normalization, and invalid UTF-8.
+	if r.IntN(2) == 0 {
+		g.feat("base-colliding-names")
+		blob, _ := g.gitIn(g.top, []byte("only in the index\n"), "hash-object", "-w", "--stdin")
+		blob = strings.TrimSpace(blob)
+		tr := g.tracked()
+		var extraNames []string
+		for range 1 + r.IntN(3) {
+			if len(tr) > 0 {
+				p := tr[r.IntN(len(tr))]
+				extraNames = append(extraNames, path.Join(path.Dir(p), zz3SwapCase(path.Base(p))))
+			}
+		}
+		extraNames = append(extraNames, "bad\xff\xfeutf8.txt", "src/\xc3\x28.go", "e\u0301.txt", "é.txt", "A\u030a.txt", "Å.txt")
+		for _, n := range extraNames {
+			if r.IntN(2) == 0 {
+				g.git("update-index", "--add", "--cacheinfo", "100644,"+blob+","+n)
+			}
+		}
+	}
+	// Submodules.
+	if r.IntN(3) == 0 {
+		src := filepath.Join(root, "subsrc")
+		os.MkdirAll(filepath.Join(src, "sdir"), 0o755)
+		args := []string{"init", "-q", "-b", "main"}
+		if g.sha256 {
+			args = append(args, "--object-format=sha256")
+		}
+		g.gitIn(src, nil, args...)
+		os.WriteFile(filepath.Join(src, "s1.txt"), []byte("one\n"), 0o644)
+		os.WriteFile(filepath.Join(src, "s2.go"), []byte("package s\r\n"), 0o644)
+		g.gitIn(src, nil, "add", "-A")
+		g.gitIn(src, nil, "commit", "-q", "-m", "s1")
+		os.WriteFile(filepath.Join(src, "sdir", "s3.txt"), []byte("three\n"), 0o644)
+		os.Symlink("s1.txt", filepath.Join(src, "slink"))
+		g.gitIn(src, nil, "add", "-A")
+		g.gitIn(src, nil, "commit", "-q", "-m", "s2")
+		for i := range 1 + r.IntN(2) {
+			s := []string{"sub", "src/vendored sub"}[i]
+			if r.IntN(2) == 0 {
+				g.feat("submodule-real")
+				g.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", src, s)
+			} else {
+				g.feat("submodule-embedded")
+				g.gitIn(g.top, nil, "clone", "-q", src, g.abs(s))
+				g.git("add", s)
+			}
+			if fi, err := os.Lstat(g.abs(s)); err == nil && fi.IsDir() {
+				g.subs = append(g.subs, s)
+			}
+		}
+	}
+	if _, err := g.gitIn(g.top, nil, "commit", "-q", "-m", "first"); err != nil {
+		// An attribute made git add fail (a working-tree-encoding the
+		// bytes do not have): commit without the attributes.
+		os.Remove(g.abs(".gitattributes"))
+		g.git("add", "-A", "-f")
+		g.git("commit", "-q", "-m", "first")
+	}
+	first := strings.TrimSpace(g.git("rev-parse", "HEAD"))
+	base = first
+	if r.IntN(2) == 0 {
+		for range 1 + r.IntN(4) {
+			m := zz3DiskMuts[r.IntN(8)]
+			m.f(g)
+		}
+		g.git("add", "-A")
+		g.git("commit", "-q", "-m", "second")
+		if r.IntN(2) == 0 {
+			base = strings.TrimSpace(g.git("rev-parse", "HEAD"))
+			g.feat("base-is-second-commit")
+		} else {
+			g.feat("base-behind-HEAD")
+		}
+	}
+	if len(base) != 40 && len(base) != 64 {
+		t.Fatalf("no base commit: %q", base)
+	}
+	if r.IntN(3) == 0 {
+		base = strings.TrimSpace(g.git("rev-parse", base+"^{tree}"))
+		g.feat("base-as-tree")
+	}
+	if r.IntN(8) == 0 {
+		wt := filepath.Join(root, "wt")
+		if _, err := g.gitIn(g.top, nil, "worktree", "add", "-q", "--detach", wt, "HEAD"); err == nil {
+			g.top = wt
+			g.subs = nil
+			g.feat("linked-worktree")
+		}
+	}
+	g.cacheN = 0
+	for range 4 + r.IntN(14) {
+		m := zz3DiskMuts[r.IntN(len(zz3DiskMuts))]
+		g.feat(m.name)
+		m.f(g)
+	}
+	for range 1 + r.IntN(6) {
+		m := zz3IndexMuts[r.IntN(len(zz3IndexMuts))]
+		g.feat(m.name)
+		m.f(g)
+	}
+	for range r.IntN(5) {
+		m := zz3DiskMuts[r.IntN(len(zz3DiskMuts))]
+		g.feat(m.name)
+		m.f(g)
+	}
+	if r.IntN(4) == 0 {
+		m := zz3Breakers[r.IntN(len(zz3Breakers))]
+		g.feat(m.name)
+		m.f(g)
+	}
+	return g, base
+}
+
+// ---------------------------------------------------------------- tests
+
+func zz3Root(t *testing.T, name string) string {
+	if keep := os.Getenv("ZZ3_KEEP"); keep != "" {
+		d := filepath.Join(keep, name)
+		os.RemoveAll(d)
+		os.MkdirAll(d, 0o755)
+		d, _ = filepath.EvalSymlinks(d)
+		return d
+	}
+	d, _ := filepath.EvalSymlinks(t.TempDir())
+	return d
+}
+
+func zz3Repos() int {
+	if n, err := strconv.Atoi(os.Getenv("ZZ3_REPOS")); err == nil && n > 0 {
+		return n
+	}
+	return 240
+}
+
+// TestZZReview3Oracle_Random compares the ledger with the oracle on random
+// hostile repositories.
+func TestZZReview3Oracle_Random(t *testing.T) {
+	env := zz3Setup(t)
+	st := zz3NewStats()
+	first := 0
+	if n, err := strconv.Atoi(os.Getenv("ZZ3_FIRST")); err == nil {
+		first = n
+	}
+	t.Run("repos", func(t *testing.T) {
+		for seed := first; seed < first+zz3Repos(); seed++ {
+			t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
+				t.Parallel()
+				g, base := zz3Generate(t, env, zz3Root(t, fmt.Sprintf("seed%d", seed)), uint64(seed))
+				if os.Getenv("ZZ3_VERBOSE") != "" {
+					t.Logf("ZZD_DIR=%s ZZD_BASE=%s", g.top, base)
+				}
+				findings, _ := zz3Check(t, env, g.top, base, st)
+				st.mu.Lock()
+				st.repos++
+				for _, f := range slices.Compact(slices.Sorted(slices.Values(g.feats))) {
+					st.features[f]++
+				}
+				for _, f := range findings {
+					st.classes[f.class]++
+				}
+				st.mu.Unlock()
+				if len(findings) > 0 {
+					t.Logf("features: %v", g.feats)
+				}
+				zz3Fail(t, findings, 12)
+			})
+		}
+	})
+	st.report(t)
+}
+
+// TestZZReview3Oracle_RealRepos mutates copies of two real repositories and
+// compares.
+func TestZZReview3Oracle_RealRepos(t *testing.T) {
+	env := zz3Setup(t)
+	wd, _ := os.Getwd()
+	refs := filepath.Join(wd, "..", "..", "refs")
+	st := zz3NewStats()
+	for _, name := range []string{"golang_tools", "helix-editor_helix"} {
+		src := filepath.Join(refs, name)
+		if _, err := os.Stat(filepath.Join(src, ".git")); err != nil {
+			t.Logf("%s: not present, skipped", name)
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			root := zz3Root(t, "real-"+name)
+			top := filepath.Join(root, "r")
+			if out, err := exec.Command("cp", "-Rc", src, top).CombinedOutput(); err != nil {
+				t.Skipf("cp: %v: %s", err, out)
+			}
+			g := &zz3Gen{t: t, rng: rand.New(rand.NewPCG(7, uint64(len(name)))), root: root, top: top, env: env}
+			t.Cleanup(g.restorePerms)
+			base := strings.TrimSpace(g.git("rev-parse", "HEAD"))
+			if len(base) != 40 && len(base) != 64 {
+				t.Skipf("no HEAD: %q", base)
+			}
+			// The copy as it is first: whatever the checkout left.
+			findings, _ := zz3Check(t, env, top, base, st)
+			for _, f := range findings {
+				t.Errorf("before any mutation: %v", f)
+			}
+			muts := map[string]bool{"edit": true, "delete": true, "rename": true, "rename-case": true, "chmod": true,
+				"ignored-file": true, "untracked": true, "file-to-symlink": true}
+			var list []zz3Mut
+			for _, m := range zz3DiskMuts {
+				if muts[m.name] {
+					list = append(list, m)
+				}
+			}
+			for i := range 300 {
+				if i%20 != 0 {
+					g.cacheN = 1 // reuse the file list: stale entries are skipped
+				}
+				m := list[g.rng.IntN(len(list))]
+				g.feat(m.name)
+				m.f(g)
+			}
+			if g.rng.IntN(2) == 0 {
+				g.git("config", "core.autocrlf", "true")
+				g.appendTo(filepath.Join(g.gitDir(), "info", "exclude"), "*\n")
+				g.feat("autocrlf+ignore-everything")
+			}
+			findings, cs := zz3Check(t, env, top, base, st)
+			st.mu.Lock()
+			st.repos++
+			for _, f := range g.feats {
+				st.features[f]++
+			}
+			for _, f := range findings {
+				st.classes[f.class]++
+			}
+			st.mu.Unlock()
+			if cs != nil {
+				t.Logf("%s: %d file changes", name, len(cs.Files))
+			}
+			zz3Fail(t, findings, 20)
+		})
+	}
+	st.report(t)
+}
+
+func zz3Trunc(b []byte) string {
+	if len(b) > 40 {
+		return string(b[:40]) + "..."
+	}
+	return string(b)
+}
+
+// zz3Fail fails the test for every finding of class (i) to (iii); class
+// (iv), a label oddity, is logged.
+func zz3Fail(t *testing.T, findings []zz3Finding, limit int) {
+	t.Helper()
+	n := 0
+	for _, f := range findings {
+		if f.class == "iv" {
+			t.Logf("%v", f)
+			continue
+		}
+		if n++; n == limit {
+			t.Errorf("... and more")
+			break
+		}
+		t.Error(f)
+	}
+}
+
+// TestZZReview3Oracle_Dump prints the changes of the repository ZZD_DIR against
+// ZZD_BASE whose paths contain ZZD_PAT: a debugging aid, skipped otherwise.
+func TestZZReview3Oracle_Dump(t *testing.T) {
+	dir, base, pat := os.Getenv("ZZD_DIR"), os.Getenv("ZZD_BASE"), os.Getenv("ZZD_PAT")
+	if dir == "" {
+		t.Skip()
+	}
+	zz3Setup(t)
+	cs, err := changeset.Load(context.Background(), dir, base, "", changeset.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fc := range cs.Files {
+		show := strings.Contains(fc.OldPath+"|"+fc.NewPath, pat)
+		for _, c := range fc.Changes {
+			show = show || strings.Contains(c.Path+"|"+c.From, pat)
+		}
+		if !show {
+			continue
+		}
+		t.Logf("FILE %v %q -> %q grouped=%v labels=%v old=%v new=%v", fc.Status, fc.OldPath, fc.NewPath, fc.Grouped, fc.Labels, fc.Old.Mode, fc.New.Mode)
+		for _, c := range fc.Changes {
+			t.Logf("    %v path=%q from=%q %v %.10s -> %v %.10s rule=%q new=%q detail=%q", c.Kind, c.Path, c.From, c.OldMode, c.OldOID, c.NewMode, c.NewOID, c.Rule, zz3Trunc(c.New), c.Detail)
+		}
+	}
+	t.Logf("warnings: %q", cs.Warnings)
+	t.Logf("verify: %v", cs.Verify())
+}
+
+// ---------------------------------------------------------------- minimal reproductions
+
+// zz3Min starts a repository for a minimal reproduction: one committed
+// file, and optionally a submodule "sub" (an embedded clone, recorded as a
+// gitlink) with two files.
+func zz3Min(t *testing.T, withSub bool) (g *zz3Gen, env []string, base string) {
+	t.Helper()
+	env = zz3Setup(t)
+	root := zz3Root(t, strings.ReplaceAll(t.Name(), "/", "_"))
+	g = &zz3Gen{t: t, rng: rand.New(rand.NewPCG(1, 1)), root: root, top: filepath.Join(root, "r"), env: env}
+	t.Cleanup(g.restorePerms)
+	os.MkdirAll(g.top, 0o755)
+	if _, err := g.gitIn(g.top, nil, "init", "-q", "-b", "main"); err != nil {
+		t.Fatal("git init failed")
+	}
+	g.write("a.txt", []byte("one\ntwo\n"))
+	if withSub {
+		src := filepath.Join(root, "subsrc")
+		os.MkdirAll(src, 0o755)
+		g.gitIn(src, nil, "init", "-q", "-b", "main")
+		os.WriteFile(filepath.Join(src, "s1.txt"), []byte("one\n"), 0o644)
+		os.WriteFile(filepath.Join(src, "s2.txt"), []byte("two\n"), 0o644)
+		g.gitIn(src, nil, "add", "-A")
+		g.gitIn(src, nil, "commit", "-q", "-m", "s")
+		g.gitIn(g.top, nil, "clone", "-q", src, g.abs("sub"))
+	}
+	g.git("add", "-A")
+	g.git("commit", "-q", "-m", "base")
+	base = strings.TrimSpace(g.git("rev-parse", "HEAD"))
+	if len(base) != 40 {
+		t.Fatalf("no base: %q", base)
+	}
+	if withSub && !strings.HasPrefix(g.git("ls-tree", "HEAD", "sub"), "160000 commit") {
+		t.Fatalf("sub is not a gitlink: %q", g.git("ls-tree", "HEAD", "sub"))
+	}
+	return g, env, base
+}
+
+// zz3Mentions reports whether some change of cs is at p or below it.
+func zz3Mentions(cs *changeset.ChangeSet, p string) bool {
+	for _, f := range cs.Files {
+		for _, x := range []string{f.OldPath, f.NewPath} {
+			if x == p || x == p+"/" || strings.HasPrefix(x, p+"/") {
+				return true
+			}
+		}
+		for _, c := range f.Changes {
+			if c.Path == p || c.Path == p+"/" || strings.HasPrefix(c.Path, p+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Class (i). The base records a submodule; its whole directory is removed
+// from disk. git status reports " D sub". The ledger shows no change: the
+// view keeps the index's gitlink, and the submodule's files are compared
+// with nothing because there is no repository left to read them from.
+func TestZZReview3Oracle_SubmoduleDirRemoved(t *testing.T) {
+	t.Run("embedded", func(t *testing.T) {
+		g, env, base := zz3Min(t, true)
+		zz3SubmoduleDirRemoved(t, g, env, base, "sub")
+	})
+	t.Run("submodule-add", func(t *testing.T) { // a real submodule: .gitmodules, a .git file, .git/modules/sub2
+		g, env, _ := zz3Min(t, true)
+		g.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", filepath.Join(g.root, "subsrc"), "sub2")
+		g.git("commit", "-q", "-m", "with a real submodule")
+		base := strings.TrimSpace(g.git("rev-parse", "HEAD"))
+		if !strings.HasPrefix(g.git("ls-tree", "HEAD", "sub2"), "160000 commit") {
+			t.Skipf("git submodule add did not work here: %q", g.git("ls-tree", "HEAD"))
+		}
+		zz3SubmoduleDirRemoved(t, g, env, base, "sub2")
+	})
+}
+
+func zz3SubmoduleDirRemoved(t *testing.T, g *zz3Gen, env []string, base, sub string) {
+	if err := os.RemoveAll(g.abs(sub)); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("git status --porcelain: %q", g.git("status", "--porcelain"))
+	findings, cs := zz3Check(t, env, g.top, base, zz3NewStats())
+	if cs == nil {
+		t.Fatalf("Load: %v", findings)
+	}
+	t.Logf("the ledger has %d file change(s); Verify: %v", len(cs.Files), cs.Verify())
+	if !zz3Mentions(cs, sub) {
+		t.Errorf("(i) the submodule directory %s (2 files in the base's recorded commit) was removed from disk, and no change mentions it", sub)
+	}
+	zz3Fail(t, findings, 10)
+}
+
+// Class (i). The base records a submodule; a file inside it is edited and
+// the directory is made unreadable (chmod 000). The walk records the
+// directory as unreadable, but the entry is dropped because the view holds
+// a gitlink at that path: the ledger shows no change, no unreadable entry,
+// and Verify passes. The same happens for an unreadable regular file put at
+// a gitlink's path.
+func TestZZReview3Oracle_UnreadableAtSubmodulePath(t *testing.T) {
+	for _, kind := range []string{"directory", "file"} {
+		t.Run(kind, func(t *testing.T) {
+			g, env, base := zz3Min(t, true)
+			if kind == "directory" {
+				g.write("sub/s1.txt", []byte("edited where nobody can look\n"))
+				g.write("sub/added.txt", []byte("new\n"))
+			} else {
+				os.RemoveAll(g.abs("sub"))
+				g.write("sub", []byte("a file where the submodule was\n"))
+			}
+			if err := os.Chmod(g.abs("sub"), 0); err != nil {
+				t.Fatal(err)
+			}
+			findings, cs := zz3Check(t, env, g.top, base, zz3NewStats())
+			if cs == nil {
+				t.Fatalf("Load: %v", findings)
+			}
+			err := cs.Verify()
+			t.Logf("the ledger has %d file change(s); Verify: %v", len(cs.Files), err)
+			if !zz3Mentions(cs, "sub") {
+				t.Errorf("(i) sub is an unreadable %s on disk where the base records a submodule, and no change mentions it", kind)
+			}
+			if !errors.Is(err, changeset.ErrUnverifiable) {
+				t.Errorf("(i) Verify does not report the unreadable %s: %v", kind, err)
+			}
+			zz3Fail(t, findings, 10)
+		})
+	}
+}
+
+// Classes (ii) and (iii). core.fileMode=false, the executable bit flipped
+// on disk, and the same file under a line-ending conversion: the file gets
+// two worktree changes that both start from the view's mode, the first
+// with the disk's blob id as its old id. The chain does not apply and
+// Verify fails ("worktree change expects ...").
+func TestZZReview3Oracle_FileModeFalseWithConversion(t *testing.T) {
+	g, env, base := zz3Min(t, false)
+	g.git("config", "core.autocrlf", "true")
+	g.git("config", "core.filemode", "false")
+	g.write("a.txt", []byte("one\r\ntwo\r\n")) // what a core.autocrlf checkout makes of the base
+	os.Chmod(g.abs("a.txt"), 0o755)
+	findings, cs := zz3Check(t, env, g.top, base, zz3NewStats())
+	if cs == nil {
+		t.Fatalf("Load: %v", findings)
+	}
+	zz3Fail(t, findings, 10)
+}
+
+// Class (iii), with misleading atoms (ii). The base records a submodule;
+// the outer index tracks the submodule's files directly instead (git rm
+// --cached sub; git add sub/* with sub/.git moved away, then put back).
+// Each file is then both in the view and in the base's expansion of the
+// submodule: the ledger adds a worktree "deletion" of a file that is on
+// disk, and Verify fails.
+func TestZZReview3Oracle_SubmoduleFilesInOuterIndex(t *testing.T) {
+	g, env, base := zz3Min(t, true)
+	gitp := g.abs("sub/.git")
+	if err := os.Rename(gitp, gitp+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	g.write("sub/s1.txt", []byte("one\nedited\n"))
+	g.git("rm", "-q", "--cached", "sub")
+	g.git("add", "sub/s1.txt", "sub/s2.txt")
+	os.Rename(gitp+"-away", gitp)
+	if out := g.git("ls-files", "-s", "sub/s1.txt"); !strings.HasPrefix(out, "100644") {
+		t.Fatalf("setup: sub/s1.txt is not in the outer index: %q", out)
+	}
+	findings, cs := zz3Check(t, env, g.top, base, zz3NewStats())
+	if cs == nil {
+		t.Fatalf("Load: %v", findings)
+	}
+	zz3Fail(t, findings, 10)
+}
+
+// Class (iii). A file of the base that is on disk but outside git's view
+// (removed from the index and ignored) and unreadable: the ledger shows it
+// both as deleted, with hunks, and as unreadable, and Verify fails with
+// "hunks for a.txt: path missing" besides the expected ErrUnverifiable.
+func TestZZReview3Oracle_UnreadableIgnoredBaseFile(t *testing.T) {
+	g, env, base := zz3Min(t, false)
+	g.git("rm", "-q", "--cached", "a.txt")
+	g.appendTo(filepath.Join(g.gitDir(), "info", "exclude"), "a.txt\n")
+	os.Chmod(g.abs("a.txt"), 0)
+	findings, cs := zz3Check(t, env, g.top, base, zz3NewStats())
+	if cs == nil {
+		t.Fatalf("Load: %v", findings)
+	}
+	zz3Fail(t, findings, 10)
+}
+
+// Class (iii). A FIFO named .gitignore (or .gitattributes, or
+// .git/info/exclude): git ls-files blocks opening it, and Load with a
+// context without deadline never returns.
+func TestZZReview3Oracle_FifoGitignoreHangs(t *testing.T) {
+	for _, name := range []string{".gitignore", ".gitattributes", ".git/info/exclude"} {
+		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
+			g, _, base := zz3Min(t, false)
+			os.Remove(g.abs(name))
+			if err := syscall.Mkfifo(g.abs(name), 0o644); err != nil {
+				t.Skip(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			start := time.Now()
+			_, err := changeset.Load(ctx, g.top, base, "", changeset.Options{})
+			if errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 4*time.Second {
+				t.Errorf("(iii) Load blocks on the FIFO %s until its context ends (%v after %v); with context.Background() it never returns", name, err, time.Since(start).Round(time.Second))
+			} else if err != nil {
+				t.Logf("Load: %v", err)
+			}
+		})
+	}
+}
+
+// Class (iii). A FIFO named .git in any subdirectory: the ledger itself
+// reads a nested .git file with os.ReadFile (nestedGitDir), which blocks
+// in open(2); no context can interrupt it. git does not block here (it
+// checks that .git is a regular file first).
+func TestZZReview3Oracle_FifoNestedDotGitHangs(t *testing.T) {
+	g, _, base := zz3Min(t, false)
+	os.MkdirAll(g.abs("d"), 0o755)
+	g.write("d/x.txt", []byte("x\n"))
+	fifo := g.abs("d/.git")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := changeset.Load(ctx, g.top, base, "", changeset.Options{})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Logf("Load: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Errorf("(iii) Load is still blocked 10s after its context ended: a FIFO named d/.git")
+		// Unblock the reader so that the test binary can finish.
+		for range 200 {
+			if fd, err := syscall.Open(fifo, syscall.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+				syscall.Close(fd)
+			}
+			select {
+			case <-done:
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+}
+
+// TestZZReview3Oracle_SelfCheck checks that the comparison is not vacuous:
+// dropping any one file change from a correct change set must be noticed.
+func TestZZReview3Oracle_SelfCheck(t *testing.T) {
+	g, env, base := zz3Min(t, true)
+	g.write("a.txt", []byte("one\nTWO\n"))
+	g.write("new.txt", []byte("new\n"))
+	g.write("sub/s1.txt", []byte("edited\n"))
+	os.Remove(g.abs("sub/s2.txt"))
+	g.appendTo(filepath.Join(g.gitDir(), "info", "exclude"), "*.log\n")
+	g.write("x.log", []byte("ignored\n"))
+	syscall.Mkfifo(g.abs("pipe"), 0o644)
+	os.MkdirAll(g.abs("empty"), 0o755)
+	findings, cs := zz3Check(t, env, g.top, base, zz3NewStats())
+	if cs == nil || len(findings) > 0 {
+		t.Fatalf("the intact change set has findings: %v", findings)
+	}
+	o, err := zz3NewOracle(env, g.top, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs.Files) < 6 {
+		t.Fatalf("only %d file changes", len(cs.Files))
+	}
+	for i, f := range cs.Files {
+		real := false
+		for _, c := range f.Changes {
+			real = real || c.Kind != changeset.KindNested
+		}
+		if !real {
+			continue
+		}
+		cut := *cs
+		cut.Files = slices.Delete(slices.Clone(cs.Files), i, i+1)
+		if len(zz3Compare(o, &cut, zz3NewStats())) == 0 {
+			t.Errorf("dropping the file change %q (%v) is not noticed by the oracle comparison", f.Path(), f.Status)
+		}
+	}
+	// And a change with the wrong bytes.
+	for _, f := range cs.Files {
+		for i := range f.Changes {
+			if c := &f.Changes[i]; c.Kind == changeset.KindWorktree && c.NewMode != 0 {
+				old := c.NewOID
+				c.NewOID = strings.Repeat("0", len(old))
+				if len(zz3Compare(o, cs, zz3NewStats())) == 0 {
+					t.Errorf("a wrong NewOID at %q is not noticed", c.Path)
+				}
+				c.NewOID = old
+			}
+		}
+	}
+}
+```
+</code_as_commented>
+<ask>This file is over 70 KB. Split it by topic (oracle, fuzz cases, regressions) without changing any test.</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_9e3779b1.
+</how_to_answer>
+</review>

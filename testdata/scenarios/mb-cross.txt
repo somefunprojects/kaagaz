@@ -1,0 +1,37 @@
+# Multibuffer step 4 (note 06 plan §4, crossing): Left at an excerpt's
+# first character goes to the end of the excerpt above, Right at its last
+# goes to the start of the one below; headers are skipped. Up and Down
+# already cross (step 2).
+size 120 30
+loop d.go
+mb-open d.go:2-3 e.go:1-2
+wait mb ~ "e one"
+mb-goto "e one"
+key left
+type "<"
+expect doc d.go ~ "line 3<\nline 4"
+key right
+type ">"
+expect doc e.go == ">e one\ne two\ne three\n"
+# Right at the very end of the last excerpt stays put; so does Left at the
+# start of the first
+mb-goto "e two"
+key end
+key right
+type "!"
+expect doc e.go == ">e one\ne two!\ne three\n"
+mb-goto "line 2"
+key left
+type "^"
+expect doc d.go ~ "line 1\n^line 2"
+expect panics == 0
+
+-- d.go --
+line 1
+line 2
+line 3
+line 4
+-- e.go --
+e one
+e two
+e three

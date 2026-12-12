@@ -1,0 +1,66 @@
+# Multibuffer step 3 (note 06 plan §1, overlap): consecutive excerpts of
+# one file whose lines overlap. Each shows only the lines after the last
+# line the excerpts just above it show; one left with no line shows "shown
+# above". The clip is computed for every snapshot, never stored: typing in
+# the first excerpt, typing in the second and a write on disk move each
+# excerpt by its own markers and counts, and the clip follows.
+size 120 30
+loop a.go
+mb-open c.go:2-5 c.go:4-7 c.go:3-4
+wait mb ~ "line 7"
+expect mb == "file: c.go lines 2-5 ↑ ↓ − zoom fold\n    2\tline 2\n    3\tline 3\n    4\tline 4\n    5\tline 5\nfile: c.go lines 4-7 ↑ ↓ − zoom fold\n    6\tline 6\n    7\tline 7\nfile: c.go lines 3-4 ↑ ↓ − zoom fold\n  · shown above"
+frame-is clipped
+
+# a line typed at the end of the first excerpt is its own: the second
+# excerpt (whose focus holds it too) now starts a line further down
+mb-goto "line 5"
+key end
+type "\nfirst"
+mb-reveal 1
+expect mb == "file: c.go lines 2-5 ↑ ↓ − zoom fold\n    2\tline 2\n    3\tline 3\n    4\tline 4\n    5\tline 5\n    6\tfirst\nfile: c.go lines 4-7 ↑ ↓ − zoom fold\n    7\tline 6\n    8\tline 7\nfile: c.go lines 3-4 ↑ ↓ − zoom fold\n  · shown above"
+
+# a line typed at the end of the second is its own
+mb-goto "line 7"
+key end
+type "\nsecond"
+mb-reveal 1
+expect mb == "file: c.go lines 2-5 ↑ ↓ − zoom fold\n    2\tline 2\n    3\tline 3\n    4\tline 4\n    5\tline 5\n    6\tfirst\nfile: c.go lines 4-7 ↑ ↓ − zoom fold\n    7\tline 6\n    8\tline 7\n    9\tsecond\nfile: c.go lines 3-4 ↑ ↓ − zoom fold\n  · shown above"
+expect doc c.go == "line 1\nline 2\nline 3\nline 4\nline 5\nfirst\nline 6\nline 7\nsecond\nline 8\nline 9\nline 10\n"
+
+# the file changes on disk beside the unsaved typing: a quiet merge
+# (R40a); two lines above every excerpt, one inside the overlap
+disk write c.go @disk
+wait doc c.go ~ "top 2"
+mb-reveal 1
+wait idle
+expect doc c.go == "top 1\ntop 2\nline 1\nline 2\nline 3\nline 4\nmid\nline 5\nfirst\nline 6\nline 7\nsecond\nline 8\nline 9\nline 10\n"
+expect mb == "file: c.go lines 2-5 ↑ ↓ − zoom fold\n    4\tline 2\n    5\tline 3\n    6\tline 4\n    7\tmid\n    8\tline 5\n    9\tfirst\nfile: c.go lines 4-7 ↑ ↓ − zoom fold\n    10\tline 6\n    11\tline 7\n    12\tsecond\nfile: c.go lines 3-4 ↑ ↓ − zoom fold\n  · shown above"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+-- @disk --
+top 1
+top 2
+line 1
+line 2
+line 3
+line 4
+mid
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10

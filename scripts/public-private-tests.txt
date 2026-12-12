@@ -1,0 +1,204 @@
+# Reviewer tests that cannot run without a script kept out of the public tree (the names are in
+# scripts/internal/absent.sh, ABSENT_PRIVATE). The only list of them: reviewer tests are never
+# edited, so they cannot skip themselves. scripts/scans reads it and skips each one by name, saying
+# so, when a script it runs is absent; the public export drops each path listed here (same format
+# as scripts/public-export.d/drop: one exact path per line, no globs; a # line is a comment, here
+# the reason for the path below it) and keeps this file, so scans there can still name them.
+# scripts/absent_test.sh checks that every reviewer test that runs this repository's copy of a
+# private script is listed here (absent_uses: a line, not a comment, naming one as a word of
+# its own; conservative, so a test that only names one is listed too).
+# runs scripts/fulltier
+scripts/zz_fulltier_review_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_lf_land_clockscan_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev2_dirtywt_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev2_excludeddep_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev2_knownmissing_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev2_listlockcap_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev2_overlap_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev2_termreport_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev3_autoskip_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev3_fetchcap_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev3_knownmask_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev3_nestedmod_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev3_stalelock_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev4_stickydone_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev4_subtestmask_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_checkout_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_golist_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_interrupt_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_redlines_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_silentgreen_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_testimport_test.sh
+# runs scripts/linux-sweep
+scripts/zz_nightlyrev_wallcap_test.sh
+# writes its own stand-in scripts/nextrows; listed by the conservative rule (round 2)
+scripts/zz_rev2_early_double_sigterm_test.sh
+# writes its own stand-in scripts/nextrows; listed by the conservative rule (round 2)
+scripts/zz_rev2_early_downgrade_sigterm_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev2_early_fg_tostop_test.sh
+# writes its own stand-in scripts/nextrows; listed by the conservative rule (round 2)
+scripts/zz_rev2_early_reaped_pgid_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftyield_deadline_wake_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftyield_reclaim_pidreuse_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftyield_tag_editor_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftyield_term_after_check_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_nxcopies_branchless_prose_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_nxcopies_comma_slot_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_nxfam_dup_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_nxfam_fronttoken_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_nxfam_glob_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_nxfam_trailjunk_test.sh
+# names scripts/tidy, scripts/fulltier (a reviewer test of this list); listed by the conservative rule (round 2)
+scripts/zz_rev2_pubabsent_landtidy_test.sh
+# names scripts/nextrows (a reviewer test of this list); listed by the conservative rule (round 2)
+scripts/zz_rev2_pubabsent_listgrep_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev2_qtrio_bprobe_runleak_test.sh
+# runs scripts/landrate
+scripts/zz_rev2_qtrio_landrate_negwait_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev2_qtrio_reticket_retry_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev_early_gpgsign_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev_early_hooks_test.sh
+# writes its own stand-in scripts/nextrows; listed by the conservative rule (round 2)
+scripts/zz_rev_early_sigterm_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_ftyield_deadline_queued_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_ftyield_double_term_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_ftyield_lock_steal_test.sh
+# runs scripts/landrate
+scripts/zz_rev_ftyield_speed_numset_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_ftyield_stale_head_test.sh
+# runs scripts/landrate
+scripts/zz_rev_landgit_firstland_dup_test.sh
+# runs scripts/landrate
+scripts/zz_rev_landgit_landrate_branch_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_mech_nextrows_test.sh
+# runs scripts/landrate
+scripts/zz_rev_mech_runlog_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_nxcopies_exact_dup_test.sh
+# names scripts/nextrows (a reviewer test of this list); listed by the conservative rule (round 2)
+scripts/zz_rev_pubabsent_origin_editor_test.sh
+# names scripts/landrate (a reviewer test of this list); listed by the conservative rule (round 2)
+scripts/zz_rev_pubabsent_scans_swallow_test.sh
+# names scripts/nextrows, scripts/scorecard, scripts/landrate, scripts/fulltier, scripts/linux-sweep (a reviewer test of this list); listed by the conservative rule (round 2)
+scripts/zz_rev_pubabsent_selftest_branchdel_test.sh
+# names scripts/landrate (a reviewer test of this list); listed by the conservative rule (round 2)
+scripts/zz_rev_pubabsent_speednumset_falsegreen_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev_qtrio_bprobe_pathleak_test.sh
+# runs scripts/landrate
+scripts/zz_rev_qtrio_landrate_branchname_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev_qtrio_mainland_oldwt_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land; also checks out 60d251792 (no history in a public tree)
+scripts/zz_rev_qtrio_oldcopy_bypass_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rev_qtrio_oldcopy_nonascii_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_scdup_landed_sha_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_scdup_multiround_revert_test.sh
+# runs scripts/linux-sweep (its race pass, round 1)
+scripts/zz_rev_sweeprace_allskipped_test.sh
+# runs scripts/linux-sweep (its race pass, round 1)
+scripts/zz_rev_sweeprace_notests_ok_test.sh
+# runs scripts/linux-sweep (its race pass, round 1)
+scripts/zz_rev_sweeprace_racetag_test.sh
+# runs scripts/linux-sweep (its race pass, round 1)
+scripts/zz_rev_sweeprace_selectcap_test.sh
+# runs scripts/linux-sweep (its race pass, round 2)
+scripts/zz_rev2_sweeprace_racemask_test.sh
+# runs scripts/linux-sweep (t3/linux-sweep-race-pass round 3)
+scripts/zz_rev3_sweeprace_indentedrace_test.sh
+# runs scripts/linux-sweep (its race pass, round 2)
+scripts/zz_rev2_sweeprace_termkeeps_test.sh
+# its NEXT-row fixtures carry a field of the private NEXT-row rules (scripts/testedits does not read it); reviewer tests are never edited
+scripts/zz_rulesrev2_testedits_test.sh
+# copies scripts/nextrows into its throwaway repo with scripts/land
+scripts/zz_rulesrev_testedits_test.sh
+# copies scripts/tidy into its throwaway repo with scripts/land
+scripts/zz_rev_trimheld_landkill_test.sh
+# copies scripts/fulltier and scripts/tidy into its throwaway repo
+scripts/zz_rev_trimheld_fulltier_lock_test.sh
+# names scripts/tidy (writes a stand-in file of that name; runs no tidy); listed by the conservative rule
+scripts/zz_rev2_trimheld_scansgate_test.sh
+# copies scripts/fulltier into its throwaway repo (mach/fulltier-keeps-log round 1)
+scripts/zz_rev_keeplog_src_untrusted_test.sh
+# copies scripts/fulltier into its throwaway repo (mach/fulltier-keeps-log round 1)
+scripts/zz_rev_keeplog_symlink_retention_test.sh
+scripts/zz_rev2_keeplog_guest_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 1)
+scripts/zz_rev_gobuild_lsof_hang_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 1)
+scripts/zz_rev_gobuild_term_lock_order_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 1)
+scripts/zz_rev_gobuild_tmpdir_doubleslash_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 1)
+scripts/zz_rev_gobuild_tmpdir_newline_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 1)
+scripts/zz_rev_gobuild_unix_socket_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 2)
+scripts/zz_rev2_gobuild_canary_blind_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 2)
+scripts/zz_rev2_gobuild_poll_wallclock_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 3)
+scripts/zz_rev3_gobuild_double_term_lock_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 3)
+scripts/zz_rev3_gobuild_pidfdinfo_blind_test.sh
+# runs scripts/tidy (t3/tidy-gobuild-tmp-sweep round 3)
+scripts/zz_rev3_gobuild_rel_unix_socket_test.sh
+# runs scripts/linux-sweep (its kept red logs, round 1)
+scripts/zz_rev_keepreds_fallback_nonl_test.sh
+# runs scripts/linux-sweep (its kept red logs, round 1)
+scripts/zz_rev_keepreds_outdir_slash_test.sh
+# runs scripts/linux-sweep (its kept red logs, round 1)
+scripts/zz_rev_keepreds_partial_write_test.sh
+# runs scripts/linux-sweep (its kept red logs, round 1)
+scripts/zz_rev_keepreds_symlink_dotdot_test.sh
+# runs scripts/linux-sweep (t3/sweep-keep-red-logs round 2)
+scripts/zz_rev2_keepreds_relout_dir_test.sh
+# runs scripts/tidy (mach/probe-rows-xs round 1)
+scripts/zz_rev_gobuild_lsof_empty_id_reuse_test.sh
+# runs scripts/tidy (mach/probe-rows-xs round 1)
+scripts/zz_rev_gobuild_lsof_samesec_reuse_test.sh
+# runs scripts/tidy (mach/land-xs round 3)
+scripts/zz_rev3_rec_clean_gate_race_test.sh

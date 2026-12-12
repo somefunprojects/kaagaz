@@ -1,0 +1,231 @@
+# Comment boxes (ruling R33; ui/boxes.go, view/box.go): a commented range
+# always shows a quiet highlight and a gutter mark; what the comments say is
+# in a box under the range, closed until the reader opens it with the mark
+# or with ctrl-alt-K (caret in the range); opening and closing never move
+# the line pointed at; the comments on one range share one box; an agent's
+# answer changes the mark and the tray's count and opens nothing; a draft is
+# edited in its box by the comment box itself.
+size 110 24
+redact "c_[0-9a-f]{8}"
+loop notes.txt
+
+# two drafts: the one not looked at keeps a quiet highlight, and no box
+goto "second line"
+key cmd-k
+type "first"
+key enter
+goto "fourth line"
+key cmd-k
+type "why this one"
+key enter
+wait idle
+expect box first == closed
+expect legend 3 ~ "bg:draft-quiet"
+expect frame !~ "you · draft"
+expect row 4 ~ "third line"
+
+# the mark opens the box, under the range; the line pointed at stays
+expect row 3 ~ "second line"
+mark click first
+expect box first == open
+expect row 3 ~ "second line"
+expect row 4 ~ "you · draft"
+expect row 5 ~ "first"
+expect row 6 ~ "third line"
+expect box-text first == "you · draft\n  first"
+# the caret did not go anywhere
+expect sel == 4:1
+frame-is open rows 1-9 cols 0-54
+# and closes it
+mark click first
+expect box first == closed
+expect row 3 ~ "second line"
+expect row 4 ~ "third line"
+
+# the key, with the caret in the range
+goto "second line"
+expect hints ~ "ctrl-alt-K open comment"
+key ctrl-alt-k
+expect box first == open
+expect row 3 ~ "second line"
+expect row 4 ~ "you · draft"
+expect hints ~ "ctrl-alt-K close comment"
+key ctrl-alt-k
+expect box first == closed
+expect row 4 ~ "third line"
+# on a line without a comment the key says so
+goto "third line"
+key ctrl-alt-k
+expect message ~ "no comment on this line"
+
+# the comment key again on a line that holds a draft: no second box, it
+# goes on with the draft (front's ruling, 2026-11-21)
+goto "second line"
+key cmd-k
+expect composing == true
+expect frame ~ "Draft on line 2 of notes.txt"
+expect frame !~ "Comment on line 2"
+key esc
+expect composing == false
+expect comment "first" count == 1
+expect box first == closed
+
+# a draft is edited in its box, by the comment box
+mark click "why this one"
+box click "why this one"
+expect composing == true
+expect focus == comment
+expect frame ~ "Draft on line 4 of notes.txt"
+type "?"
+key enter
+expect composing == false
+expect comment "why this one?" count == 1
+expect comment "why this one" count == 0
+expect box "why this one?" == open
+# by key; esc keeps what was typed, a draft (Piyush, 2026-11-21: no
+# mode loses text); its mark opens it in the box again, the caret at the
+# end; esc with nothing changed leaves it as it was
+goto "fourth line"
+key ctrl-alt-shift-k
+expect composing == true
+type " really"
+key esc
+expect composing == false
+expect comment "why this one? really" count == 1
+expect mark "why this one? really" == draft
+mark click "why this one? really"
+expect composing == true
+expect caret-in == comment
+key esc
+expect composing == false
+expect comment "why this one? really" count == 1
+mark click "why this one? really"
+expect composing == true
+# the caret is at the end of the draft's text
+type "!"
+key enter
+expect comment "why this one? really!" count == 1
+key ctrl-alt-shift-k
+key cmd-a
+type "why this one?"
+key enter
+expect comment "why this one?" count == 1
+expect box "why this one?" == closed
+
+# the agent's answer: the mark and the count change, no box opens
+key ctrl-alt-enter
+wait idle
+expect mark first == "with the agent"
+expect frame ~ "0 draft · 2 sent · 0 answered"
+agent run 1
+wait idle
+wait mark first == answered
+expect frame ~ "0 draft · 0 sent · 2 answered"
+expect box first == closed
+expect box "why this one?" == closed
+expect frame !~ "agent answered"
+# opened by the reader, the box holds the answer; what was sent is not edited
+mark click first
+expect box-text first ~ "you · done: edited"
+expect box-text first ~ "agent answered\n  added a note above line 2"
+box click first
+expect composing == false
+expect tray-selected == first
+mark click first
+
+# scrolled, the line pointed at stays too: at the end of the file ...
+goto "line 39"
+key cmd-k
+type "at the end"
+key enter
+wait idle
+wheel 6:20 100
+wheel 6:20 -1
+expect row 2 ~ "line 39"
+mark click "at the end"
+expect box "at the end" == open
+expect row 2 ~ "line 39"
+expect row 3 ~ "you · draft"
+mark click "at the end"
+expect row 2 ~ "line 39"
+expect row 3 !~ "you · draft"
+# ... and with the box's range above the view, by key
+goto "line 20"
+key cmd-k
+type "above"
+key enter
+wait idle
+wheel 6:20 6
+expect frame !~ "line 20"
+expect row 2 ~ "line 23"
+key ctrl-alt-k
+expect box above == open
+expect row 2 ~ "line 23"
+key ctrl-alt-k
+expect row 2 ~ "line 23"
+
+# a box opened under the last line in view is not scrolled to (that would
+# move the line pointed at): the header says where it is. At this rig's
+# size 14 the tray is 12 px taller (R78: 24 and 22 are of size 13), so the
+# last line wholly in view is line 12.
+goto "line 12"
+key cmd-k
+type "low"
+key enter
+wait idle
+wheel 6:20 -100
+expect row 14 ~ "line 12"
+expect sel == 13:1
+expect row 16 ~ "Comments"
+mark click low
+expect box low == open
+expect row 14 ~ "line 12"
+expect sel == 13:1
+expect row 16 ~ "Comments"
+expect message ~ "opened below — scroll down"
+wheel 6:20 2
+expect row 12 ~ "line 12"
+expect row 13 ~ "you · draft"
+expect row 14 ~ "low"
+expect panics == 0
+
+-- notes.txt --
+first line
+second line
+third line
+fourth line
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39

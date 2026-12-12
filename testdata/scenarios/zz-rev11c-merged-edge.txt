@@ -1,0 +1,17 @@
+# Review 11c (fix-expand). DECISIONS (ui/mbuf, FASTLANE 2): "a live,
+# unfolded excerpt with lines left that way gets ... one under it; none
+# when nothing remains". The first excerpt grown by its head's ↓ over the
+# second excerpt of the same file (which then says "shown above") still
+# has 70 lines of the file under it that no item shows; yet it has no
+# bottom edge row: the count stops at the hidden neighbour's first line,
+# so the screen reads as if the file ended there.
+size 120 60
+numbered c.go 100
+loop c.go
+mb-open c.go:10-11 c.go:25-26
+wait mb ~ "line 26"
+mb-head ↓ 1
+expect mb ~ "    31\tline 31\n"
+expect mb ~ "shown above"
+expect mb ~ "    31\tline 31"
+expect panics == 0

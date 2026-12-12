@@ -1,0 +1,5 @@
+# scripts/check full, macOS guest stage: display tests whose skip is ruled. TEST DATE WHY per line,
+# TEST the exact full name go test prints after "--- SKIP: ". A listed test that skips is a RULED
+# SKIP (listed in the record, no bar to a PASS); every other skip makes the stage NOT RUN.
+# Only a written ruling adds a line; the commit that removes the skip removes the line.
+TestZZHydroMovesDisplayCursorClobberedOnExit 2026-11-26 manager ruling: stand-in host has no cursorUpdate: area; real host (GLFW) does; covered by TestViewMovesOutHostCursor

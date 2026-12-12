@@ -1,0 +1,65 @@
+# Multibuffer folds (R47.6; job B of "everything is a tab"): a head folds
+# what it heads, by its fold cell or by the fold key (cmd-alt-[) with the
+# caret in its excerpt, and opens the same way or by a press on the folded
+# head. A folded head says how many lines it hides ("⋯ N lines · unfold",
+# R70b); its excerpt is not painted. With the caret in the excerpt that
+# folds, the caret goes to the head: typed text lands nowhere (the strip
+# says so). Fold state is the reader's: the entries set again keep it.
+# (Changed, job B: the one-line excerpt fold and cmd-alt-[ are retired.)
+size 120 30
+loop a.go
+mb-open c.go:5-7 d.go:2-3
+wait mb ~ "d line 3"
+expect mb == "file: c.go lines 5-7 ↑ ↓ − zoom fold\n    5\tline 5\n    6\tline 6\n    7\tline 7\nfile: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3"
+
+# the head's cell folds it; the next excerpt moves up
+mb-head fold
+expect mb == "file: c.go lines 5-7 ⋯ 3 lines · unfold\nfile: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3"
+frame-is folded rows 2-10 cols 60-119
+# its entries set again (the same excerpts): still folded
+mb-open c.go:5-7 d.go:2-3
+expect mb ~ "lines 5-7 ⋯ 3 lines · unfold\nfile: d.go"
+# its cell again opens it
+mb-head unfold
+expect mb == "file: c.go lines 5-7 ↑ ↓ − zoom fold\n    5\tline 5\n    6\tline 6\n    7\tline 7\nfile: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3"
+
+# one key, with the caret in the excerpt: fold, the caret on the head;
+# typing types nothing; the open key (cmd-alt-]) opens it
+mb-goto "line 5"
+key cmd-alt-[
+expect mb ~ "lines 5-7 ⋯ 3 lines · unfold\nfile: d.go"
+type " typed"
+expect mb !~ "typed"
+key cmd-alt-]
+expect mb == "file: c.go lines 5-7 ↑ ↓ − zoom fold\n    5\tline 5\n    6\tline 6\n    7\tline 7\nfile: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3"
+
+# a grown excerpt (a step: to the file's end) folds and opens to what it
+# had grown to
+mb-head ↓ 2
+expect mb ~ "    2\td line 2\n    3\td line 3\n    4\td line 4\n    5\td line 5\n    6\td line 6\n    7\t"
+mb-head fold 2
+expect mb ~ "file: d.go lines 2-3 ⋯ 6 lines · unfold"
+expect mb !~ "d line 2"
+mb-head unfold 2
+expect mb ~ "file: d.go lines 2-3 ↑ ↓ − zoom fold\n    2\td line 2\n    3\td line 3\n    4\td line 4\n    5\td line 5"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+-- d.go --
+d line 1
+d line 2
+d line 3
+d line 4
+d line 5
+d line 6

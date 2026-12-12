@@ -1,0 +1,51 @@
+# R39 (3) and R40(a), layer B: another program writes the file on disk
+# while the person types. A clean buffer follows it; beside typing in other
+# lines the change is merged with a quiet note; where it meets the typing
+# the typing wins, noted the same way; a deleted file is asked about, and
+# cmd-S is the answer that keeps the person's text.
+size 200 6
+editor a.txt
+
+disk write a.txt @v2
+wait text == @v2
+wait idle
+expect modified == false
+expect status !~ "CHANGED ON DISK"
+expect status ~ "agent changed line 2"
+
+type "mine "
+disk write a.txt @v3
+wait text == "mine first line\nthird version of line two\n"
+wait idle
+expect modified == true
+expect status ~ "agent changed line 2"
+expect status !~ "CHANGED ON DISK"
+
+disk write a.txt @v4
+wait status ~ "kept your edits over agent change at lines 1"
+expect text == "mine first line\nthird version of line two\n"
+expect status !~ "CHANGED ON DISK"
+# the merge's flight ends before the rm: a change told during a flight's
+# end is seen only at the next look (accepted gap, view/DECISIONS.md)
+wait idle
+
+disk rm a.txt
+wait status ~ "CHANGED ON DISK (deleted)"
+expect text == "mine first line\nthird version of line two\n"
+key cmd-s
+wait disk a.txt == "mine first line\nthird version of line two\n"
+wait idle
+expect modified == false
+
+-- a.txt --
+first line
+line two
+-- @v2 --
+first line
+second version of line two
+-- @v3 --
+first line
+third version of line two
+-- @v4 --
+FIRST LINE by the agent
+third version of line two

@@ -1,0 +1,16 @@
+   Results                 2 excerpts · 2 files live    ?
+
+
+   c.go lines 5-7                      ⋯ 3 lines · unfold
+
+   d.go lines 2-3                              ↑ ↓ − zoom
+     2 d line 2
+     3 d line 3
+
+-- legend --
+02 fg:dim 87-111  keycap:border 115-116
+04 bg:title 60-119
+05 bg:title 60-119  chevron:right:text2 62
+07 bg:title 60-119  chevron:down:text2 61-62
+08 expand:above:dim 60
+09 expand:below:dim 60

@@ -1,0 +1,215 @@
+#!/bin/bash
+# macOS test rig: one macOS guest (Apple Virtualization framework, via tart)
+# with auto-login and no screen lock, so its own virtual display is always
+# unlocked. For the AppKit display tests (miniharness -selftest, giosurface
+# -tags giosurface_display) when nobody is at the Mac's screen.
+#
+#   scripts/macvm up            create (first time: ~27 GB download), start, provision
+#   scripts/macvm down          stop (kept for a warm start; `destroy` deletes it)
+#   scripts/macvm status        print state
+#   scripts/macvm sync          copy the working tree in (tracked + untracked, not ignored)
+#   scripts/macvm run CMD...    up if needed, sync, run CMD with bash in the guest's copy
+#                               of the tree in the logged-in GUI session; exit code is
+#                               CMD's; stops the guest after if this call started it
+#                               (KAAGAZ_MACVM_KEEP=1 leaves it running)
+#   scripts/macvm destroy       delete the guest
+#
+# KAAGAZ_MACVM_NAME=doctalk-macvm. No host mounts, clipboard or audio: the tree
+# goes in as a tar stream, so nothing inside can write the Mac's files. One
+# guest image only: the pulled base is deleted from tart's cache after cloning.
+set -euo pipefail
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+NAME=${KAAGAZ_MACVM_NAME:-doctalk-macvm}
+# Cirrus Labs' image of Apple's IPSW (macOS 26.6.2; user admin), pinned: tahoe-base:latest of 2026-11-07.
+BASE=ghcr.io/cirruslabs/macos-tahoe-base@sha256:65c3133a633fda8753cf1f71f2d55727792d534a2125b0032466563dcc8e58fd
+GO_VERSION=1.26.5
+CPUS=4
+MEM_MB=8192
+MIN_FREE_GB=40  # never let the Mac's free disk fall under this
+IMAGE_GB=50     # the guest disk's full size: the most the image can ever take
+GUEST_TREE=/Users/admin/work/doctalk
+TART_DIR=${TART_HOME:-$HOME/.tart}
+STATE=$HOME/.cache/doctalk-macvm/$NAME # run PID, log, lock: one place for every caller
+PIDF=$STATE/run.pid
+LOG=$STATE/run.log
+
+[[ $NAME =~ ^doctalk-macvm[a-z0-9-]*$ ]] || { echo "macvm: name must be doctalk-macvm[a-z0-9-]*" >&2; exit 2; }
+
+TART=$(command -v tart || true)
+[ -n "$TART" ] || [ ! -x "$HOME/.local/bin/tart" ] || TART=$HOME/.local/bin/tart
+[ -n "$TART" ] || { echo "macvm: tart not found (release tarball from github.com/openai/tart, linked as ~/.local/bin/tart)" >&2; exit 2; }
+
+# The guest definition's version: a change to provision() re-provisions.
+DEFV=$(sed -n '/^provision_script() {/,/^}/p' "$0" | shasum | cut -c1-12)
+
+free_gb() { mkdir -p "$TART_DIR"; df -k "$TART_DIR" | awk 'NR==2{print int($4/1048576)}'; }
+# used_gb: what the guest disk already holds (allocated blocks, so sparse space does not count).
+used_gb() { du -sk "$TART_DIR/vms/$NAME" 2>/dev/null | awk '{print int($1/1048576)}' || echo 0; }
+# room_ok: the guest can grow to IMAGE_GB and the Mac still keeps MIN_FREE_GB.
+room_ok() {
+	local f u need; f=$(free_gb); u=$(used_gb); need=$((MIN_FREE_GB + IMAGE_GB - ${u:-0}))
+	[ "$f" -ge "$need" ] && return 0
+	echo "macvm: $f GB free; the guest holds ${u:-0} GB and may grow to $IMAGE_GB GB, and the Mac must keep $MIN_FREE_GB GB: need $need GB free. Run scripts/tidy --clean, or free space." >&2
+	return 1
+}
+vm_state() { # "" (absent), running, stopped, suspended
+	"$TART" list --source local --format json 2>/dev/null | python3 -c 'import json,sys
+for v in json.load(sys.stdin):
+    if v.get("Name") == sys.argv[1]: print(str(v.get("State") or v.get("Running") and "running" or "stopped").lower())' "$NAME" 2>/dev/null || true
+}
+gexec() { "$TART" exec -i "$NAME" "$@"; } # runs as admin in the GUI session (tart guest agent)
+
+provision_script() {
+	cat <<'EOF'
+set -euo pipefail
+GO_VERSION=__GO__
+# Never lock, sleep or start a screen saver: the display must stay usable.
+sudo sysadminctl -screenLock off -password admin 2>/dev/null || true
+defaults write com.apple.screensaver idleTime -int 0
+defaults -currentHost write com.apple.screensaver idleTime -int 0
+sudo pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 >/dev/null
+sudo defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser admin
+# Go, from go.dev, at the host's version.
+if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null)" != "go$GO_VERSION" ]; then
+	curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go$GO_VERSION.darwin-arm64.tar.gz"
+	sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tgz && rm /tmp/go.tgz
+fi
+xcode-select -p >/dev/null # command line tools (cgo): in the base image
+mkdir -p "$HOME/work"
+EOF
+}
+
+wait_agent() {
+	local i
+	for i in $(seq 1 90); do
+		gexec true >/dev/null 2>&1 && return 0
+		kill -0 "$(cat "$PIDF" 2>/dev/null || echo 0)" 2>/dev/null || { echo "macvm: tart run exited; see $LOG" >&2; return 1; }
+		sleep 2
+	done
+	echo "macvm: guest agent not up after 180 s; see $LOG" >&2
+	return 1
+}
+
+up() {
+	mkdir -p "$STATE"
+	if [ -z "$(vm_state)" ]; then
+		# An already pulled base (an interrupted up) counts as the guest's own blocks.
+		local cached=0
+		"$TART" list --source oci --quiet 2>/dev/null | grep -qxF "$BASE" && cached=1
+		if [ "$cached" = 0 ]; then room_ok || exit 1; fi
+		if ! "$TART" clone "$BASE" "$NAME"; then
+			"$TART" delete "$BASE" >/dev/null 2>&1 || echo "macvm: could not delete the cached base; see tart list --source oci" >&2
+			echo "macvm: clone failed; cached base deleted" >&2
+			exit 1
+		fi
+		# Keep one image: the clone owns the blocks now.
+		"$TART" delete "$BASE" >/dev/null 2>&1 || echo "macvm: could not delete the cached base $BASE (tart list --source oci)" >&2
+		"$TART" set "$NAME" --cpu "$CPUS" --memory "$MEM_MB"
+	fi
+	if [ "$(vm_state)" != running ]; then
+		room_ok || exit 1
+		nohup "$TART" run --no-graphics --no-audio --no-clipboard "$NAME" >"$LOG" 2>&1 </dev/null &
+		echo $! >"$PIDF"
+	fi
+	wait_agent
+	if [ "$(gexec cat /Users/admin/.doctalk-macvm-version 2>/dev/null || true)" != "$DEFV" ]; then
+		provision_script | sed "s/__GO__/$GO_VERSION/" | gexec bash -s
+		echo "$DEFV" | gexec sh -c 'cat > /Users/admin/.doctalk-macvm-version'
+	fi
+}
+
+down() {
+	if [ "$(vm_state)" = running ]; then
+		"$TART" stop --timeout 60 "$NAME" >/dev/null 2>&1 || true
+	fi
+	# Only the tart run this script started, by its recorded PID, and only if it still is one.
+	local p; p=$(cat "$PIDF" 2>/dev/null || true)
+	if [ -n "$p" ] && ps -p "$p" -o command= 2>/dev/null | grep -q "tart run .* $NAME\$"; then
+		kill "$p" 2>/dev/null || true
+	fi
+	rm -f "$PIDF"
+}
+
+destroy() {
+	down
+	[ -z "$(vm_state)" ] || "$TART" delete "$NAME"
+	rm -f "$STATE/run.pid" "$STATE/run.log" # the lock stays: a waiter may hold it open
+}
+
+status() {
+	local st; st=$(vm_state)
+	echo "tart $NAME: ${st:-absent}"
+	[ -z "$st" ] || du -sh "$TART_DIR/vms/$NAME" 2>/dev/null | awk '{print "disk used: "$1}'
+	echo "host free: $(free_gb) GB"
+}
+
+sync_tree() {
+	# Tracked plus untracked-but-not-ignored files; .git itself stays out.
+	(cd "$ROOT" && git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -T - -cf -) |
+		gexec sh -c "set -e; rm -rf $GUEST_TREE.new; mkdir -p $GUEST_TREE.new; tar -xf - -C $GUEST_TREE.new; rm -rf $GUEST_TREE; mv $GUEST_TREE.new $GUEST_TREE"
+	[ "${KAAGAZ_MACVM_GLFW_SHIM:-1}" = 0 ] || glfw_shim
+}
+
+# The guest's GPU (Apple Paravirtual device) has Metal but no accelerated
+# OpenGL renderer, and GLFW (Fyne's window) asks only for accelerated pixel
+# formats: "NSGL: Failed to find a suitable pixel format". So in the guest's
+# copy only, every module using go-gl/glfw v3.4 is pointed at a copy of the
+# same version with that one attribute removed: GL falls back to Apple's
+# software renderer. Gio (Metal) is untouched. KAAGAZ_MACVM_GLFW_SHIM=0 skips it.
+glfw_shim() {
+	gexec bash -s <<EOF
+set -euo pipefail
+export PATH=/usr/local/go/bin:\$PATH
+cd $GUEST_TREE
+for m in \$(grep -l 'github.com/go-gl/glfw/v3.4/glfw ' \$(find . -name go.mod -not -path '*/testdata/*') 2>/dev/null); do
+	d=\$(dirname "\$m")
+	v=\$(cd "\$d" && go list -m -f '{{.Version}}' github.com/go-gl/glfw/v3.4/glfw)
+	s=\$HOME/shim/glfw-\$v
+	if [ ! -f "\$s/.shimmed" ]; then
+		src=\$(cd "\$d" && go mod download -json github.com/go-gl/glfw/v3.4/glfw@\$v | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')
+		rm -rf "\$s"; mkdir -p "\$HOME/shim"; cp -R "\$src" "\$s"; chmod -R u+w "\$s"
+		sed -i '' '/ADD_ATTRIB(NSOpenGLPFAAccelerated);/d' "\$s/glfw/src/nsgl_context.m"
+		! grep -q NSOpenGLPFAAccelerated "\$s/glfw/src/nsgl_context.m"
+		touch "\$s/.shimmed"
+	fi
+	(cd "\$d" && go mod edit -replace "github.com/go-gl/glfw/v3.4/glfw=\$s")
+done
+EOF
+}
+
+run() {
+	local started=0 rc=0
+	[ "$(vm_state)" = running ] || started=1
+	if [ "$started" = 1 ] && [ "${KAAGAZ_MACVM_KEEP:-0}" != 1 ]; then
+		trap down EXIT # also on a failed up or sync
+		trap 'exit 130' INT TERM
+	fi
+	up
+	sync_tree
+	"$TART" exec "$NAME" bash -lc "export PATH=/usr/local/go/bin:/opt/homebrew/bin:\$PATH; cd $GUEST_TREE && $*" </dev/null || rc=$?
+	return "$rc" # the EXIT trap stops a guest this call started
+}
+
+cmd=${1:-status}; shift || true
+case "$cmd" in
+up | down | destroy | sync | run)
+	# One command at a time per guest: a second caller waits (sync would swap the tree under a run).
+	# lockf keeps this PID (exec) and runs us as its child: the token is our parent's PID.
+	if [ "${KAAGAZ_MACVM_LOCKED:-}" != "$PPID" ]; then
+		mkdir -p "$STATE"
+		KAAGAZ_MACVM_LOCKED=$$ exec lockf -t 3600 "$STATE/lock" "$0" "$cmd" "$@"
+	fi
+	unset KAAGAZ_MACVM_LOCKED
+	case "$cmd" in
+	up) up ;;
+	down) down ;;
+	destroy) destroy ;;
+	sync) up; sync_tree ;;
+	run) run "$@" ;;
+	esac
+	;;
+status) status ;;
+*) sed -n '2,19p' "$0" >&2; exit 2 ;;
+esac

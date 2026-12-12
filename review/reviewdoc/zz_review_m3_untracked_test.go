@@ -1,0 +1,205 @@
+package reviewdoc
+
+// Review of M3 (commit 05b00f7), ruling R25: what a careless agent leaves
+// in a real repository (built with the git CLI; production reads it
+// without git) must reach Decisions with its reason.
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/somefunprojects/kaagaz/internal/testgit"
+	"github.com/somefunprojects/kaagaz/review/changeset"
+	"github.com/somefunprojects/kaagaz/review/gitsource"
+	"github.com/somefunprojects/kaagaz/review/gounits"
+	"github.com/somefunprojects/kaagaz/review/wsfacts"
+)
+
+func zzM3Git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	full := append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main",
+		"-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"}, args...)
+	cmd := testgit.Command(dir, full...)
+	cmd.Env = testgit.Env("GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func zzM3Write(t *testing.T, dir, name, content string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// zzM3Review loads dir against base the way dtreview does (split by
+// declaration, facts gathered) and builds the document with task.
+func zzM3Review(t *testing.T, dir, base, task string) *Doc {
+	t.Helper()
+	cs, err := changeset.Load(context.Background(), dir, base, "", changeset.Options{Git: gitsource.Git})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := wsfacts.Gather(context.Background(), cs)
+	d, err := Build(build(t, gounits.Split(cs)), nil, Options{Task: task, Facts: facts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.Complete() {
+		err := d.Covered()
+		t.Fatalf("not proved: %v", err)
+	}
+	return d
+}
+
+func zzM3Repo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not found")
+	}
+	dir := t.TempDir()
+	if d, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = d
+	}
+	zzM3Git(t, dir, "init", "-q")
+	return dir
+}
+
+const zzM3Old = "package p\n\n// Load reads the configuration file and checks every field of it.\nfunc Load(path string) (map[string]string, error) {\n\tout := map[string]string{}\n\tout[\"path\"] = path\n\tout[\"mode\"] = \"strict\"\n\tout[\"retries\"] = \"3\"\n\treturn out, nil\n}\n"
+
+// class: careless-agent case not shown (file moved with mv, never added).
+// The loader pairs the deleted and the new path as a rename; the new path
+// is not in the index all the same, and `git commit -a` would record only
+// the deletion. The untracked rule only looks at Status == Added.
+func TestZZReviewM3MovedFileNeverAdded(t *testing.T) {
+	dir := zzM3Repo(t)
+	zzM3Write(t, dir, "p/old.go", zzM3Old)
+	zzM3Git(t, dir, "add", "-A")
+	zzM3Git(t, dir, "commit", "-q", "-m", "c0")
+	base := zzM3Git(t, dir, "rev-parse", "HEAD")
+	if err := os.Rename(filepath.Join(dir, "p/old.go"), filepath.Join(dir, "p/config.go")); err != nil {
+		t.Fatal(err)
+	}
+	if out := zzM3Git(t, dir, "status", "--porcelain"); !strings.Contains(out, "?? p/config.go") {
+		t.Fatalf("fixture: status %q", out)
+	}
+	d := zzM3Review(t, dir, base, "")
+	found := false
+	for _, it := range d.Items {
+		if it.NewPath != "p/config.go" {
+			continue
+		}
+		found = true
+		if !hasSignal(it, SignalUntracked) || it.Lane != Decisions {
+			t.Errorf("p/config.go (old %q) is not in the index; lane %v, reasons %v", it.OldPath, it.Lane, it.Reasons)
+		}
+	}
+	if !found {
+		t.Fatal("no item for p/config.go")
+	}
+}
+
+// class: careless-agent case not shown (copied file never added): cp
+// old.go new.go, edit, forget git add.
+func TestZZReviewM3CopiedFileNeverAdded(t *testing.T) {
+	dir := zzM3Repo(t)
+	zzM3Write(t, dir, "p/old.go", zzM3Old)
+	zzM3Git(t, dir, "add", "-A")
+	zzM3Git(t, dir, "commit", "-q", "-m", "c0")
+	base := zzM3Git(t, dir, "rev-parse", "HEAD")
+	zzM3Write(t, dir, "p/copy.go", strings.Replace(zzM3Old, "func Load(", "func LoadCopy(", 1))
+	zzM3Write(t, dir, "p/old.go", strings.Replace(zzM3Old, "\"3\"", "\"4\"", 1))
+	d := zzM3Review(t, dir, base, "")
+	found := false
+	for _, it := range d.Items {
+		if it.NewPath != "p/copy.go" {
+			continue
+		}
+		found = true
+		if !hasSignal(it, SignalUntracked) || it.Lane != Decisions {
+			t.Errorf("p/copy.go (old %q) is not in the index; lane %v, reasons %v", it.OldPath, it.Lane, it.Reasons)
+		}
+	}
+	if !found {
+		t.Fatal("no item for p/copy.go")
+	}
+}
+
+// Held (passes): a new file never added, a new ignored file, and a
+// hand-edited generated file (CRLF header), from a real repository.
+func TestZZReviewM3RealCarelessHeld(t *testing.T) {
+	dir := zzM3Repo(t)
+	zzM3Write(t, dir, ".gitignore", "*.local.go\n")
+	zzM3Write(t, dir, "p/old.go", zzM3Old)
+	zzM3Write(t, dir, "g/zz_generated.go", "// Code generated by gen; DO NOT EDIT.\r\n\r\npackage g\r\n\r\nconst N = 1\r\n")
+	zzM3Git(t, dir, "add", "-A")
+	zzM3Git(t, dir, "commit", "-q", "-m", "c0")
+	base := zzM3Git(t, dir, "rev-parse", "HEAD")
+	zzM3Write(t, dir, "p/extra.go", "package p\n\nfunc Extra() int { return 1 }\n")
+	zzM3Write(t, dir, "p/dev.local.go", "package p\n\nfunc init() { debug = true }\n\nvar debug bool\n")
+	zzM3Write(t, dir, "g/zz_generated.go", "// Code generated by gen; DO NOT EDIT.\r\n\r\npackage g\r\n\r\nconst N = 2\r\n")
+	d := zzM3Review(t, dir, base, "")
+	// R104 (edited by the ignored-one-line builder): the new ignored file
+	// is no item; it is counted on the document's ignored line.
+	for _, it := range d.Items {
+		if strings.Contains(it.Header.Title, "dev.local.go") {
+			t.Errorf("the ignored p/dev.local.go is an item: %q", it.Header.Title)
+		}
+	}
+	if r, ok := d.Rows[len(d.Rows)-1].(*IgnoredRow); !ok || r.Count != 1 {
+		t.Errorf("p/dev.local.go is not counted on the ignored line: last row %T %+v", d.Rows[len(d.Rows)-1], d.Rows[len(d.Rows)-1])
+	}
+	for _, c := range []struct{ title, text, signal string }{
+		{"p/extra.go", "Extra", SignalUntracked},
+		{"g/zz_generated.go", "N = 2", SignalHandEdited},
+	} {
+		it := find(t, d, c.title, c.text)
+		if !hasSignal(it, c.signal) || it.Lane != Decisions {
+			t.Errorf("%s: lane %v reasons %v, want %q", c.title, it.Lane, it.Reasons, c.signal)
+		}
+	}
+}
+
+// class: confident wrong answer in the workspace row. With no upstream and
+// a base the ahead count cannot use (wsfacts: NoUpstream set, UpstreamKnown
+// false, a Problem), the row still states a count, "0 since the base".
+func TestZZReviewM3NoUpstreamUnknownCountNotStated(t *testing.T) {
+	f := &wsfacts.Facts{Branch: "agent", Head: strings.Repeat("a", 40), NoUpstream: true,
+		Problems: []string{"HEAD does not descend from the base commit: commits not pushed are not counted."}}
+	for _, l := range workspaceLines(f) {
+		if strings.Contains(l, "0 since the base") {
+			t.Errorf("count stated although not known: %q", l)
+		}
+	}
+}
+
+// Held (passes): the task names parseConfig; edits to ParseConfig and
+// parse_config (other symbols, other spellings) are outside the task.
+func TestZZReviewM3OffTaskSpellings(t *testing.T) {
+	base := tree{"p/a.go": []byte("package p\n\nfunc parseConfig() int { return 1 }\n\nfunc ParseConfig() int { return 1 }\n\nfunc parse_config() int { return 1 }\n")}
+	target := tree{"p/a.go": []byte("package p\n\nfunc parseConfig() int { return 2 }\n\nfunc ParseConfig() int { return 3 }\n\nfunc parse_config() int { return 4 }\n")}
+	d, err := Build(build(t, gounits.Split(synth(t, "base1", base, target))), nil, Options{Task: "fix parseConfig"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		text    string
+		outside bool
+	}{{"return 2", false}, {"return 3", true}, {"return 4", true}} {
+		it := find(t, d, "p/a.go", c.text)
+		if it.Task == nil || it.Task.Outside != c.outside || c.outside && it.Lane != Decisions {
+			t.Errorf("%q: task %+v lane %v, want outside %v", c.text, it.Task, it.Lane, c.outside)
+		}
+	}
+}

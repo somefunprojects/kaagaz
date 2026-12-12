@@ -1,0 +1,76 @@
+# R48(2), R123: in review data a tab stays the file's byte, and with tab
+# marks on every code view draws every tab (view/tabs.go). A tab in a line's indentation is a thin
+# indent guide at its column (the legend's "caret:guide C"); a tab after the
+# first character is a tab glyph "→" (fg:tab). A space in the indentation
+# draws nothing, so "    <tab>" shows one guide, where its tab is, and two
+# tabs show two. Removed rows and the review as text draw them the same
+# way; in the text, a diff line's indentation starts after its sign. The
+# file pane (left) draws them the same way. The colours are the theme's
+# roles indent-guide and tab-mark, which a host restyles.
+# Changed (R123): tab marks are one setting, off by default; "tab-marks"
+# turns it on for this scenario, so every code view draws them: the file
+# pane's check, which read a row with no tab (legend 4) and said "no marks",
+# now asserts the guide and the glyph on its tabbed line (front's ruling).
+# Changed (rev-textpane: every row of words wraps): the head's notes take more rows; the window is 20 rows taller and the excerpt's rows move down 11 (23 is 34); positional only
+# Changed (R77: the base and workspace notes are behind More): the rows move up 13; positional only
+# Changed (R77 amended: an item's why lines are behind More): the rows move up 9; positional only
+size 150 50
+tab-marks
+loop a.go
+
+goto "return x"
+key end
+type " // one"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+expect disk a.go ~ "\tx := 1\t// mid\n    \ty := x\n\t\tz := y\n"
+
+# the file pane draws them too: a guide and a glyph on its tabbed line
+expect row 5 ~ "x := 1→ // mid"
+expect legend 5 == "fg:tab 19  caret:guide 9"
+
+# a tab in the indentation, then one after "1": a guide and a glyph
+expect row 12 ~ "4     x := 1→ // mid"
+expect legend 12 == "fg:tab 92  caret:guide 82  expand:above:dim 75"
+# spaces then a tab: one guide, at the tab's column
+expect row 13 ~ "5         y := x"
+expect legend 13 == "caret:guide 86"
+# two tabs: two guides
+expect row 14 ~ "6         z := y"
+expect legend 14 == "caret:guide 82  caret:guide 86"
+# a removed row and an added one
+expect row 15 ~ " −    return x"
+expect legend 15 ~ "caret:guide 82"
+expect legend 16 ~ "caret:guide 82"
+
+# the marks are drawn, not text: a copy is the file's bytes
+code-goto "x := 1"
+key shift-end
+key cmd-c
+expect clipboard == "x := 1\t// mid"
+
+# the host restyles both roles
+theme dark tab-mark=33CC99 indent-guide=505A70
+expect colour 12:92 ~ "33cc99 on"
+# selected, the glyph still shows
+expect legend 12 ~ "bg:sel 86-99  fg:tab 92  caret:guide 82"
+theme dark
+
+# seen is by bytes, tabs included: the item, painted whole, can be marked
+code-mark 1
+expect summary Reviewed == 1
+expect item-states ~ "a.go:reviewed"
+
+expect panics == 0
+
+-- a.go --
+package a
+
+func One() int {
+	x := 1	// mid
+    	y := x
+		z := y
+	return x
+}

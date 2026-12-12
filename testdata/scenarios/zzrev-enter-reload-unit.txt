@@ -1,0 +1,23 @@
+# Reviewer (be-enter, promise 2): the new level is "the file's own unit".
+# The file is opened with no indentation (a .ts: four spaces by default);
+# another program rewrites it, indented with two spaces, and it reloads.
+# Enter after its "{" must give two spaces, as the file now indents (VS Code
+# detects again when the model's whole text is replaced).
+size 80 14
+loop b.ts
+disk write b.ts @two
+wait doc b.ts ~ "a()"
+wait idle
+goto "{"
+key right
+key enter
+expect line 1 == "function f() {"
+expect line 2 == "  "
+expect panics == 0
+
+-- b.ts --
+x
+-- @two --
+function f() {
+  a()
+}

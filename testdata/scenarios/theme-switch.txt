@@ -1,0 +1,96 @@
+# The theme is the host's and can be replaced while the editor runs (ruling
+# R32; view/theme.go, ui.Workspace.SetTheme). Everything on screen takes the
+# new one at the next frame: both panes, the review as text and as code, an
+# open comment box, the gutter marks, the range of the comment looked at and
+# the quiet ranges of the others (R33), the tray and the strips. A frame
+# names colours by role, so the frame of one theme is the frame of another
+# as long as every role is painted where it was: the same golden holds for
+# the dark theme, the light one and one a host made up. The colours
+# themselves differ (the colour probe), text stays legible (no faint: item;
+# the rig fails a frame nobody could read), and every colour painted is a
+# role of the theme in use (the rig checks each frame of every scenario).
+size 120 36
+# Changed (R48 merge): the snapshot id sums the names, sizes and times of
+# the repository internals (R48.1), so it differs from run to run
+redact "session snapshot [0-9a-f]{1,12}"
+redact "c_[0-9a-f]{8}"
+redact "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d"
+loop
+
+# one of everything: a change under review, a comment with the agent, a
+# draft not looked at, a draft looked at with its box open
+goto "// Point is"
+type "// Edited by hand.\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+goto "// Rect is"
+key cmd-k
+type "with the agent"
+key enter
+key ctrl-alt-enter
+wait comment "with the agent" delivery == delivered
+goto "// Dx returns"
+key cmd-k
+type "a quiet draft"
+key enter
+goto "// Area returns"
+key cmd-k
+type "the draft looked at"
+key enter
+wait idle
+mark click "the draft looked at"
+expect box "the draft looked at" == open
+expect mark "with the agent" == "with the agent"
+expect mark "a quiet draft" == draft
+
+# note 14's dark theme, pastel syntax: a comment, a keyword, the caret's row
+expect theme-issues == ""
+expect colour 2:10 == "989c9a on 17181b"
+expect colour 4:10 == "9fb2da on 17181b"
+expect legend 12 ~ "bg:sent-quiet"
+expect legend 15 ~ "bg:draft-quiet"
+expect legend 21 ~ "bg:draft "
+expect frame !~ "faint:"
+expect frame !~ ":#"
+frame-is roles
+
+# the light theme, at run time: every role where it was, in other colours
+theme light
+expect theme-issues == ""
+expect colour 2:10 == "65686b on fcfcfa"
+expect colour 4:10 == "3d5ca6 on fcfcfa"
+expect frame !~ "faint:"
+expect frame !~ ":#"
+frame-is roles
+
+# a host's own theme: the roles it sets, note 14's for the rest. The quiet
+# ranges are roles too, so a host sets them (they were mixed in the drawing
+# code once)
+theme dark canvas=101418 you=ff7ad9 draft-quiet=333300 sent-quiet=2a1830 keyword=c0d0ff
+expect theme-issues == ""
+expect colour 2:10 == "989c9a on 101418"
+expect colour 4:10 == "c0d0ff on 101418"
+expect colour 12:10 ~ " on 2a1830"
+expect colour 15:10 ~ " on 333300"
+expect frame !~ "faint:"
+expect frame !~ ":#"
+frame-is roles
+
+# the review pane as code is themed with the rest, both ways
+expect frame !~ "faint:"
+expect frame !~ ":#"
+frame-is code-roles
+theme light
+expect frame !~ "faint:"
+expect frame !~ ":#"
+frame-is code-roles
+theme dark
+frame-is code-roles
+
+# a theme whose colours are too close is reported when it is applied, and
+# painted as it is: nothing is repaired
+theme dark tertiary=5a5c5e
+expect theme-issues ~ "tertiary on canvas"
+expect colour 1:30 !~ "8f918f"

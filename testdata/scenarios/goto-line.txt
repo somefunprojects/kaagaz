@@ -1,0 +1,107 @@
+# Go to line (ctrl-G): a kind of the input slot at the top of the file pane
+# (ui/gotoline.go, find.go). Enter goes to N or N:C (columns in characters,
+# as the header's Ln, Col counts them); out of range is clamped and said in
+# one line; a bad input moves nothing and says why; nothing typed into the
+# box reaches the file.
+size 80 14
+loop a.go
+key ctrl-g
+expect caret-in == goto
+type "5"
+expect hints == "enter go | esc close"
+frame-is open
+key enter
+expect focus == file
+expect sel == 5:1
+expect message == ""
+expect modified == false
+expect line 5 == "\treturn"
+
+# N:C, columns in characters (a tab is one)
+key ctrl-g
+type "4:3"
+key enter
+expect sel == 4:3
+
+# out of range: clamped and said, in one line
+key ctrl-g
+type "900"
+key enter
+expect sel == 9:1
+expect message == "Line 900 past end of file — moved to line 9"
+key ctrl-g
+type "0"
+key enter
+expect sel == 1:1
+expect message == "Jumped to line 1"
+key ctrl-g
+type "3:99"
+key enter
+expect sel == 3:11
+expect message == "Column 99 past end of line 3 — moved to column 11"
+key ctrl-g
+type "3:0"
+key enter
+expect sel == 3:1
+expect message == "Jumped to column 1"
+key ctrl-g
+type "99999999999999999999999:1"
+key enter
+expect sel == 9:1
+expect message == "Line 99999999999999999999999 past end of file — moved to line 9"
+
+# a bad input moves and edits nothing, and says one line
+key ctrl-g
+type "abc"
+key enter
+expect sel == 9:1
+expect message == "Invalid line number \"abc\" (use N or N:C)"
+key ctrl-g
+key enter
+expect message == "Enter a line number or line:column"
+key ctrl-g
+type "-3"
+key enter
+expect message ~ "Invalid line number"
+key ctrl-g
+type "3:"
+key enter
+expect message ~ "Invalid line number"
+expect sel == 9:1
+
+# esc closes and changes nothing; ctrl-G again selects what is typed
+key ctrl-g
+type "2"
+key ctrl-g
+type "7"
+expect row 2 ~ "   7 "
+expect row 2 !~ "27"
+key esc
+expect focus == file
+expect sel == 9:1
+
+# with a selection and several cursors: one caret on the line
+select "func A"
+key ctrl-g
+type "8"
+key enter
+expect sel == 8:1
+key cmd-alt-down cmd-alt-down
+expect sel ~ " "
+key ctrl-g
+type "2"
+key enter
+expect sel == 2:1
+
+expect text == "package a\n\nfunc A() {\n\tx := 1\n\treturn\n}\n\n// tail\n"
+expect modified == false
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	x := 1
+	return
+}
+
+// tail

@@ -1,0 +1,42 @@
+# Reviewer R42 (multibuffer step 2), HIGH: one file named two ways in a
+# multibuffer ("a.go" and "./a.go", as an agent's message or a search may
+# give them). The Builder keys its holds by the spelling, wsBuffers by the
+# workspace name: dropping the "./a.go" entry releases the one hold the
+# workspace counted for a.go, while the "a.go" excerpt stays live. sweep
+# closes a.go's document under the live excerpt; what the person then types
+# there goes into a closed document, and opening a.go reads a second
+# Document from disk: the typed text is not in it (edits fork, then lost).
+size 120 22
+loop b.go
+mb-open a.go:3-5 ./a.go:6-6
+wait mb ~ "func A"
+expect file-state a.go == "held 1"
+
+# the second entry goes; the first stays, live
+mb-open a.go:3-5
+expect file-state a.go == "held 1"
+mb-goto "func A"
+type "X"
+expect same-doc a.go == true
+expect doc a.go ~ "Xfunc A"
+
+# opening the file shows what was typed
+control open a.go
+wait file == a.go
+expect text ~ "Xfunc A"
+expect panics == 0
+
+-- a.go --
+package a
+
+// A is the first.
+func A() int {
+	return 1
+}
+-- b.go --
+package b
+
+// B is the second.
+func B() int {
+	return 2
+}

@@ -1,0 +1,70 @@
+# Comment boxes in the review pane as code (ruling R33: "the review pane
+# follows the same rule"; ui/boxes.go, view.List.Boxes): an excerpt shows
+# the highlight and the mark of a comment on its lines; the mark there, or
+# ctrl-alt-K with the caret in the excerpt, opens the same box under the
+# range, without moving the line pointed at; an agent's answer opens none.
+# Changed (rev-textpane: every row of words wraps): the head's notes take eleven more rows; the window is 10 rows taller and every row moves down 11; positional only
+# Changed (R77: the base and workspace notes are behind More): the rows move up 13; positional only
+# Changed (R77 amended: an item's why lines are behind More): the rows move up 9; positional only
+size 150 50
+redact "[0-9a-f]{12}"
+redact "c_[0-9a-f]{8}"
+redact "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d"
+loop
+
+goto "// Point is"
+type "// Edited by hand.\n"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+
+# a comment on the new line, made in the file pane
+goto "// Edited by hand."
+key cmd-k
+type "why by hand"
+key enter
+wait idle
+expect code ~ "    7\t// Edited by hand.\n    8\t"
+expect code !~ "┆"
+expect box "why by hand" == closed
+expect row 15 ~ "   7 // Edited by hand."
+expect row 16 ~ "   8 // Point is"
+
+# the mark in the excerpt opens the box under the line, in the excerpt and
+# in the file's tab alike
+mark code-click "why by hand"
+expect box "why by hand" == open
+expect code ~ "    7\t// Edited by hand.\n  ┆ \tyou · draft\n  ┆ \t  why by hand\n    8\t"
+expect box-text "why by hand" == "you · draft\n  why by hand"
+# the line pointed at is where it was; what is under the box made room,
+# and the excerpt still shows all of its lines
+expect row 15 ~ "   7 // Edited by hand."
+expect row 16 ~ "you · draft"
+expect row 17 ~ "why by hand"
+expect row 18 ~ "   8 // Point is"
+expect row 20 ~ " 10"
+frame-is open rows 12-21 cols 75-149
+mark code-click "why by hand"
+expect box "why by hand" == closed
+expect code !~ "┆"
+
+# the key, with the caret in the excerpt
+code-goto "Edited by"
+expect focus == review
+expect hints ~ "ctrl-alt-K open comment"
+key ctrl-alt-k
+expect box "why by hand" == open
+expect code ~ "  ┆ \t  why by hand"
+key ctrl-alt-k
+expect box "why by hand" == closed
+
+# the agent's answer: the mark changes, no box opens in either pane
+key ctrl-alt-enter
+wait idle
+agent run 1
+wait idle
+wait mark "why by hand" == answered
+expect box "why by hand" == closed
+expect code !~ "┆"
+expect panics == 0

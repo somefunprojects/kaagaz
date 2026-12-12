@@ -1,0 +1,54 @@
+# Ruling R55 (2): bulk marks. Marking a file marks its three items in one
+# action, each as one click would: every one ticked (R115: a tick is a
+# tick; it was reviewed or marked, not read). (R81: the "same text as N" group
+# and its button are gone; the same edit three times is three items.)
+# Changed (R77 amended): shorter items, so a shorter window; positional only
+size 120 26
+loop a.go
+
+goto "return 1"
+key end
+type "\n\tlog(\"one\")"
+goto "return 2"
+key end
+type "\n\tlog(\"one\")"
+goto "return 3"
+key end
+type "\n\tlog(\"one\")"
+key cmd-s
+wait modified == false
+wait idle
+wait items == 3
+expect review !~ "same text"
+code-action 1 markFile
+expect summary Total == 3
+expect summary Reviewed == 3
+expect message ~ ": 3 ticked"
+expect coverage ~ "3 reviewed · 0 open"
+# R69a, R115: every tick folds its item, each head saying how much (R70a).
+# The all keys (changed, job B: every item) open them all, then fold them
+expect code ~ "item: (done) func One() int +1 [small change] 7 lines"
+expect code ~ "item: (done) func Two() int +1 [small change] 7 lines"
+expect code ~ "item: (done) func Three() int +1 [small change] 6 lines"
+key cmd-alt-shift-]
+expect code ~ "    7\t\tlog(\"one\")"
+expect code !~ "7 lines"
+key cmd-alt-shift-[
+expect code ~ "[small change] 7 lines"
+
+-- a.go --
+package a
+
+func log(string) {}
+
+func One() int {
+	return 1
+}
+
+func Two() int {
+	return 2
+}
+
+func Three() int {
+	return 3
+}

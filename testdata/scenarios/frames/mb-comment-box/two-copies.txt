@@ -1,0 +1,46 @@
+                                                              Review ×    Results ×
+     ws   c.go             Ln 5, Col 1   agent: idle    ?
+     1   c line 1                                              Results                 3 excerpts · 2 files live    ?
+     2   c line 2
+     3   c line 3                                                4 c line 4
+     4   c line 4                                                5 c line 5
+     5   c line 5                                                    you · draft
+           you · draft                                                five
+            five                                                 6 c line 6
+     6   c line 6
+     7   c line 7                                              d.go lines 1-2                              ↑ ↓ − zoom
+     8   c line 8                                                1 d line 1
+     9   c line 9                                                2 d line 2
+    10
+                                                               c.go lines 5-7                              ↑ ↓ − zoom
+                                                                 5 c line 5
+                                                                 6 c line 6
+                                                                 7 c line 7
+
+
+
+
+
+
+
+
+ Comments   1 draft · 0 sent · 0 answered
+ c.go:5  five                                     draft  ×
+
+   cmd-alt-shift-enter open full file                             Comment added (1 in drafts, ctrl-alt-enter to send)
+-- legend --
+00 fg:dim 69  fg:dim 82  under:accent 72-84
+01 fg:dim 5-6  fg:dim 27-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56
+02 fg:dim 87-111  keycap:border 115-116
+04 bg:curline 67-119  caret:accent 67  expand:above:dim 60
+05 bg:draft 67-74  bar:warn 66  mark:ring:warn 61
+06 bg:draft 9-16  bg:curline 17-59  fg:accent 69-71  fg:warn 72-79  bar:warn 6  rule:warn 68  mark:ring:warn 1
+07 fg:accent 11-13  fg:warn 14-21  fg:accent 70-73  rule:warn 9  rule:warn 68
+08 fg:accent 12-15  rule:warn 9
+10 bg:title 60-119  chevron:down:text2 61-62
+12 expand:below:dim 60
+14 bg:title 60-119  chevron:down:text2 61-62
+15 bg:draft 67-74  bar:warn 66  mark:ring:warn 61
+17 expand:below:dim 60
+27 fg:warn 50-54  bar:accent 0
+29 fg:dim 23-36  fg:warn 66-116

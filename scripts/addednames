@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# scripts/addednames: Go names that a change ADDS to a standing note and that are in no Go file.
+#
+#   scripts/addednames [BASE [HEAD]]    BASE defaults to editor, HEAD to HEAD
+#
+# For every line HEAD adds to a standing note relative to BASE (notes/RULINGS.md,
+# notes/design/ARCHITECTURE.md, notes/AGENT-HOUSE-RULES.md, notes/NOW.md, README.md, AGENTS.md,
+# every DECISIONS.md), it takes each Go-like name written in code marks: five characters or
+# more, with a capital after the first character (callHost, HoldFold) or a dot between two
+# words (safego.Host; the part after the last dot is looked up). A name found as a whole word
+# in no .go file at HEAD is printed as   file:line: [name] text
+#
+# It is the other half of scripts/died: that one reads the notes as they were BEFORE a change
+# for things the change removes; this one reads the lines the change WRITES. A report: exits 0
+# unless it cannot run. Git and awk only. Measured: see T3 in
+# notes/experiments/statements-experiments-2026-11-26.md.
+set -u
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+base=${1:-editor}; head=${2:-HEAD}
+git rev-parse -q --verify "$base^{commit}" >/dev/null || { echo "addednames: no such commit: $base" >&2; exit 2; }
+git rev-parse -q --verify "$head^{commit}" >/dev/null || { echo "addednames: no such commit: $head" >&2; exit 2; }
+cd "$(git rev-parse --show-toplevel)" || exit 2
+tmp=$(mktemp -d) || exit 2
+trap 'rm -rf "$tmp"' EXIT
+
+git diff --name-only --diff-filter=AM "$base" "$head" | awk '
+  /^refs\// { next }
+  $0 == "notes/RULINGS.md" || $0 == "notes/design/ARCHITECTURE.md" || $0 == "notes/AGENT-HOUSE-RULES.md" ||
+  $0 == "notes/NOW.md" || $0 == "README.md" || $0 == "AGENTS.md" || $0 ~ /(^|\/)DECISIONS\.md$/ { print }' >"$tmp/files"
+[ -s "$tmp/files" ] || exit 0
+
+# file <TAB> line <TAB> name <TAB> text, one per name per added line
+while IFS= read -r f; do
+	git diff -U0 "$base" "$head" -- "$f" | awk -v f="$f" '
+	  /^@@/ { s = $0; sub(/^@@ -[0-9,]+ \+/, "", s); sub(/[ ,].*/, "", s); n = s - 1; next }
+	  /^\+\+\+/ { next }
+	  /^\+/ { n++; t = substr($0, 2); r = t
+	    while (match(r, /`[^`]+`/)) {
+	      c = substr(r, RSTART + 1, RLENGTH - 2); r = substr(r, RSTART + RLENGTH)
+	      while (match(c, /[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/)) {
+	        w = substr(c, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(c, RSTART - 1, 1) : ""
+	        post = substr(c, RSTART + RLENGTH, 1); c = substr(c, RSTART + RLENGTH)
+	        if (pre == "/" || pre == "-" || pre == "." || post == "/" || post == "-") continue
+	        dotted = (w ~ /\./); last = w; sub(/.*\./, "", last)
+	        if (length(last) < 5) continue
+	        if (last ~ /^(go|md|sh|txt|json|yaml|toml|com|org)$/) continue
+	        if (!dotted && substr(last, 2) !~ /[A-Z]/) continue
+	        if (dotted && last !~ /[A-Z]/ ) continue
+	        print f "\t" n "\t" last "\t" t
+	      } } }'
+done <"$tmp/files" >"$tmp/cand"
+cut -f3 "$tmp/cand" | sort -u >"$tmp/names"
+: >"$tmp/dead"
+while IFS= read -r n; do
+	[ -n "$n" ] || continue
+	git grep -q -w -F -e "$n" "$head" -- '*.go' ':!refs' 2>/dev/null || echo "$n"
+done <"$tmp/names" >"$tmp/dead"
+[ -s "$tmp/dead" ] || exit 0
+awk -F'\t' -v df="$tmp/dead" 'BEGIN { while ((getline l < df) > 0) dead[l] = 1 }
+  ($3 in dead) { t = $4; sub(/^[ \t]+/, "", t); printf "%s:%s: [%s] %s\n", $1, $2, $3, substr(t, 1, 160) }' "$tmp/cand"
+exit 0

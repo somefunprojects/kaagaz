@@ -1,0 +1,12 @@
+# Review 11c (fix-expand). Two excerpts of one file opened in the order
+# asked (R62: references in the order given), the later lines first. The
+# first excerpt (lines 25-26) has 75 lines under it that no item shows,
+# yet no bottom edge row: its count stops at the next entry's first line
+# (line 10), which is above it in the file.
+size 120 40
+numbered c.go 100
+loop c.go
+mb-open c.go:25-26 c.go:10-11
+wait mb ~ "line 26"
+expect mb ~ "    26\tline 26"
+expect panics == 0

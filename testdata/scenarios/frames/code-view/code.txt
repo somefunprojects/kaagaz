@@ -1,0 +1,60 @@
+
+     ws   geometry.go              Ln 8, Col 1  agent: idle   saved    ?      Review                            0 reviewed · 1 open   By rank     ?
+     1   // Package geometry is a small sample for the kaagaz demo loop: ed   Code
+     2   // comment on it, send the comments to the stand-in agent, review
+     3   package geometry                                                     Changes since commit ************                               More
+     4
+     5   import "math"                                                            Code 0 of 1 reviewed
+     6
+     7   // Edited by hand.
+     8   // Point is a position in logical pixels.                                geometry.go modified +1
+     9   type Point struct{ X, Y float64 }
+    10                                                                            type Point struct{ X, Y float64 } +1   small change
+    11   // Rect is an axis-aligned rectangle.                                  4
+    12   type Rect struct{ Min, Max Point }                                     5 import "math"
+    13                                                                          6
+    14   // Dx returns the width of r.                                          7 // Edited by hand.
+    15   func (r Rect) Dx() float64 { return r.Max.X - r.Min.X }                8 // Point is a position in logical pixels.
+    16                                                                          9 type Point struct{ X, Y float64 }
+    17   // Dy returns the height of r.                                        10
+    18   func (r Rect) Dy() float64 { return r.Max.Y - r.Min.Y }
+    19
+    20   // Area returns the area of r.
+    21   func (r Rect) Area() float64 {
+    22       w := r.Dx()
+    23       h := r.Dy()
+    24       return w * h
+    25   }
+    26
+    27   // Contains reports whether p is inside r.
+    28   func (r Rect) Contains(p Point) bool {
+    29       return p.X >= r.Min.X && p.X < r.Max.X && p.Y >= r.Min.Y && p.
+    30   }
+    31
+    32   // Dist returns the distance between p and q.
+    33   func Dist(p, q Point) float64 {
+    34       return math.Hypot(q.X-p.X, q.Y-p.Y)
+    35   }
+    36
+    37   // Scale returns r scaled by s around the origin.
+   cmd-K comment on this line   cmd-alt-R review   cmd-S save
+-- legend --
+01 fg:dim 5-6  fg:dim 35-45  fg:dim 48-58  fg:dim 62-66  fg:dim 112-130  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 70-71  keycap:border 134-141  keycap:border 145-146
+02 fade:right:bg 72-74
+03 fade:right:bg 72-74  bar:lane:dim 78-146
+04 bg:accent 140-146
+05 tick-change:square:ok 74
+06 tick-caret:square:accent 74  checkbox:open:border 78-79
+08 bg:add 9-74  bar:ok 6
+09 bg:curline 9-74  bg:title 75-149  fg:ok 103-104  caret:accent 9  chevron:down:text2 76-77  checkbox:open:border 78-79
+10 bg:item 75-149
+11 bg:item 75-149  fg:ok 116-117  chevron:down:text2 76-77  checkbox:open:border 78-79  dot:fact:dim 119
+12 expand:above:dim 75
+13 scroll:thumb:pill 74
+15 bg:add 82-149  bar:ok 81
+18 expand:below:dim 75
+22 chevron:down:dim 7-8
+29 chevron:down:dim 7-8
+30 fade:right:bg 72-74
+34 chevron:down:dim 7-8
+39 fg:dim 9-28  fg:dim 42-47  fg:dim 57-60

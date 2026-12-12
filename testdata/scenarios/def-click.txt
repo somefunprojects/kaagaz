@@ -1,0 +1,44 @@
+# cmd-click on a name: one definition opens in the file pane with the name
+# selected; ctrl-- goes back to where the click was (ui/definition.go,
+# a stand-in lookup). The key line offers the definition on a name, and
+# back after a jump (R66).
+size 100 16
+loop a.go
+lookup def b.go:3:6
+click 5:15 cmd
+wait file == b.go
+expect selected == "Helper"
+expect focus == file
+expect message == "definition of Helper: b.go:3"
+expect hints ~ "back"
+key ctrl--
+expect file == a.go
+expect line 4 == "\tHelper()"
+expect sel == 4:4
+expect hints !~ "back"
+expect hints ~ "F12 definition"
+
+# the key: f12 from the caret, the same jump
+key f12
+wait file == b.go
+expect selected == "Helper"
+key ctrl--
+expect file == a.go
+close b.go
+
+# a plain click does not look anything up; nor does cmd-click off a name
+click 5:15
+expect file == a.go
+click 4:16 cmd
+expect message == "No symbol at cursor to find the definition of"
+expect panics == 0
+-- a.go --
+package a
+
+func A() {
+	Helper()
+}
+-- b.go --
+package a
+
+func Helper() {}

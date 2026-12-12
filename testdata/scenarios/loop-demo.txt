@@ -1,0 +1,203 @@
+# The whole loop (ui.DemoScript as a scenario): edit, comment, send, the
+# agent writes while unsaved text is in the buffer, review with marks,
+# a jump to a comment, the agent edits again and marks lapse, a question, a
+# draft left behind, a restart.
+size 120 36
+# Changed (R48 merge): the snapshot id sums the names, sizes and times of
+# the repository internals (R48.1), so it differs from run to run
+redact "session snapshot [0-9a-f]{1,12}"
+# comment ids and clock times differ from run to run
+redact "c_[0-9a-f]{8}"
+redact "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d"
+# R77: the kept snapshot's time, up to More (its width varies with the day)
+redact "Changes since [0-9].*?:[0-9][0-9] +"
+loop
+
+# open
+expect text ~ "package geometry"
+expect focus == file
+expect hints ~ "cmd-K comment"
+frame-is 01-open
+
+# edit
+goto "// Point is"
+type "// Edited by hand.\n"
+expect text ~ "// Edited by hand.\n// Point is"
+expect modified == true
+frame-is 02-edit
+
+# save
+key cmd-s
+wait modified == false
+wait idle
+wait items == 1
+expect disk geometry.go ~ "// Edited by hand."
+expect item-states == "geometry.go:unreviewed"
+expect review ~ "+// Edited by hand."
+
+# comment box on a selection
+select @area
+key cmd-k
+type "rename w to width"
+expect composing == true
+expect focus == comment
+expect hints ~ "enter"
+frame-is 03-comment-box
+
+# comment added
+key enter
+expect composing == false
+expect focus == file
+expect summary Drafts == 1
+expect ranges == 1
+
+# two more comments, on whole lines (no selection)
+goto "func Dist"
+key cmd-k
+type "say which unit the distance is in"
+key enter
+goto "// Empty reports"
+key cmd-k
+type "this one gets removed"
+key enter
+expect summary Drafts == 3
+expect ranges == 3
+frame-is 04-tray
+
+# remove a comment with the tray's x (row 33, column 56 in 04-tray)
+click 33:56
+expect summary Drafts == 2
+expect comment "this one gets removed" count == 0
+
+# send the batch
+key ctrl-alt-enter
+wait comment "rename w to width" delivery == delivered
+expect summary Sent == 2
+expect summary Drafts == 0
+expect summary Batches == 1
+expect comment "say which unit the distance is in" tray ~ "sent"
+expect agentline ~ "working"
+frame-is 05-sent
+
+# typing while the agent works
+key cmd-down
+type @loose
+expect text ~ @loose
+expect modified == true
+
+# the agent writes into the buffer under the unsaved line
+agent run 1
+wait comment "rename w to width" outcome == edited
+wait comment "say which unit the distance is in" outcome == edited
+wait text ~ "width := r.Dx()"
+wait idle
+wait items >= 4
+expect text ~ "\treturn width * h"
+expect text ~ "// NOTE(agent): say which unit the distance is in\nfunc Dist"
+expect text ~ @loose
+expect text ~ "// Edited by hand."
+expect modified == true
+expect disk geometry.go !~ @loose
+expect comment "rename w to width" tray ~ "done: edited · renamed w to width"
+expect comment "rename w to width" status == changed
+expect summary Complete == true
+expect summary Reviewed == 0
+expect coverage ~ "0 reviewed · "
+expect coverage ~ " open"
+frame-is 06-agent-edit
+
+# the review pane: the caret in the first item, ctrl-alt-E marks it
+# (plain text retired: n, m, p and enter on the text pane are gone; the
+# List takes the caret, its mark control and ctrl-alt-E)
+key cmd-alt-R
+code-goto "// Edited by hand."
+expect focus == review
+expect hints ~ "ctrl-alt-E "
+key ctrl-alt-e
+expect summary Reviewed == 1
+expect review ~ "[x]"
+frame-is 07-marked
+
+# mark with a click on the item's box
+# (no demotion since R37: all four items are Logic, in file order, NOTES.md last)
+code-mark 2
+expect summary Reviewed == 2
+expect item-states == "geometry.go:reviewed geometry.go:reviewed geometry.go:unreviewed NOTES.md:unreviewed"
+
+# mark the rest with the keyboard
+code-goto "NOTE(agent)"
+key ctrl-alt-e
+code-goto "rename w to width"
+key ctrl-alt-e
+expect item-states == "geometry.go:reviewed geometry.go:reviewed geometry.go:reviewed NOTES.md:reviewed"
+frame-is 08-all-marked
+
+# (the jump from the review to the code went with the plain text: the List
+# has none; the second file is opened as dt open does)
+control open NOTES.md
+wait file == NOTES.md
+goto "rename w to width"
+expect focus == file
+
+# from a file to its comment's range: ctrl-alt-J
+key ctrl-alt-j
+expect file == geometry.go
+expect selected ~ "width := r.Dx()"
+
+# the agent edits again: marks on what it touched lapse
+key f2
+wait summary Lapsed >= 1
+wait text ~ "[revised 1]"
+wait idle
+expect item-states ~ "geometry.go:lapsed"
+expect text ~ @loose
+expect summary Complete == true
+expect coverage ~ " lapsed"
+frame-is 10-lapsed
+
+# a question; sending saves the file first
+goto "func (r Rect) Scale"
+key cmd-k
+type "why around the origin?"
+key enter
+key ctrl-alt-enter
+wait comment "why around the origin?" delivery == delivered
+wait modified == false
+expect disk geometry.go ~ @loose
+# the banner names the last reload only, so settle the save's reload before the agent writes
+wait idle
+
+# answered
+agent run 1
+wait comment "why around the origin?" outcome == replied
+wait idle
+expect comment "why around the origin?" tray ~ "done: replied"
+expect disk NOTES.md ~ "Q c_"
+expect summary Batches == 2
+
+# a draft left behind
+goto "// Dy returns"
+key cmd-k
+type "keep me as a draft"
+key enter
+wait idle
+expect summary Drafts == 1
+expect summary Sent == 3
+expect summary Batches == 2
+expect panics == 0
+frame-is 11-draft
+
+# a restart finds the comments, batches and marks again
+restart
+expect summary Drafts == 1
+expect summary Sent == 3
+expect summary Batches == 2
+expect summary Lapsed >= 1
+frame-is 12-after-restart
+
+-- @area --
+	w := r.Dx()
+	h := r.Dy()
+	return w * h
+-- @loose --
+// unsaved line, typed while the agent works

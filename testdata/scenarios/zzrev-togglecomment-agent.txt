@@ -1,0 +1,23 @@
+# Reviewer (rev-be-comment): an agent's edit after a toggle, on another
+# line, merges with the unsaved text; cmd-z undoes the toggle and keeps
+# the agent's edit.
+size 60 10
+editor a.go
+goto "x :="
+key cmd-/
+expect line 4 == "\t// x := 1"
+agent edit "return" "return 7"
+expect line 5 == "\treturn 7"
+expect line 4 == "\t// x := 1"
+key cmd-z
+expect line 4 == "\tx := 1"
+expect line 5 == "\treturn 7"
+expect modified == true
+
+-- a.go --
+package a
+
+func A() {
+	x := 1
+	return
+}

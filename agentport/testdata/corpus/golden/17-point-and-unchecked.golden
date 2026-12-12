@@ -1,0 +1,47 @@
+# corpus case 17-point-and-unchecked (pinned 4db7e8e), rendered with root /home/dev/doctalk
+# route acp: session/prompt with one text block (the rich text), then resource_link file:///home/dev/doctalk/comments/anchor.go file:///home/dev/doctalk/agentport/routes.go
+# route harness: Prompt.Text (the rich text) and Prompt.Files comments/anchor.go:150 agentport/routes.go:85
+# route text: the compact text, typed into the terminal or put on the clipboard; ends handed over
+# ---- compact text (route text), 9 lines
+comments/anchor.go:150 (c_9e3779b1)
+[at the point between "" and "// placement is where Attach puts a comm"]
+| Add a fuzz test for place() right here, before placement.
+
+agentport/routes.go:85 (c_3c6ef362)
+[file not open in the editor; position not checked]
+> func (r *Routes) split(id SessionID) (Port, SessionID, error) {
+| Why is split a method and not a function?
+End with one line per comment: <id>: done|reply|declined | note. Questions get a reply, not an edit. Paths are relative to /home/dev/doctalk.
+# ---- rich text (routes acp and harness; route text when set to rich), 32 lines
+Review from the human, sent from the editor. Act on each comment; do not do unrelated work.
+Paths are relative to `/home/dev/doctalk`.
+Line numbers are as of sending unless marked "was"; the quoted code is the truth,
+lines are hints. Lines in [brackets] are the editor's notes on the text next to them.
+
+<review id="b_daa66d13" comments="2">
+
+<comment id="c_9e3779b1" file="comments/anchor.go" lines="150" status="current">
+<code_as_commented point="true"/>
+<ask>Add a fuzz test for place() right here, before placement.</ask>
+</comment>
+
+<comment id="c_3c6ef362" file="agentport/routes.go" was_lines="85" status="unchecked">
+<code_as_commented>
+```go
+func (r *Routes) split(id SessionID) (Port, SessionID, error) {
+```
+</code_as_commented>
+[file was not open in the editor; position not checked]
+<ask>Why is split a method and not a function?</ask>
+</comment>
+
+<how_to_answer>
+For each comment, make the change in the files, or if no change is right, reply.
+A comment that asks a question gets an answer, not a change: reply, and edit nothing for it.
+After the work, end with one line per comment, each in one of these forms, and nothing after them:
+<comment id>: done | <short note>
+<comment id>: reply | <answer>
+<comment id>: declined | <why>
+The comment ids are: c_9e3779b1, c_3c6ef362.
+</how_to_answer>
+</review>

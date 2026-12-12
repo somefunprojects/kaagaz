@@ -1,0 +1,38 @@
+# rev5-fl2-box: the pointer passing over the multibuffer is not the person
+# moving the caret, yet List.Event ends the KeepCaret caret on any event
+# but focus (view/list.go). So on a desktop, where the pointer rests on or
+# crosses the pane, the caret still depends on read order: c.go read
+# last leaves it in d.go's excerpt, read in order it is c.go:5
+# (mb-load-order says the caret nobody moved goes to the first excerpt).
+size 120 30
+hold-read c.go
+loop a.go
+mb-open c.go:5-7 d.go:2-3
+wait mb ~ "d line 3"
+expect mb-caret == "d.go:2"
+move 4:80
+move 5:82
+release-read c.go
+wait idle
+expect mb-caret == "c.go:5"
+expect panics == 0
+
+-- a.go --
+package a
+-- c.go --
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+-- d.go --
+d line 1
+d line 2
+d line 3
+d line 4
+d line 5
+d line 6
