@@ -391,16 +391,10 @@ func onDisk(snap *workspace.Snapshot, p string) bool {
 
 // asIs is feed for a question that sends nothing (answer first): gopls
 // must hold f already, with no overlay open, and snap's Go-relevant files
-// be exactly those last sent to it; else a lookup.NotAsIs, and the question
-// walks first.
+// be exactly those last sent to it (f.sent, compared in place: nothing
+// built per Go file); else a lookup.NotAsIs, and the question walks first.
 func (fr *Front) asIs(_ context.Context, f *folder, cl *goplsclient.Client, snap *workspace.Snapshot) (lookup.Answer, error) {
 	n, nd := unfed(snap)
-	cur := map[string]workspace.Blob{}
-	for p, b := range snap.Files {
-		if goRelevant(p) {
-			cur[p] = b
-		}
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// The load first: recheck queues a sweep's marks, then clears the load,
@@ -412,10 +406,24 @@ func (fr *Front) asIs(_ context.Context, f *folder, cl *goplsclient.Client, snap
 		return lookup.Answer{}, &lookup.NotAsIs{Why: "gopls loading"}
 	case len(f.ov) > 0: // an overlay: its text, or a closed one's, is not in sent
 		return lookup.Answer{}, &lookup.NotAsIs{Why: "unsaved buffer"}
-	case len(diff(f.root, f.sent, cur)) > 0: // a file changed, or one unsent (a closed overlay)
+	case !asSent(f.sent, snap): // a file changed, or one unsent (a closed overlay)
 		return lookup.Answer{}, &lookup.NotAsIs{Why: "other"}
 	}
 	return lookup.Answer{Build: f.env.build, Unfed: n, UnfedDirs: nd, GoRoot: f.env.goroot, ModCache: f.env.modcache, GoVersion: f.env.version}, nil
+}
+
+// asSent: diff(sent, snap's Go-relevant files) is empty, with no allocation.
+func asSent(sent map[string]workspace.Blob, snap *workspace.Snapshot) bool {
+	n := 0
+	for p, b := range snap.Files {
+		if goRelevant(p) {
+			if got, ok := sent[p]; !ok || got != b {
+				return false
+			}
+			n++
+		}
+	}
+	return n == len(sent) // and none in sent that snap lacks
 }
 
 // answered: gopls cl answered a question in f; a worktree it was loading

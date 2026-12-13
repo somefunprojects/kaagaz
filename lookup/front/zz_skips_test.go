@@ -25,9 +25,6 @@ var skipped = []string{
 	// hovered file is the service's (index/lookup), its batch subtest void (no send)
 	"^TestZZHoverOtherEditorOverlayShownAsCurrent$",
 	"^TestZZHoverDiskChangeDuringCallShownAsCurrent$",
-	// the as-is check allocates with the number of Go files (front 2026-12-12, KNOWN-LIMITS [rare]);
-	// piece 2 measures a rest on the real box and builds the fix first if it is over 1 MB
-	"^TestZZHover2CostScalesWithTreeSize$",
 }
 
 func init() {

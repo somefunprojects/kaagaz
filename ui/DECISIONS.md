@@ -1933,7 +1933,7 @@ at the question, gopls columns converted. Both keys do this.
   key as a stroke, so they go exactly where cmd-C and cmd-V go.
 - **Closing: the one event that closes it does nothing else** (front ruling 2026-11-24, after two
   rounds of a hold that macOS cannot end: it sends no key-up for cmd chords or letters). Any key
-  but a modifier alone (cmd-W only closes the menu), one text or marking event, the wheel; focus
+  but a modifier alone (cmd-W only closes the menu), one text or marking event; focus
   lost, a size change, a file shown, the close prompt, quick open, find or a comment box opening
   close it too. Nothing is held after: the next event acts, and a held key's repeats act
   (**listed**, like R85b's held cmd-S). Every press, any button, anywhere (the text, another pane,
@@ -1945,6 +1945,30 @@ at the question, gopls columns converted. Both keys do this.
   platform said it), lands as it does after a press, and the menu stays open.
 - **ctrl-click on macOS** is the secondary button in giosurface (`pressButton`, ctrl alone);
   elsewhere ctrl is the shortcut key and ctrl-click stays cmd-click.
+
+### What closes an open menu
+
+1. A key that is not a modifier alone (`menuEvent`); Esc is one.
+2. The keyboard leaving: `FocusEvent{false}` (`menuEvent`).
+3. Any press that is not a primary press on a row or inside the box: closes and is taken whole to
+   its release (`menuPress`). A primary press inside the box off the rows is taken and closes nothing.
+4. Typed or composed text, including an input method only marking text (`menuText`).
+5. The close modal opening: it takes every event but a focus change (`modalEvent`, before
+   `menuEvent`), `menuEvent`'s modal branch closes the menu at a focus change, `paintDrop` at paint.
+6. At paint: the window's size changed since it opened, a prompt or the comment box opened, no
+   visible file pane (`paintDrop`).
+7. A list's menu only: its side lost the keys or its excerpt is no longer the focused one
+   (`menuLost`); a wheel reaching a lost menu closes it and goes on. A file tab's menu is not lost
+   when its side loses the keys (`menuLost`, ui/menu.go:122): it closes when the file tab under it
+   changes (`overSides`, `setCur` in tabs.go, `showIn`). Known, older than the wheel piece: a walk
+   landing can take the keys from under an open file-pane menu (next piece, t3/menu-press-is-a-press).
+8. Commands that open something else: quick open, outline, symbol, new file; a press on the empty
+   state (`emptyDismiss`); a definition landing (`jumpLands`).
+9. Running a row (`menuRun`), or a row's release on a lost menu (`menuRelease`).
+
+NOT a wheel (front 2026-12-13, withdrawing "the wheel" of the 2026-11-24 ruling): any
+`port.ScrollEvent` on a menu not lost (line 7) is taken and does nothing, the menu stays with its rows and nothing scrolls; a
+trackpad's two-finger click makes small scrolls. Gio drops zero-delta scrolls itself.
 
 ## The review pane of note 14 (step 4, b-14-4, 2026-11-22)
 

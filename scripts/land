@@ -61,7 +61,8 @@ _kaagaz_an=${GIT_AUTHOR_NAME-} _kaagaz_ae=${GIT_AUTHOR_EMAIL-} _kaagaz_cn=${GIT_
 unset _kaagaz_an _kaagaz_ae _kaagaz_cn _kaagaz_ce
 # Builds and tests run with -trimpath, so worktrees at different paths share the Go cache
 # (audit manager, 2026-11-26: a second worktree added ~370 MB and 13 s without it, ~1 MB and 3 s with it).
-case " ${GOFLAGS:-} " in *" -trimpath "*) ;; *) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" ;; esac
+case ${GOFLAGS:-} in "" | -trimpath) ;; *) echo "land: ignoring the caller's GOFLAGS ($GOFLAGS): go run and go test read -exec, -run... from it" >&2 ;; esac
+export GOFLAGS=-trimpath
 # A -trimpath binary has no GOROOT of its own (runtime.GOROOT reads $GOROOT), so tests that
 # load the standard library from source (go/importer "source") need it set.
 [ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
@@ -155,7 +156,7 @@ withdraw() {
 case "${1-}" in
 --withdraw)
 	[ $# = 2 ] && [ -n "$2" ] || { echo "usage: scripts/land [BRANCH] | scripts/land --withdraw BRANCH" >&2; exit 2; }
-	withdraw "$2"; exit ;;
+	withdraw "$2"; r=$?; d=$(land_rec_dir) && rm -f "${d%/*}/kaagaz-land-reland/${2//\//_}"; exit $r ;; # its kept place goes too
 -*) echo "usage: scripts/land [BRANCH] | scripts/land --withdraw BRANCH" >&2; exit 2 ;;
 esac
 [ $# -le 1 ] || { echo "usage: scripts/land [BRANCH] | scripts/land --withdraw BRANCH" >&2; exit 2; }
@@ -284,6 +285,15 @@ fi
 # comma-joined ("-" when none), taken from the check's "what failed" block and any
 # "scans: NAME FAIL" line. One append of one line; a failure to write only warns.
 faillog="${KAAGAZ_LAND_LOG:-$common/kaagaz-land-failures.log}"
+# A refused land keeps its place (machinery, 2026-12-13: refused lands requeued at the back). Each refusal
+# (log_failure) writes kaagaz-land-reland/<branch, / as _> in the shared git dir, beside kaagaz-landed:
+# "branch, arrival, refusal time, class". The next land of that branch takes it (a rename: one taker) and,
+# queued within 30 min, keeps that arrival in its own class, unless that is notes after code (class 1
+# after 2: ahead of notes lands it was behind). --withdraw and a landing of B remove it (an overlapping
+# land of B refused meanwhile); a stale one goes at any land.
+# The arrival is land's own, never a LOCK_ARRIVAL from the caller's environment.
+unset LOCK_ARRIVAL
+reland="$common/kaagaz-land-reland" relrec="$common/kaagaz-land-reland/${branch//\//_}"
 failed_names() { # failed_names FILE
 	awk '
 		/^what failed/ { f = 1; next }
@@ -301,6 +311,7 @@ log_failure() { # log_failure KIND [LOGFILE]
 	load=$(uptime 2>/dev/null | sed 's/.*load averages*: *//' | awk '{gsub(",", "", $1); print $1}')
 	line=$(printf '%s\t%s\t%s\t%s\tload=%s\t%s' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" "$branch" "$(git rev-parse --short editor 2>/dev/null)" "${load:-?}" "$names")
 	printf '%s\n' "$line" >>"$faillog" 2>/dev/null || echo "land: warning: could not write the failure log $faillog" >&2
+	[ -z "${LOCK_ARRIVAL:-}" ] || { mkdir -p "$reland" && printf '%s\t%s\t%s\t%s\n' "$branch" "$LOCK_ARRIVAL" "$(date +%s)" "$klass" >"$reland/.w$$" && mv -f "$reland/.w$$" "$relrec"; } 2>/dev/null
 }
 # One line per land run, failed or not, in kaagaz-land-runs.log beside the failure log, so the
 # land rate and wall time are counted rather than guessed (machinery lead, 2026-12-07).
@@ -355,33 +366,33 @@ runs_merge() { # runs_merge A B: A, then B's lines A lacks, in order, each line 
 # or KAAGAZ_LAND_LOG) are neither recorded nor pushed unless KAAGAZ_LANDLOG_PUSH=1 (a test with a
 # local bare origin), nor ever to the public repository (gitenv.sh's kaagaz_public). Known limit: once origin's
 # branch is not an ancestor of the ref (the ref deleted here), every push is refused until it is
-# deleted there.
+# deleted there. logpush SHA (a landing only): the first push also takes SHA, the commit editor was fast-forwarded to, to origin's editor, alone when the log
+# commit cannot be built (no force: a refusal is in the .err file, the log still goes); a busy push lock is then waited for up to 20 s, reaped when stale.
 logpush() {
 	[ -z "${KAAGAZ_LAND_RUNS:-}${KAAGAZ_LAND_LOG:-}" ] || [ "${KAAGAZ_LANDLOG_PUSH:-}" = 1 ] || return 0
 	(
 		for f in $(ls /dev/fd); do [ "$f" -le 2 ] || eval "exec $f>&-"; done 2>/dev/null # no caller's pipe or lock held open
 		cd "$common" || exit 0 # the land's work tree may go as soon as it ends (scripts/tidy --clean)
 		g() { git --git-dir="$common" "$@"; }
-		r=refs/kaagaz/land-log pl=$common/kaagaz-land-log.push n=0 pushed=""
+		r=refs/kaagaz/land-log pl=$common/kaagaz-land-log.push n=0 pushed="" e=${1:-}
 		export GIT_AUTHOR_NAME=kaagaz-land GIT_AUTHOR_EMAIL=land@localhost GIT_COMMITTER_NAME=kaagaz-land GIT_COMMITTER_EMAIL=land@localhost GIT_TERMINAL_PROMPT=0
 		for i in 1 2 3; do
 			old=$(g rev-parse -q --verify $r) || old=""
 			t=$({ [ ! -f "$queuelog" ] || printf '100644 blob %s\tkaagaz-land-queue.log\n' "$(g hash-object -w --no-filters -- "$queuelog")"
-				[ ! -f "$runlog" ] || printf '100644 blob %s\tkaagaz-land-runs.log\n' "$(g hash-object -w --no-filters -- "$runlog")"; } | g mktree) || exit 0
+				[ ! -f "$runlog" ] || printf '100644 blob %s\tkaagaz-land-runs.log\n' "$(g hash-object -w --no-filters -- "$runlog")"; } | g mktree) || break
 			[ "$t" != "$(g rev-parse -q --verify "$old^{tree}")" ] || break
-			c=$(g commit-tree --no-gpg-sign "$t" ${old:+-p "$old"} -m "land log") || exit 0
-			g update-ref -m "land log" $r "$c" "$old" && break
+			c=$(g commit-tree --no-gpg-sign "$t" ${old:+-p "$old"} -m "land log") && g update-ref -m "land log" $r "$c" "$old" && break
 		done
 		u=$(g remote get-url --push --all origin) || exit 0 # after pushurl and insteadOf
-		declare -F kaagaz_public >/dev/null && ! kaagaz_public "$u" || { echo "land: origin pushes to the public repository (or gitenv.sh has no kaagaz_public); land log not pushed" >"$common/kaagaz-land-log.err"; exit 0; }
+		declare -F kaagaz_public >/dev/null && ! kaagaz_public "$u" || { echo "land: origin pushes to the public repository (or gitenv.sh has no kaagaz_public); land log (and editor) not pushed" >"$common/kaagaz-land-log.err"; exit 0; }
 		[ -n "${GIT_SSH_COMMAND:-}" ] || g config core.sshCommand >/dev/null || export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5"
-		find "$pl" -maxdepth 0 -mmin +1 -exec rmdir {} +
+		w=0; while find "$pl" -maxdepth 0 -mmin +1 -exec rmdir {} +; [ -n "$e" ] && [ -d "$pl" ] && [ $((w += 1)) -le 20 ]; do sleep 1; done
 		while [ $n -lt 3 ] && mkdir "$pl"; do
-			while [ $n -lt 3 ] && s=$(g rev-parse -q --verify $r) && [ "$s" != "$pushed" ]; do
-				pushed=$s n=$((n + 1))
+			while [ $n -lt 3 ] && s=$(g rev-parse -q --verify $r || :) && [[ -n $e || ( -n $s && $s != "$pushed" ) ]]; do
+				pushed=$s n=$((n + 1)) es=${e:+$e:refs/heads/editor} e=""
 				perl -e 'my $s = shift; my $p = fork; exit 1 unless defined $p; if (!$p) { setpgrp(0, 0); exec @ARGV; exit 127 }
 					setpgrp($p, $p); $SIG{$_} = sub { kill "KILL", -$p; exit 124 } for qw(ALRM INT TERM HUP); alarm $s; waitpid($p, 0); exit($? >> 8)' \
-					5 git --git-dir="$common" -c core.hooksPath=/dev/null push -q origin "$s:refs/heads/wip/land-log" 2>"$common/kaagaz-land-log.err" || n=3
+					5 git --git-dir="$common" -c core.hooksPath=/dev/null push -q origin ${s:+"$s:refs/heads/wip/land-log"} ${es:+"$es"} 2>"$common/kaagaz-land-log.err" || n=3
 			done
 			rmdir "$pl"
 			[ "$(g rev-parse -q --verify $r)" != "$pushed" ] || break
@@ -415,12 +426,15 @@ trial_clean() { # remove the trial's worktree and directory, if one is set
 	git -C "$top" -c core.hooksPath=/dev/null worktree prune >/dev/null 2>&1
 	trial_dir=""
 }
+# merge=kaagaz-landfirst, land's rebases only: lfmerge, else git's plain merge; % doubled for git.
+lfm="git merge-file"; [ -x "${self%/*}/internal/lfmerge" ] && lfm=$(printf %q "${self%/*}/internal/lfmerge")
+export KAAGAZ_LF_DRIVER="${lfm//[%]/%%} %A %O %B"
 trial_run() { # trial_run EDITOR BRANCHTIP DIR BRANCH: the trial itself, in a bash of its own; exit 10/11/12 when refused
 	local e=$1 b=$2 d=$3 branch=$4 f o
 	export GIT_TERMINAL_PROMPT=0
 	g() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c tag.gpgsign=false -c rerere.enabled=false "$@"; }
 	g worktree add -q --detach "$d/w" "$b" >/dev/null 2>&1 && cd "$d/w" || exit 0
-	if ! g -c merge.kaagaz-landruns.driver=true rebase -q --no-update-refs "$e" >/dev/null 2>&1; then
+	if ! g -c merge.kaagaz-landruns.driver=true -c merge.kaagaz-landfirst.driver="$KAAGAZ_LF_DRIVER" rebase -q --no-update-refs "$e" >/dev/null 2>&1; then
 		f=$(git diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
 		g rebase --abort >/dev/null 2>&1
 		[ -n "$f" ] || exit 0
@@ -574,6 +588,14 @@ wait_lock() {
 trap 'trap "" INT TERM HUP; trial_clean; log_run; lock_unqueue; rec_clean' EXIT # a second signal cannot cut it short
 trap 'exit 130' INT TERM HUP
 . "$top/scripts/internal/lock.sh"
+kept=""
+find "$reland" -type f -mmin +30 -delete 2>/dev/null
+if mv "$relrec" "$reland/.t$$" 2>/dev/null; then
+	IFS=$'\t' read -r rb ra rt rk <"$reland/.t$$"; rm -f "$reland/.t$$"
+	rn=$(date +%s) # a record from the future (a clock set back) is not used
+	[ "$rb" = "$branch" ] && [[ $ra =~ ^[0-9]{19}$ && $rt =~ ^[0-9]+$ ]] && [ $((rn - rt)) -le 1800 ] && [ $rt -le $rn ] && [ ${ra:0:10} -le $rn ] && [ "$rk$klass" != 21 ] &&
+		LOCK_ARRIVAL=$ra kept="; kept arrival from $(date -r "${ra:0:10}" +%Y-%m-%dT%H:%M:%S%z)"
+fi
 lock_queue $klass # once: the re-queue below makes its own ticket before it gives the lock back
 # One "queued" line now, in the queue log beside the run log (kaagaz-land-queue.log; with
 # KAAGAZ_LAND_RUNS, beside that file), so the queue can be read back: lock_runline's seven fields,
@@ -581,7 +603,7 @@ lock_queue $klass # once: the re-queue below makes its own ticket before it give
 # log (its readers take every line there as a run's end) and not in git (a commit at queue time is
 # not made).
 qt=$(date +%s)
-! declare -F lock_runline >/dev/null || KAAGAZ_LAND_RUNS=$queuelog lock_runline queued "class $klass, arrival ${LOCK_ARRIVAL:-?}, pid $$" "$qt" "$qt" # a branch's older lock.sh may lack it
+! declare -F lock_runline >/dev/null || KAAGAZ_LAND_RUNS=$queuelog lock_runline queued "class $klass, arrival ${LOCK_ARRIVAL:-?}, pid $$$kept" "$qt" "$qt" # a branch's older lock.sh may lack it
 logpush
 lf_warn
 wait_lock
@@ -677,7 +699,7 @@ while :; do
 		echo "land: $branch changes notes/land-runs.log, which only land writes; editor untouched: $undo, commit, run again" >&2
 		exit 1
 	}
-	if ! git -c merge.kaagaz-landruns.driver=true rebase -q "$base" >/dev/null 2>&1; then
+	if ! git -c merge.kaagaz-landruns.driver=true -c merge.kaagaz-landfirst.driver="$KAAGAZ_LF_DRIVER" rebase -q "$base" >/dev/null 2>&1; then
 		git rebase --abort >/dev/null 2>&1
 		log_failure conflict
 		echo "land: $branch conflicts with editor ($(short "$base")); your branch is as it was: rebase by hand, then run again" >&2
@@ -824,6 +846,7 @@ echo "land: editor is now $(short editor) ($branch landed)"
 # and the tip that landed. A failure to write it only means the worktree is kept.
 echo "$branch $new" >>"$common/kaagaz-landed" ||
 	echo "land: warning: could not record the landing (scripts/tidy will keep this worktree)" >&2
+[ "$(cut -f1 "$relrec" 2>/dev/null)" != "$branch" ] || rm -f "$relrec" # B landed: no place to keep
 # Housekeeping, never part of the landing (clear the EXIT trap first; a failure here is a warning
 # only). The Go cache cap runs under this land's lock, before it goes (machinery, 2026-12-10: a
 # trim that took the lock after the landing found the next land holding it on a busy day, every
@@ -834,8 +857,9 @@ echo "$branch $new" >>"$common/kaagaz-landed" ||
 # 40 min wait runs without the lock; the 2 h idle floor is what protects that one).
 trap - EXIT
 rec_clean
-{ runs_merge "$rl" "$runlog" >"$runlog.$$" && mv -f "$runlog.$$" "$runlog"; } 2>/dev/null && logpush ||
+{ runs_merge "$rl" "$runlog" >"$runlog.$$" && mv -f "$runlog.$$" "$runlog"; } 2>/dev/null ||
 	{ rm -f "$runlog.$$"; echo "land: warning: could not write the run log $runlog" >&2; }
+logpush "$new" # the landed commit to origin's editor too
 # A tidy that cannot run is a warning (a trim, not a check); one that is not here, and not on editor
 # either (the public tree keeps it out), is one line.
 if [ -x "$top/scripts/tidy" ]; then

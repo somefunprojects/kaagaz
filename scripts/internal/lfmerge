@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# lfmerge OURS BASE THEIRS (git merge-file's order): notes/LAND-FIRST's merge driver (set merge; never
+# conflicts), land's rebase only. Ours' lines in order, less what theirs removed since BASE (a landed
+# name never comes back) and repeated names; a line ours removed stays out. Then theirs' new names in
+# their order; a comment theirs added goes after the line it follows there. Keys as land's lf_names.
+awk 'function k(s) { gsub(/\r/, "", s); sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+FILENAME == ARGV[1] { b[k($0)] = 1; next } FILENAME == ARGV[2] { t[++m] = $0; h[k($0)] = 1; next } { o[++n] = $0 }
+END { for (i = 1; i <= n; i++) { x = k(o[i]); if (x != "" && ((x in b && !(x in h)) || (x !~ /^#/ && x in s))) d[i] = 1; else s[x] = 1 }
+	for (i = 1; i <= m; i++) { x = k(t[i]); if (x == "") continue; if (x in s) a = x; else if (!(x in b) && !(x in w)) { w[x] = 1; if (x ~ /^#/) c[a] = c[a] t[i] "\n"; else e = e t[i] "\n" } }
+	printf "%s", c[""]; delete c[""]; for (i = 1; i <= n; i++) if (!(i in d)) { x = k(o[i]); printf "%s\n%s", o[i], c[x]; delete c[x] } printf "%s", e }' "$2" "$3" "$1" >"$1.lf" && mv "$1.lf" "$1"

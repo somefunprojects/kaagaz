@@ -84,6 +84,36 @@ func TestMenuOpeningClickReleaseOffTheMenu(t *testing.T) {
 	checkOpeningClickKept(t, s, rows, text, sel, scrollY)
 }
 
+// FAILS at 980e4c589: menuEvent closes the menu on any port.ScrollEvent,
+// including a tiny precise trackpad delta (0, 0.5) or zero delta (0, 0),
+// both before and after the opening click's release.
+func TestMenuOpeningClickTinyScroll(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		afterRelease bool
+		delta        port.Point
+	}{
+		{"before_release_small_delta", false, port.Point{X: 0, Y: 0.5}},
+		{"before_release_zero_delta", false, port.Point{X: 0, Y: 0}},
+		{"after_release_small_delta", true, port.Point{X: 0, Y: 0.5}},
+		{"after_release_zero_delta", true, port.Point{X: 0, Y: 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, rows, text, sel, scrollY := openingClickRig(t)
+			w := s.w
+			if tc.afterRelease {
+				w.Event(s.h, port.PointerEvent{Kind: port.PointerRelease, Pos: p, Button: port.ButtonPrimary})
+				s.frame()
+			}
+			w.Event(s.h, port.ScrollEvent{Delta: tc.delta, Pos: p, Precise: true})
+			if !tc.afterRelease {
+				w.Event(s.h, port.PointerEvent{Kind: port.PointerRelease, Pos: p, Button: port.ButtonPrimary})
+			}
+			checkOpeningClickKept(t, s, rows, text, sel, scrollY)
+		})
+	}
+}
+
 // Guard: modifier-only ctrl strokes (KeyNone, ModCtrl) before and after the
 // release keep the opened menu up.
 func TestMenuOpeningClickModifierKey(t *testing.T) {

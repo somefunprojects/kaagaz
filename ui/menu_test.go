@@ -1,8 +1,8 @@
 package ui
 
 // The right-click menu (menu.go): a secondary press on the file's text
-// opens the commands that apply there; a row runs on its release; every
-// other gesture closes it and does nothing else.
+// opens the commands that apply there; a row runs on its release; a wheel
+// does nothing; every other gesture closes it and does nothing else.
 
 import (
 	"slices"
@@ -223,12 +223,14 @@ func TestMenuClosesAndDoesNothingElse(t *testing.T) {
 	}
 
 	open()
-	top := r.w.cur.ed.ScrollY()
+	rows, top := r.menu(), r.w.cur.ed.ScrollY()
 	r.w.Event(r.h, port.ScrollEvent{Pos: r.point("Other"), Delta: port.Point{Y: 300}})
-	same("the wheel", text, caret)
-	if r.w.cur.ed.ScrollY() != top {
-		t.Fatal("the wheel that closed it scrolled")
+	r.frame() // a wheel is taken and does nothing: the menu stays (front 2026-12-13)
+	if !slices.Equal(r.menu(), rows) || r.text() != text || r.caretAt() != caret || r.selected() != "" || r.w.cur.ed.ScrollY() != top {
+		t.Fatalf("the wheel: menu %q, want %q; caret %d, want %d; scroll %v, want %v", r.menu(), rows, r.caretAt(), caret, r.w.cur.ed.ScrollY(), top)
 	}
+	r.w.Event(r.h, port.KeyEvent{Key: port.KeyEscape})
+	same("esc after the wheel", text, caret)
 
 	open()
 	r.typ("a")

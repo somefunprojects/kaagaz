@@ -5,8 +5,9 @@
 # Prints one line, or nothing when the last full PASS is recent. Never fails the caller (always
 # returns 0). The record is the "results" file scripts/fulltier appends to, one line per run:
 #
-#     FULL PASS|FAIL <sha> <iso date> <log path>
+#     FULL PASS|FAIL <sha> <iso date> <log path> [(N known skipped: <names>; alone: ...)]
 #
+# A PASS with known reds skipped (scripts/fulltier-known.txt) is a PASS here; the warning names them.
 # in $KAAGAZ_FULLTIER_DIR (default ~/Library/Caches/kaagaz/fulltier), outside every working tree.
 # "Stale" is either: the last PASS is more than FULLWARN_MAX_DAYS (2) days old, or more than
 # FULLWARN_MAX_LANDINGS (15) landings back on BRANCH_REF (a landing is a commit whose subject
@@ -14,7 +15,7 @@
 # BRANCH_REF cannot be counted; the date test alone applies. Dates are read with BSD date
 # (this machine is a Mac; nothing else lands here).
 fullwarn_line() {
-	local ref=$1 now=${2:-$(date +%s)} dir res line sha when epoch age_days back="" why="" d
+	local ref=$1 now=${2:-$(date +%s)} dir res line sha when epoch age_days back="" why="" d k
 	local max_days=${FULLWARN_MAX_DAYS:-2} max_land=${FULLWARN_MAX_LANDINGS:-15}
 	dir=${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}
 	res=$dir/results
@@ -36,6 +37,7 @@ fullwarn_line() {
 	fi
 	[ -z "$why" ] && return 0
 	d=${when%%T*}
-	echo "land: WARNING: the last full test tier PASS is $why: $d at $sha. Look at $dir/results; ping the front once"
+	k=$(printf '%s' "$line" | sed -n 's/.*(\([0-9]* known skipped: [^;]*\);.*/ (\1)/p') # a PASS with known reds skipped counts; named
+	echo "land: WARNING: the last full test tier PASS is $why: $d at $sha$k. Look at $dir/results; ping the front once"
 	return 0
 }

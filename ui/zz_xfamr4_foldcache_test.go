@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/somefunprojects/kaagaz/review/changeset"
+	"github.com/somefunprojects/kaagaz/review/ledger"
 	"github.com/somefunprojects/kaagaz/review/reviewdoc"
 	"github.com/somefunprojects/kaagaz/text/buffer"
 	"github.com/somefunprojects/kaagaz/text/change"
@@ -249,6 +251,9 @@ func TestZZXfamr4FoldCacheFalseTickOnReadOnlyBadUTF8ModifiedOnDisk(t *testing.T)
 //     the review because SeenHash never changed.
 //  5. StampSure() returns (loadText, onDisk=true, mod=false, format, sure=true),
 //     changedFolded() returns empty, and markMany FALSE-TICKS folded a/a.go.
+//
+// Hunted 2026-12-13: the store's poll on the clean tab clears the away question before it reads
+// the new file: for that one read the tick lands. Skipped by name, see KNOWN-LIMITS.
 func TestZZXfamr4FoldCacheFalseTickAfterMovedDirAndUndo(t *testing.T) {
 	f := newFCOneSnap(t)
 
@@ -271,6 +276,10 @@ func TestZZXfamr4FoldCacheFalseTickAfterMovedDirAndUndo(t *testing.T) {
 	f.s.until("no review load in flight or owed", func() bool {
 		return !f.w.rv.loading && !f.w.rv.again && !f.w.reviewDirty.Load()
 	})
+
+	// What tells a premise race from a real tick at a failure (diag): the
+	// review's load and ledger before the rename, compared there.
+	loads0, ledger0 := f.w.rv.loads, f.w.rv.load
 
 	// Rename folder a/ away and create a new a/a.go with different bytes on disk.
 	aDir := filepath.Join(f.w.cfg.Root, "a")
@@ -301,15 +310,61 @@ func TestZZXfamr4FoldCacheFalseTickAfterMovedDirAndUndo(t *testing.T) {
 	f.s.frame()
 
 	got := f.w.changedFolded()
+	before := f.movedDirDiag(loads0, ledger0, got)
 	for _, it := range f.items {
 		if !got[it.Content] {
 			t.Errorf("with standing away DiskConflict after folder rename + undo, %v counts unchanged", it.Content)
 		}
 	}
+	if len(got) < len(f.items) {
+		t.Logf("diag at changedFolded: %s", before)
+	}
 	f.w.markMany(f.items, "a/a.go")
 	if n := f.ticked(); n > 0 {
 		t.Errorf("FALSE TICK: markMany ticked %d item(s) of folded a/a.go despite away DiskConflict and changed bytes on disk (%q)", n, f.w.Message())
+		t.Logf("diag after markMany: %s", f.movedDirDiag(loads0, ledger0, got))
 	}
+}
+
+// movedDirDiag says, for TestZZXfamr4FoldCacheFalseTickAfterMovedDirAndUndo's
+// failures, whether a review load landed since the items were taken (a
+// premise race) or the tab still holds the old load's text beside a standing
+// away conflict (a real tick): no assertion, only what was seen.
+func (f *fcOneSnap) movedDirDiag(loads0 int, ledger0 *ledger.Ledger, got map[reviewdoc.ContentID]bool) string {
+	w, doc := f.w, f.at.doc
+	text := doc.Buf.Snapshot().Text().String()
+	tabText := "other"
+	switch text {
+	case f.loadText:
+		tabText = "loadText"
+	case f.changed:
+		tabText = "changed"
+	}
+	disk, derr := os.ReadFile(f.aPath)
+	diskText := "other"
+	switch {
+	case derr != nil:
+		diskText = "err " + derr.Error()
+	case string(disk) == f.loadText:
+		diskText = "loadText"
+	case string(disk) == f.changed:
+		diskText = "changed"
+	}
+	inShown := 0
+	if w.rv.shown != nil {
+		for _, it := range f.items {
+			if _, ok := w.rv.shown.Item(it.Content); ok {
+				inShown++
+			}
+		}
+	}
+	sessSame := w.rv.sess != nil && w.rv.sess.Doc().Ledger == ledger0
+	st, why := doc.Status()
+	_, _, mod, _, sure := doc.StampSure()
+	tb := w.tabs["a/a.go"]
+	return fmt.Sprintf("loads %d->%d ledgerSame=%v sessLedgerSame=%v loading=%v again=%v reviewDirty=%v itemsInShown=%d/%d changedFolded=%d tab: same=%v conflict=%v modified=%v status=%v why=%q sure=%v mod=%v text=%s disk=%s",
+		loads0, w.rv.loads, w.rv.load == ledger0, sessSame, w.rv.loading, w.rv.again, w.reviewDirty.Load(), inShown, len(f.items), len(got),
+		tb == f.at, doc.DiskConflict(), doc.Modified(), st, why, sure, mod, tabText, diskText)
 }
 
 // TestZZXfamr4FoldCacheFalseTickAfterSaveAndCloseTabBeforeReload attacks the

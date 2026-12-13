@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,6 +141,8 @@ const clientUsage = `usage:
   --show (search, refs, def)           also show the hits in the editor, as kgz show --refs
                                        (one per line, the first 500); hits outside the
                                        workspace or stale are left out, and counted
+  kgz version                          print which kaagaz build this kgz is, one line:
+                                       kgz VERSION[ (DETAIL)] (needs no editor)
 The editor is found from $KGZ_SOCKET, else the one running for this user;
 with $KGZ_WORKSPACE set, an editor of another workspace is refused.
 Standalone window: kgz [flags] [FILE] (existing regular file in cwd, ., .., or
@@ -148,7 +152,7 @@ Exit codes: 0 ok, 1 editor error (also another protocol version), 2 usage,
 `
 
 var clientCmds = map[string]bool{"open": true, "show": true, "tour": true, "review": true, "comment": true, "resolve": true, "save-all": true, "discard-all": true,
-	"search": true, "refs": true, "def": true}
+	"search": true, "refs": true, "def": true, "version": true}
 
 // handshakeWait bounds dt's wait for the editor's HELLO.
 var handshakeWait = 3 * time.Second
@@ -180,6 +184,13 @@ func runClient(args []string, env clientEnv) int {
 	}
 	if len(rest) > 0 && (rest[0] == "-h" || rest[0] == "--help") {
 		fmt.Fprint(env.stdout, clientUsage)
+		return exitOK
+	}
+	if cmd == "version" { // local: no socket, no editor
+		if len(rest) > 0 {
+			return fail(exitUsage, "takes no arguments\n%s", clientUsage)
+		}
+		fmt.Fprintln(env.stdout, versionLine(debug.ReadBuildInfo()))
 		return exitOK
 	}
 	from := wire.Origin{Session: env.getenv(sock.EnvSession), Program: "kgz " + cmd}
@@ -464,6 +475,35 @@ func runClient(args []string, env clientEnv) int {
 		return fail(exitEditor, "%s", display.Safe(err.Error()))
 	}
 	return exitOK
+}
+
+// versionLine is what kgz version prints: "kgz VERSION[ (DETAIL)]", VERSION that of the
+// module holding kgz's main package (the main module in a checkout, a dependency in a host's
+// build), DETAIL what makes it less than a release: a replace, or the checkout's revision.
+func versionLine(bi *debug.BuildInfo, ok bool) string {
+	if !ok {
+		return "kgz unknown (no build info)"
+	}
+	m, best := &bi.Main, -1 // Go's rule: the longest module path that is bi.Path or holds it
+	for _, d := range append([]*debug.Module{&bi.Main}, bi.Deps...) {
+		if len(d.Path) > best && (bi.Path == d.Path || strings.HasPrefix(bi.Path, d.Path+"/")) {
+			m, best = d, len(d.Path)
+		}
+	}
+	v, set := cmp.Or(strings.TrimPrefix(m.Version, "(devel)"), "devel"), map[string]string{}
+	for _, s := range bi.Settings {
+		set[s.Key] = s.Value
+	}
+	switch rev := set["vcs.revision"]; {
+	case m.Replace != nil:
+		return fmt.Sprintf("kgz %s (replaced: %s)", v, strings.TrimSpace(m.Replace.Path+" "+strings.TrimPrefix(m.Replace.Version, "(devel)")))
+	case m != &bi.Main || rev == "": // a dependency's version, or a build without vcs stamping
+		return "kgz " + v
+	case set["vcs.modified"] == "true":
+		return fmt.Sprintf("kgz %s (rev %.12s, modified)", v, rev)
+	default:
+		return fmt.Sprintf("kgz %s (rev %.12s)", v, rev)
+	}
 }
 
 func note(s string) string {

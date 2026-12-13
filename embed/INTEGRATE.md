@@ -238,9 +238,14 @@ func serve(ed *embed.Editor, agent *exec.Cmd) error {
 }
 ```
 
-- Build `kgz` in the kaagaz checkout (`cd /path/to/kaagaz && go build -o ~/bin/kgz ./cmd/kgz`:
-  `./cmd/kgz` is a directory of the checkout, not of your module) on the machine where the agent
-  runs, and put it on the agent's `PATH`.
+- Build `kgz` from your own module's directory, from exactly the kaagaz your go.mod resolves:
+  `go build -o <out>/kgz github.com/somefunprojects/kaagaz/cmd/kgz` (or in a kaagaz checkout:
+  `go build -o <out>/kgz ./cmd/kgz`), for the machine where the agent runs, and put it on the
+  agent's `PATH`. `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` before that line builds the client
+  alone (no window, no C compiler) for a Linux agent that talks to an editor elsewhere.
+  `kgz version` says which build you have: one line, `kgz VERSION[ (DETAIL)]`, e.g. `kgz v0.1.0`,
+  `kgz v0.1.0 (replaced: ../..)` through a `replace` to a directory, or a checkout's
+  `kgz v0.0.0-…-2b1e5988b0aa (rev 2b1e5988b0aa, modified)`.
 - Without `KGZ_SOCKET`, `kgz` uses the one live socket in its socket directory and refuses when
   there are several ("N editors are running; set KGZ_SOCKET to one of: …").
 - `KGZ_WORKSPACE` is optional; set it only to the id you gave `ServeOptions.Workspace`. A

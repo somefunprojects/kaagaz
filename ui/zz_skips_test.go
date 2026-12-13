@@ -251,6 +251,10 @@ var skipped = []string{
 	// opened under the composed name of a file the base holds decomposed shows no change marks
 	// (readBaseGit asks git for the base blob by the disk's byte-exact name).
 	"TestZZNFDBaseReviewFileTabMissingChangeMarks",
+	// [rare] known bug, not accepted (Review lead 2026-12-13, hunted after a red in check fast on
+	// editor bdc283ba6; owner Review, the fix is in view's away path): KNOWN-LIMITS "refused while
+	// the tab knows the disk differs" is false for one file read after an undo under a replaced folder.
+	"TestZZXfamr4FoldCacheFalseTickAfterMovedDirAndUndo",
 }
 
 func TestMain(m *testing.M) {

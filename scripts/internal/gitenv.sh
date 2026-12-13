@@ -23,4 +23,4 @@ unset _kaagaz_git_k
 # 2026-12-12; origin is the private kaagaz-dev): github.com (any host ending so, any port), then ':'
 # or '/', then somefunprojects/kaagaz, then nothing, ".git" or slashes; any case (GitHub ignores it).
 # Used by scripts/githooks/pre-push and scripts/land's log pusher (it runs with no hooks).
-kaagaz_public() { printf '%s\n' "$@" | grep -Eiq 'github\.com(:[0-9]+)?[:/]+somefunprojects/kaagaz(\.git)?/*$'; }
+kaagaz_public() { printf '%s\n' "$@" | grep -Eiq 'github\.com\.?(:[0-9]+)?[:/]+(\./+)*somefunprojects/+(\./+)*kaagaz(\.git)?(/+\.)*/*$'; } # also "//", "/./" and a host's trailing dot (mach/push-editor round 1)

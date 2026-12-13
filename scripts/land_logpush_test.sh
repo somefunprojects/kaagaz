@@ -4,7 +4,8 @@
 # lock_order sorts a ticket that has waited over 3 h with class 0, by its own arrival.
 #   1 push      a land that lands: origin (a local bare repo) has wip/land-log, whose tree is exactly
 #               the two logs as they are here (its queued line, its landed line); the local ref has
-#               a commit per line, each the parent of the next; no pusher is left running
+#               a commit per line, each the parent of the next; no pusher is left running; origin's
+#               only other ref is editor (land_pusheditor_test.sh)
 #   2 hang      origin's receive-pack hangs: the land ends as fast as with no push at all, the push
 #               is killed within its 5 s (its sleep with it), and the next land's push still gets
 #               through once origin answers again
@@ -67,7 +68,7 @@ CASE=1-push
 	"${O[@]}" show "$tip:kaagaz-land-runs.log" | cmp -s - "$KAAGAZ_LAND_RUNS" || bad "runs log differs"
 	"${O[@]}" show "$tip:kaagaz-land-queue.log" | awk -F'\t' '$3 == "queued" && $4 == "b"' | grep -q . || bad "no queued line pushed"
 	"${O[@]}" show "$tip:kaagaz-land-runs.log" | awk -F'\t' '$3 == "b" && $4 == "landed"' | grep -q . || bad "no landed line pushed"
-	[ "$("${O[@]}" for-each-ref --format='%(refname)' | tr '\n' ' ')" = "refs/heads/wip/land-log " ] || bad "origin has other refs: $("${O[@]}" for-each-ref)"
+	[ "$("${O[@]}" for-each-ref --format='%(refname)' | tr '\n' ' ')" = "refs/heads/editor refs/heads/wip/land-log " ] || bad "origin has other refs: $("${O[@]}" for-each-ref)"
 ) || bad "case crashed"
 
 # 2. origin hangs: the land is not delayed; the push is killed; a later push gets through.

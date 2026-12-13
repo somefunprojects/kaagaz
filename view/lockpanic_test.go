@@ -48,6 +48,16 @@ func TestPanicInMergeLockedSectionLeavesTextSaveable(t *testing.T) {
 	if !fired.Load() {
 		t.Fatal("setup: the merge never reached its locked section")
 	}
+	// The owner is told after the flight ends (flightPanicked closes done,
+	// then calls d.panicked), so WaitSave can return before the report:
+	// wait for it, then check it came once.
+	for deadline := time.Now().Add(5 * time.Second); reported.Load() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the panic was never reported to the document's owner")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // a second report would land here
 	if reported.Load() != 1 {
 		t.Errorf("the panic was reported %d times to the document's owner, want once", reported.Load())
 	}

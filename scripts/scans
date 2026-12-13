@@ -15,7 +15,8 @@
 #              this script from scripts/check (each plants a failing case; fulltier: the land
 #              warning for a stale full tier, and scripts/fulltier with a stand-in check; fulltierboot, btestfull:
 #              the bootstrap runs editor's head only, and btest / check fast wait for a full run;
-#              fulltierkeep: a red run keeps check's whole output and names each failed test in its log)
+#              fulltierkeep: a red run keeps check's whole output and names each failed test in its log;
+#              fulltierknown: scripts/fulltier-known.txt's tests skipped in check full, run alone after)
 #   absent     scripts/internal/absent.sh: in a tree without the scripts kept private (the public
 #              tree), a step whose test needs one is skipped and named on stderr, never passed
 #              silently; so is a test file that is not here (scripts/absent_test.sh)
@@ -70,14 +71,15 @@ has() {
 	return 1
 } 2>&3
 step() { # step NAME CMD...
-	local name=$1 out
+	local name=$1 out src
 	shift
 	if out=$("$@" 2>&1); then
 		printf 'scans: %-9s ok (%s)\n' "$name" "$(printf '%s\n' "$out" | tail -1 | cut -c1-150)"
 		# what the step skipped (lines "absent: ..." from scripts/internal/absent.sh), to stderr, each once
 		printf '%s\n' "$out" | grep '^absent: ' | awk '!s[$0]++' >&2 || :
 	else
-		printf 'scans: %-9s FAIL\n' "$name"
+		src=$? # a step killed or dead before it spoke prints nothing: its exit status says which (137 KILL, 143 TERM)
+		printf 'scans: %-9s FAIL (exit %s)\n' "$name" "$src"
 		printf '%s\n' "$out" | cut -c1-400
 		rc=1
 	fi
@@ -165,7 +167,10 @@ has scripts/land_clockscan_test.sh && step landclock scripts/land_clockscan_test
 has scripts/zz_lf_land_clockscan_test.sh && step landclockrev scripts/zz_lf_land_clockscan_test.sh
 has scripts/check_scans_test.sh && step check scripts/check_scans_test.sh
 has scripts/check_nocache_test.sh && step checknc scripts/check_nocache_test.sh
+for t in scripts/zz_rev3_ftknown_goflags_test.sh scripts/zz_rev2_check_parallel_goflags_test.sh scripts/zz_rev_goflags_land_notes_dropcheck_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_[a-z]*_//')" "$t" </dev/null; done # check's and land's GOFLAGS
 has scripts/land_faillog_test.sh && step landlog scripts/land_faillog_test.sh
+has scripts/land_mergecures_test.sh && step mergecures scripts/land_mergecures_test.sh # LAND-FIRST set merge, list union
+for t in scripts/zz_rev*_mergecures_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed "s/zz_rev[0-9]*_mergecures_/mergecures-/")" "$t"; done
 has scripts/land_runlog_test.sh && step landruns scripts/land_runlog_test.sh
 has scripts/land_runlog_git_test.sh && step landgit scripts/land_runlog_git_test.sh
 # landwt (~10 s): land's warning over 100 worktrees, and its reviewer tests (wtcount-); only when
@@ -250,22 +255,26 @@ step landgitrev landgitrev
 clean=(env -u CHECK_LOCKED -u CHECK_NOLOCK -u CHECK_LOCK_BAIL -u KAAGAZ_CHECK_LOCK -u KAAGAZ_LAND_LOG -u KAAGAZ_LAND_RUNS
 	-u KAAGAZ_LAND_TREE -u LAND_DETACHED -u LAND_FOREGROUND -u LAND_LOCK_POLL -u LOCK -u LOCK_ARRIVAL -u LOCK_TICKET -u LOCK_PROMOTE -u KAAGAZ_LANDLOG_PUSH)
 if [ $noeditor = 1 ] ||
-	! git diff --quiet editor -- scripts/land scripts/internal/ scripts/land_pinned_test.sh "scripts/zz_rev_mech_pinned*" scripts/land_notes_test.sh scripts/land_fairqueue_test.sh "scripts/land_logpush*" "scripts/land_publicurl*" "scripts/zz_rev*_landlog_*" scripts/githooks/pre-push scripts/nextrows "scripts/land_oldcopy*" "scripts/land_firstwait*" scripts/tidy "scripts/runlog_takers*" "scripts/zz_rev*_qtrio_*" \
-		scripts/check scripts/bprobe scripts/fulltier scripts/review-speed scripts/landrate "scripts/zz_rev*_fairq_*" "scripts/runlog_lockers*" "scripts/fulltier_yield*" "scripts/zz_rev*_ftyield_*"; then
+	! git diff --quiet editor -- scripts/land scripts/internal/ scripts/land_pinned_test.sh "scripts/zz_rev_mech_pinned*" scripts/land_notes_test.sh scripts/land_fairqueue_test.sh "scripts/land_logpush*" "scripts/land_pusheditor*" "scripts/land_publicurl*" "scripts/zz_rev*_landlog_*" scripts/githooks/pre-push scripts/nextrows "scripts/land_oldcopy*" "scripts/land_firstwait*" "scripts/land_reland*" "scripts/zz_rev*_reland_*" scripts/tidy "scripts/runlog_takers*" "scripts/zz_rev*_qtrio_*" \
+		scripts/check scripts/bprobe scripts/fulltier scripts/review-speed scripts/landrate "scripts/zz_rev*_fairq_*" "scripts/runlog_lockers*" "scripts/fulltier_yield*" "scripts/zz_rev*_ftyield_*" scripts/btest "scripts/fulltier_hold*"; then
 	has scripts/land_pinned_test.sh && step landpin "${clean[@]}" scripts/land_pinned_test.sh
 	has scripts/land_notes_test.sh && step landnotes "${clean[@]}" scripts/land_notes_test.sh
 	has scripts/land_fairqueue_test.sh && step landqueue "${clean[@]}" scripts/land_fairqueue_test.sh
 	has scripts/land_logpush_test.sh && step landlog "${clean[@]}" scripts/land_logpush_test.sh
 	has scripts/land_publicurl_test.sh && step landpub "${clean[@]}" scripts/land_publicurl_test.sh
+	has scripts/land_pusheditor_test.sh && step landeditor "${clean[@]}" scripts/land_pusheditor_test.sh
 	# Reviewer tests of mach/land-log-push.
-	for t in scripts/zz_rev*_landlog_*_test.sh; do
+	for t in scripts/zz_rev*_landlog_*_test.sh scripts/zz_rev*_pusheditor_*_test.sh; do
 		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_landlog_/landlog-/')" "${clean[@]}" "$t" </dev/null
 	done
 	has scripts/land_oldcopy_test.sh && step landold "${clean[@]}" scripts/land_oldcopy_test.sh
 	has scripts/land_firstwait_test.sh && step landfirst "${clean[@]}" scripts/land_firstwait_test.sh
+	has scripts/land_reland_test.sh && step landreland "${clean[@]}" scripts/land_reland_test.sh
+	for t in scripts/zz_rev*_reland_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_reland_/reland-/')" "${clean[@]}" "$t" </dev/null; done
 	has scripts/runlog_takers_test.sh && step runtakers "${clean[@]}" scripts/runlog_takers_test.sh
 	has scripts/runlog_lockers_test.sh && step runlockers "${clean[@]}" scripts/runlog_lockers_test.sh
 	has scripts/fulltier_yield_test.sh && step ftyield "${clean[@]}" scripts/fulltier_yield_test.sh
+	has scripts/fulltier_hold_test.sh && step fulltierhold "${clean[@]}" scripts/fulltier_hold_test.sh # check full's timeouts, the cap
 	# Reviewer tests of mach/fulltier-yield.
 	for t in scripts/zz_rev*_ftyield_*_test.sh; do
 		has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_ftyield_/ftyield-/')" "${clean[@]}" "$t" </dev/null
@@ -314,6 +323,10 @@ has scripts/fulltier_test.sh && step fulltier scripts/fulltier_test.sh
 has scripts/zz_fulltier_review_test.sh && step fulltierrev scripts/zz_fulltier_review_test.sh
 has scripts/fulltier_boot_test.sh && step fulltierboot scripts/fulltier_boot_test.sh
 has scripts/fulltier_keeplog_test.sh && step fulltierkeep scripts/fulltier_keeplog_test.sh
+has scripts/fulltier_known_test.sh && step fulltierknown scripts/fulltier_known_test.sh
+for t in scripts/zz_rev[23]_ftknown_*_test.sh; do # reviewer tests of fulltier's known reds
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[23]_ftknown_/ftknown-/')" "$t"
+done
 for t in scripts/zz_rev_keeplog_src_untrusted_test.sh scripts/zz_rev_keeplog_symlink_retention_test.sh scripts/zz_rev2_keeplog_guest_test.sh; do # reviewer tests of fulltier's keeplog
 	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev2*_keeplog_/keeplog-/')" "$t"
 done

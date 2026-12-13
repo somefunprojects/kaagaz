@@ -303,5 +303,13 @@ process. It talks to gopls only through `lookup/goplsclient`.
   Round 2 (host lead 2026-12-12): an answer carrying Others (another editor's unsaved text
   opened and closed during the call) is refused "other", as DefinitionAsIs's hits there are
   FedMoved. Cost: no file system, git or gopls work that grows with the tree; the as-is check
-  allocates in memory with the number of Go files (accepted, front 2026-12-12; skipped by
-  name: TestZZHover2CostScalesWithTreeSize).
+  allocated in memory with the number of Go files (accepted, front 2026-12-12) until hover 2a
+  below.
+- **The as-is check compares in place** (hover 2a, t3/hover-asis-remembered, front's form "the
+  folder remembers the snapshot it last sent"): that memory already is `f.sent`, kept by send,
+  applyMarks, unsend, a half-failed send's `resend` and a new gopls (`loaded`); asIs compares
+  snap's Go-relevant files with it (`asSent`, no map built) instead of building one and diffing.
+  No new field: a remembered snapshot pointer would differ after every walk (and need clearing at
+  each of those places). Allocations flat in Go files (3 at 2 files and at 20k; before, 147 at
+  20k); time still reads every Go-relevant entry, twice a hover (6.5 to 9 ms, 2 to 50k files).
+  TestZZHover2CostScalesWithTreeSize passes and is no longer skipped (front's ruling, 2026-12-13).

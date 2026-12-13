@@ -2,6 +2,7 @@ package front
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -218,6 +219,7 @@ func (fk *fake) log() []rec {
 	if err != nil && !os.IsNotExist(err) {
 		fk.t.Fatal(err)
 	}
+	b = b[:bytes.LastIndexByte(b, '\n')+1] // an unterminated tail is a fake mid-append: the next read has it whole
 	var out []rec
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 		if l == "" {
@@ -230,6 +232,14 @@ func (fk *fake) log() []rec {
 		out = append(out, r)
 	}
 	return out
+}
+
+func TestFakeLogDropsUnterminatedTail(t *testing.T) {
+	fk := newFake(t)
+	fk.set("log", `{"pid":1,"method":"start"}`+"\n"+`{"pid":1,"meth`)
+	if got := fk.log(); len(got) != 1 || got[0].Method != "start" {
+		t.Fatalf("log() = %+v, want the one whole record", got)
+	}
 }
 
 func (fk *fake) methods(method string) []rec {

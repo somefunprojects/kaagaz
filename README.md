@@ -91,6 +91,35 @@ Everything above `backend/giosurface` is pure Go with no UI toolkit imports. See
 | `backend/giosurface/` | Gio low-level window, draw ops, text shaping, and IME surface |
 | `cmd/kgz/` | standalone editor and CLI client |
 
+## Standing on the shoulders of giants
+
+kaagaz is written from scratch in Go, and almost none of its ideas are new. It exists because
+these projects exist.
+
+Built on:
+
+- [Gio](https://gioui.org): the window, the GPU drawing and the input, behind one small port.
+- [go-text/typesetting](https://github.com/go-text/typesetting) and
+  [uniseg](https://github.com/rivo/uniseg): text shaping and grapheme rules.
+- [gopls](https://github.com/golang/tools/tree/master/gopls): go to definition, references, rename
+  and hover.
+- [Fyne](https://fyne.io): the host toolkit `embed/fyne` plugs into.
+- git, for every list of what changed.
+
+Learned from (ideas and behaviour; no code was taken):
+
+- [Zed](https://github.com/zed-industries/zed): the sum tree, and how far a native editor can go.
+- [xi-editor](https://github.com/xi-editor/xi-editor): ropes and the "rope science" notes.
+- [CodeMirror 6](https://codemirror.net): state apart from view, transactions, the merge view.
+- [VS Code](https://github.com/microsoft/vscode): the diff heuristics in `review/diffcore` are
+  re-implemented from its descriptions, and it is the bar for how review and search should feel.
+- [Helix](https://github.com/helix-editor/helix), [difftastic](https://github.com/Wilfred/difftastic),
+  [Lapce and Floem](https://github.com/lapce/floem), [gvcode](https://github.com/oligo/gvcode),
+  [Unison](https://github.com/richardwilkes/unison), go-edit, go-glyph and go-gui: read to see how
+  others solved the same problems.
+
+Ported, with its notice kept: the collision check from [sha1dc](https://github.com/cr-marcstevens/sha1collisiondetection) (MIT).
+
 ## Testing
 
 ```sh

@@ -13,7 +13,7 @@ import (
 // the file pane's text opens a short menu of commands that apply there, at
 // the pointer. It is the dropdown (crumbs.go) holding commands: one popup at
 // a time, painted by paintDrop. A row runs on the release of a press on it;
-// every other gesture closes the menu and does nothing else.
+// a wheel does nothing; every other gesture closes it and does nothing else.
 
 // The text view's clipboard commands, run by their keys (menuRun).
 const (
@@ -223,8 +223,8 @@ func (w *Workspace) menuRun(h port.Host, id string) {
 	w.Run(h, id)
 }
 
-// menuEvent is an event before the workspace takes it: any key, a wheel
-// and the window's focus going close the menu, the key and the wheel doing
+// menuEvent is an event before the workspace takes it: any key and the
+// window's focus going close the menu, a wheel is only taken, and each does
 // nothing else. Nothing is held after it: a key's repeats act (front
 // ruling 2026-11-24). True: the event is taken.
 func (w *Workspace) menuEvent(h port.Host, e port.Event) bool {
@@ -235,7 +235,7 @@ func (w *Workspace) menuEvent(h port.Host, e port.Event) bool {
 	if !d.isMenu() {
 		return false
 	}
-	if w.modal != nil {
+	if _, wheel := e.(port.ScrollEvent); w.modal != nil || wheel && w.menuLost(d) { // a lost menu's wheel closes it and scrolls
 		w.closeDrop(h) // the close modal takes the keys and the pointer (R95)
 		return false
 	}
@@ -247,7 +247,6 @@ func (w *Workspace) menuEvent(h port.Host, e port.Event) bool {
 		w.closeDrop(h)
 		return true
 	case port.ScrollEvent:
-		w.closeDrop(h)
 		return true
 	case port.FocusEvent:
 		if !e.Focused {

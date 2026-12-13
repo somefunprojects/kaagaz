@@ -58,15 +58,16 @@
 #     (this script's output) does not count.
 set -u
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
+# GOFLAGS is check's own: -trimpath and -parallel below, nothing else of the caller's (go test reads
+# -run, -exec, -overlay... from GOFLAGS, and no environment variable may turn the gate green).
 # Builds and tests run with -trimpath, so worktrees at different paths share the Go cache
 # (audit manager, 2026-11-26: a second worktree added ~370 MB and 13 s without it, ~1 MB and 3 s with it).
-case " ${GOFLAGS:-} " in *" -trimpath "*) ;; *) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath" ;; esac
 # Each test process runs at most 6 parallel tests (go test's default is GOMAXPROCS, 12 here), beside
 # CHECK_JOBS (6) slots and -p CHECK_P (3) per chain; a caller's own -parallel in GOFLAGS is kept.
 # go vet, go list and go build ignore it. It is one of go test's cached flags: the first run after
 # this line, or after a caller changes it, misses the cache once.
 # goflags_parallel: GOFLAGS read as go splits it (cmd/internal/quoted: entries separated by space,
-# tab, CR or LF; an entry that starts with ' or " runs to the same quote) names -parallel.
+# tab, CR or LF; an entry that starts with ' or " runs to the same quote), for a -parallel.
 goflags_parallel() {
 	local s=${GOFLAGS:-} ws=$' \t\n\r' tok q
 	while :; do
@@ -76,13 +77,16 @@ goflags_parallel() {
 		[\"\']*) q=${s:0:1} s=${s:1}; case $s in *"$q"*) ;; *) return 1 ;; esac; tok=${s%%"$q"*} s=${s#*"$q"} ;;
 		*) tok=${s%%[$ws]*} s=${s:${#tok}} ;;
 		esac
-		case $tok in -parallel=* | --parallel=* | -test.parallel=* | --test.parallel=*) return 0 ;; esac
+		case $tok in -parallel=* | --parallel=* | -test.parallel=* | --test.parallel=*) case ${tok#*=} in "" | *[!0-9]*) ;; *) par=$tok ;; esac ;; esac
 	done
 }
-goflags_parallel || export GOFLAGS="$GOFLAGS -parallel=6"
+par=-parallel=6; goflags_parallel # the caller's last -parallel=DIGITS, if any, in par
+case ${GOFLAGS:-} in "" | -trimpath | "-trimpath $par" | "$par" | "$par -trimpath") ;; *) echo "check: ignoring the caller's GOFLAGS ($GOFLAGS); using -trimpath $par" >&2 ;; esac
+export GOFLAGS="-trimpath $par"
 # A -trimpath binary has no GOROOT of its own (runtime.GOROOT reads $GOROOT), so tests that
 # load the standard library from source (go/importer "source") need it set.
 [ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
+[ "${1:-}" = goenv ] && { shift; exec "$@"; } # scripts/check goenv CMD...: CMD in this go environment (scripts/fulltier)
 tier=${1:-fast}
 shift || true
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -220,7 +224,8 @@ fast)
 	ncrecs=$(nocache_list) || { echo "scripts/check fast: fix scripts/check.nocache (above)" >&2; exit 1; }
 	;;
 full)
-	flags=(-count=1 -timeout 60m)
+	# per test process; lflags for longpkgs (repo dirs: embed's process ran 29-35 min, ui's 25; Machinery, 2026-12-13)
+	flags=(-count=1 -timeout 20m) lflags=(-count=1 -timeout 60m) longpkgs="ui embed"
 	;;
 linux | linux-embed)
 	if [ $part = 1 ]; then
@@ -501,6 +506,7 @@ quarre=""
 if [ -f scripts/check.quarantine ]; then
 	quarre=$(awk '!/^#/ && NF >= 2 {print $2}' scripts/check.quarantine | sort -u | paste -sd'|' -)
 fi
+[ "$tier" = full ] && [ $part = 0 ] && [[ ${CHECK_KNOWN_SKIP:-} =~ ^Test[A-Za-z0-9_]*(\|Test[A-Za-z0-9_]*)*$ ]] && quarre=${quarre:+$quarre|}$CHECK_KNOWN_SKIP # scripts/fulltier's known reds: exact names one package defines
 # Packages that read what Go's test cache does not track (scripts/check.nocache: files outside
 # their module, files a go/git/bash/clang subprocess reads): a cached pass could hide a failure,
 # so the fast tier runs them with -count=1 too, in invocations of their own (a chain runs its
@@ -545,6 +551,8 @@ vets() {
 	done
 }
 
+longof() { # longof I: the import paths of module I's packages in longpkgs (check full) that this run lists
+	local p; for p in ${longpkgs:-}; do case " ${shardpkgs[*]-} " in *" $p "*) continue ;; esac; [ "$(modof "$p")" = "$1" ] && printf '%s\n' "${ulisted[$1]}" | grep -xF "$(ipof "$1" "$p")"; done; return 0; }
 # rests I: what module I runs in the first phase, beside its shards
 rests() {
 	local i=$1 k skip="" s
@@ -556,6 +564,7 @@ rests() {
 		[ "${shardmod[$k]}" = "$i" ] && skip="${skip:+$skip
 }$(ipof "$i" "${shardpkgs[$k]}")"
 	done
+	skip=$(printf '%s\n' "$skip" "$(longof "$i")" | grep . || :) # check full: longpkgs run apart (chain)
 	if [ -z "$skip" ] && [ -z "$(printf '%s\n' "${ulisted[$i]}" | nc)" ]; then echo "${uargs[$i]}"; return; fi
 	printf '%s\n' "${ulisted[$i]}" | grep -vxF "${skip:-//none}"
 }
@@ -631,8 +640,10 @@ chain() {
 			continue
 		fi
 		r=$(rests "$i")
-		[ -n "$r" ] || continue
 		sk=($(skipsof "$i"))
+		l=$(longof "$i") # check full: its own go test, with lflags, beside the rest
+		[ -z "$l" ] || { runin "$i" "$sd/0-$ii-rest-long" "${lflags[@]}" ${sk[@]+"${sk[@]}"} $l & lps="${lps:-} $!"; }
+		[ -n "$r" ] || continue
 		# the nocache ones first, -count=1, in the same job: a chain stays one slot (the cap)
 		rn=$(printf '%s\n' "$r" | nc)
 		[ -n "$rn" ] && runin "$i" "$sd/0-$ii-rest-nocache" "${flags[@]}" -count=1 ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $rn
@@ -640,6 +651,7 @@ chain() {
 		[ -n "$r" ] && anyfail && { notdone "the rest of the tests of ${mdirs[$i]}"; : >"$sd/notdone-$i"; continue; }
 		[ -n "$r" ] && runin "$i" "$sd/0-$ii-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $r
 	done
+	[ -z "${lps:-}" ] || wait $lps
 }
 last=$((${#mdirs[@]} - 1))
 # The cap (fast tier, sharded; Machinery, 2026-12-07). One check alone drove the 12 cores to
@@ -811,6 +823,13 @@ tp2=$(date +%s)
 for i in "${!mdirs[@]}"; do
 	[ -n "${userial[$i]}" ] || continue
 	if anyfail; then notdone "serial tests of ${mdirs[$i]} (scripts/check.serial)"; : >"$sd/notdone-$i"; continue; fi
+	if [ "$tier" = full ]; then # one package a go test, with its own -timeout (lflags for longpkgs)
+		for d in ${userial[$i]}; do
+			ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"; sf=("${flags[@]}"); longof "$i" | grep -qxF "$ip" && sf=("${lflags[@]}")
+			runin "$i" "$sd/3-$(printf %02d "$i")-serial-$((n = ${n:-0} + 1))" "${sf[@]}" -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} "$d"
+		done
+		continue
+	fi
 	sk=()
 	for d in ${userial[$i]}; do # module-relative ("./x", "."): its import path directly, not through relof again
 		ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"

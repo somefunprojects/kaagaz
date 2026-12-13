@@ -232,3 +232,31 @@ scripts/zz_rev_landlog_fd_inherit_test.sh
 scripts/zz_rev_landlog_clean_filter_test.sh
 # sources lock.sh, beside copies of scripts/land (mach/land-log-push round 2)
 scripts/zz_rev2_landlog_promote_snapshot_test.sh
+# copies scripts/land (mach/merge-cures round 1)
+scripts/zz_rev_mergecures_cr_key_mismatch_test.sh
+# copies scripts/land (mach/merge-cures round 1)
+scripts/zz_rev_mergecures_dup_anchor_comment_drop_test.sh
+# copies scripts/land (mach/merge-cures round 1)
+scripts/zz_rev_mergecures_nonexec_driver_false_conflict_test.sh
+# copies scripts/land (mach/merge-cures round 1)
+scripts/zz_rev_mergecures_driver_percent_path_test.sh
+# copies scripts/land (mach/push-editor round 1)
+scripts/zz_rev_pusheditor_public_url_norm_test.sh
+# copies scripts/land (mach/push-editor round 1)
+scripts/zz_rev_pusheditor_unreadable_runlog_test.sh
+# copies scripts/land (mach/push-editor round 1)
+scripts/zz_rev_pusheditor_stalelock_wait_test.sh
+# copies scripts/land (mach/reland-arrival round 1)
+scripts/zz_rev_reland_landed_clears_record_test.sh
+# copies scripts/land (mach/reland-arrival round 1)
+scripts/zz_rev_reland_clock_back_test.sh
+# copies scripts/land (mach/check-goflags round 1)
+scripts/zz_rev_goflags_land_notes_dropcheck_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftknown_alone_env_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftknown_alone_overrun_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_ftknown_bad_date_test.sh
+# runs scripts/fulltier
+scripts/zz_rev3_ftknown_steal_gap_test.sh

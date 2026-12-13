@@ -1,0 +1,3 @@
+# Full-tier known reds: scripts/fulltier skips each in check full and runs it alone after (rules there).
+# <pkg dir> <TestName> | <owner lead> | notes/<file>.md <where it is written> | <date listed>
+embed TestH13CloseStateModel | Save | notes/FLAKES.md "embed TestH13CloseStateModel" | 2026-12-13

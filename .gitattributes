@@ -19,3 +19,8 @@ notes/land-runs.log merge=kaagaz-landruns
 # union can bring a removed line back.
 notes/LEAD-RULINGS.md merge=union
 notes/streams/*-state.md merge=union
+# Set merges of lists two branches edit at once (Machinery, 2026-12-13: 11 of the land conflicts since
+# 12-12). Reviewer tests of private scripts, appended: union (a path both add twice fails absent_test).
+scripts/public-private-tests.txt merge=union
+# Names: scripts/internal/lfmerge in land's rebases (a landed name never returns); elsewhere plain text.
+notes/LAND-FIRST merge=kaagaz-landfirst
