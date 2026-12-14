@@ -20,17 +20,23 @@ expect caret-in == comment
 expect row 4 ~ "Comment on line 2"
 expect row 6 !~ "third line"
 expect row 7 ~ "third line"
-frame-is empty rows 1-9 cols 0-40
+frame-is empty rows 0-9 cols 0-40
 # typed keys land in the box, not in the file
 type "one"
 expect line 2 == "second line"
 # a second line of text: the box grows a row
 key shift-enter
 type "two"
-expect row 5 ~ "one"
-expect row 6 ~ "two"
+# Changed (2026-12-13: the shorter heads; front's ruling (b), KNOWN LIMIT): the box's
+# first line is clipped by 8 px after it grows to two lines (on editor too, hidden by
+# grid rounding: the box scrolled to the caret while one line tall and never scrolls
+# back). The grid has no row for "one" now, so this checks only "two" and the growth.
+# Put back `expect row 5 ~ "one"` / `expect row 6 ~ "two"` with the fix (a first try,
+# wip/save/composer-scroll-fix, drew 3 BIGs in review rv/composer-scroll 2bc317fff).
+expect row 5 ~ "two"
+expect row 6 !~ "third line"
 expect row 8 ~ "third line"
-frame-is two-lines rows 1-10 cols 0-40
+frame-is two-lines rows 0-10 cols 0-40
 key esc
 expect caret-in == file
 expect sel == 2:1

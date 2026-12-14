@@ -1,10 +1,10 @@
-
      mid   low  deep.go
+
     low/
     alpha.go
 
 
 
 -- legend --
-01 fg:dim 5-7  fg:dim 11-13  chevron:left:text2 3  chevron:right:dim 9  chevron:right:dim 14  chevron:right:border 24
+00 fg:dim 5-7  fg:dim 11-13  chevron:left:text2 3  chevron:right:dim 9  chevron:right:dim 14  chevron:right:border 24
 02 bg:curline 25-40

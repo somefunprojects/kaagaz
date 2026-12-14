@@ -8,7 +8,8 @@
 # half), each its own target.
 # Nothing assumes hover: a tap on the gutter shows the button. A still
 # pointer, or one moving along its line, asks for no frame.
-# Rows: the file pane's header is row 1, line N is row N+1; the comment cell is
+# Rows: the file pane's header is row 0 (32 px since 2026-12-13; frames start
+# at row 0 to keep it: positions only), line N is row N+1; the comment cell is
 # x 0-21 px (columns 0-2), the number ends at column 5, the marker column
 # fills column 6, the text starts at column 7.
 size 80 14
@@ -18,7 +19,7 @@ loop notes.txt
 # hover line 3: the button at 3
 move 4:20
 expect button == 3
-frame-is hover rows 1-7 cols 0-30
+frame-is hover rows 0-7 cols 0-30
 # a still pointer asks for no frame; nor does one moving along its line
 move 4:20
 expect asked == false
@@ -66,7 +67,7 @@ expect button == 2
 button drag 6:5
 expect composer == 2-5
 expect caret-in == comment
-frame-is drag rows 1-11 cols 0-30
+frame-is drag rows 0-11 cols 0-30
 key esc
 # and up, from 5 to 3: the same lines either way round
 move 6:20
@@ -90,7 +91,7 @@ expect mark "on the selection" == draft
 key right
 move 4:20
 expect button == 3
-frame-is mark-and-button rows 1-7 cols 0-30
+frame-is mark-and-button rows 0-7 cols 0-30
 # each is hittable: the mark toggles the box, the button comments again
 mark click "on the selection"
 expect box "on the selection" == open

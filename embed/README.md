@@ -621,6 +621,7 @@ does what that IDE's users know, or nothing, so the fold toggles have none there
 | `review.orderDefault` (the review in rank order) | — | — | — |
 | `review.order` (the agent order list in a results tab; the review header's Order button) | — | — | — |
 | `review.openOld` (the item's file as it was at the base, read-only, beside the review) | — | — | — |
+| `review.oldFollow` (a toggle: the old version beside the review follows the change the keys are on; needs two panes) | — | — | — |
 | `review.toFile` (go to the place at the caret in the file) | cmd-alt-G | cmd-alt-G | cmd-alt-G |
 | `review.nextItem` (next review item) | alt-F5 | ctrl-alt-shift-down | alt-F5 |
 | `review.previousItem` (previous review item) | alt-shift-F5 | ctrl-alt-shift-up | alt-shift-F5 |
@@ -749,6 +750,9 @@ Cmd-Option-enter sends, Cmd-Shift-1/2/E act as Cmd-1/2/E).
   error. An `EvOpened` with `ev.Background` set is open in a tab but not shown: something
   asked later was on screen when it landed, or the person typed, pasted or moved to another
   tab since it was called; the strip tells them how to show it (`open.showBackground`).
+  If the file was already in front when a late Open landed, Background is false, the view was
+  not moved to Lines, and the keyboard stays where it is; State().Selection holds the actual
+  selection.
 - **Paths.** `Open`, `Reveal` and `FileChanged` take a workspace-relative path or an
   absolute one under `Root` in any spelling: `Root` as you gave it, or through symlinks.
   Any file of the workspace opens, through your `Store` when you give one; a file that does

@@ -425,10 +425,14 @@ fi
 # runin I FILE ARGS...: go test ARGS in module I, its output in FILE; a failure is
 # marked against module I.
 runin() {
-	local i=$1 f=$2
+	local i=$1 f=$2 rc=0 w=${mdirs[$1]} p=${mpaths[$1]} k=${2##*/}
 	shift 2
-	(cd "${mdirs[$i]}" && go test "$@") >"$f" 2>&1 || echo 1 >"$sd/failed-$i"
+	(cd "${mdirs[$i]}" && go test "$@") >"$f" 2>&1 || rc=$?
+	case $k in 1-*) k=${k#1-*-k}; p=${shardpkgs[10#${k%%-*}]}; w="$p shard ${k#*-}" ;; *) [ "$w" != . ] || w="root module" ;; esac
+	[ $rc -le 128 ] || [ -e "$sd/stop-${id:-}" ] || { printf '%s\tgo test killed (signal %s%s)\n' "$w" $((rc - 128)) "$(memnow)" >"$sd/killed-${f##*/}"; failmark "$f" "$p" "$i" killed; } # killed by a signal, it printed no FAIL line: named, before failed-I (fail fast), unless check stopped this job (stop-ID; id is the queued job's)
+	[ $rc = 0 ] || echo 1 >"$sd/failed-$i"
 }
+memnow() { [ "$(uname -s)" != Darwin ] || memory_pressure 2>/dev/null | tail -1 | sed -n 's/.*: *\([0-9]*%\)$/; memory free \1/p' | tr -d '\n'; ps -Ao rss=,pid=,comm= 2>/dev/null | sort -rn | awk 'NR == 1 { sub(/.*\//, "", $3); printf "; top resident %d MB pid %s %s", $1 / 1024, $2, $3 }'; } # the memory as a kill is seen (macOS's memory_pressure only there)
 # The packages of each module this run tests (fast and full: the list is what lets the serial
 # phase below find its tests; full does not shard).
 ulisted=()
@@ -792,6 +796,7 @@ if [ ${#shardpkgs[@]} -gt 0 ]; then
 		done
 	fi
 	if [ -n "$run" ]; then
+		for id in $run; do : >"$sd/stop-$id"; done # their go test's kill is check's own: not named (runin)
 		stopgroups $(for id in $run; do echo "${jpids[$id]}"; done)
 		for id in $run; do
 			stopmark "$id"
@@ -830,12 +835,14 @@ for i in "${!mdirs[@]}"; do
 		done
 		continue
 	fi
-	sk=()
+	sn="" sc=""
 	for d in ${userial[$i]}; do # module-relative ("./x", "."): its import path directly, not through relof again
 		ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"
-		[ -n "$(printf '%s\n' "$ip" | nc)" ] && sk=(-count=1)
+		if [ -n "$(printf '%s\n' "$ip" | nc)" ]; then sn="$sn $d"; else sc="$sc $d"; fi
 	done
-	runin "$i" "$sd/3-$(printf %02d "$i")-serial" "${flags[@]}" ${sk[@]+"${sk[@]}"} -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} ${userial[$i]}
+	[ -n "$sn" ] && runin "$i" "$sd/3-$(printf %02d "$i")-serial-nocache" "${flags[@]}" -count=1 -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} $sn
+	[ -n "$sc" ] && anyfail && { notdone "the rest of the serial tests of ${mdirs[$i]} (scripts/check.serial)"; : >"$sd/notdone-$i"; continue; }
+	[ -n "$sc" ] && runin "$i" "$sd/3-$(printf %02d "$i")-serial" "${flags[@]}" -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} $sc
 done
 tp3=$(date +%s)
 cat "$sd"/[0-9]-* >"$out" 2>/dev/null
@@ -954,6 +961,7 @@ wanthdr != "" { if (!(wanthdr in hdr)) hdr[wanthdr] = $0; wanthdr = "" }
 }' "$out")
 [ -n "$staticitems" ] && failed="${failed:+$failed
 }$staticitems"
+failed=$(printf '%s\n' "$failed" "$(cat "$sd"/killed-* 2>/dev/null)" | grep .) # a killed go test (runin) after the real failures
 [ -z "$first" ] && [ -n "$staticitems" ] && first=$(printf '%s\n' "$staticitems" | head -8 | tr '\t' ' ')
 nfailed=$(printf '%s' "$failed" | grep -c .)
 fpkgs=$(printf '%s\n' "$failed" | cut -f1 | awk 'NF && !s[$0]++' | tr '\n' ' ')

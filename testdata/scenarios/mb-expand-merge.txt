@@ -20,7 +20,9 @@ expect mb == "file: c.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\t
 # line 10 stays on its row and the lines come in above it, which takes both
 # heads out of view: no edge rows left room for them since piece 9)
 mb-head ↑ 2
-expect mb == "    3\tline 3\n    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11"
+# Changed (2026-12-13: the shorter heads): line 10's row is one higher, so line 3
+# is above the view now (was its top row); positions only
+expect mb == "    4\tline 4\n    5\tline 5\n    6\tline 6\n    7\tline 7\n    8\tline 8\n    9\tline 9\n    10\tline 10\n    11\tline 11"
 # a shrink takes three from a count of nine (it was cut to the file's start)
 mb-reveal 3
 mb-head − 2

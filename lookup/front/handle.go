@@ -125,10 +125,22 @@ func (h *Handle) DefinitionAsIs(ctx context.Context, at lookup.Loc, snap *worksp
 // (Others: DefinitionAsIs's hits there are FedMoved).
 func (h *Handle) Hover(ctx context.Context, at lookup.Loc, snap *workspace.Snapshot) (text string, err error) {
 	defer safego.Catch("lookup/front: Handle.Hover", h.caught(&err))
+	return h.hover(ctx, at, snap, true)
+}
+
+// HoverSend is Hover after sending snap, as Definition does
+// (lookup.HoverSender), but it never starts gopls and refuses "unsaved
+// buffer" while any overlay is open (send).
+func (h *Handle) HoverSend(ctx context.Context, at lookup.Loc, snap *workspace.Snapshot) (text string, err error) {
+	defer safego.Catch("lookup/front: Handle.HoverSend", h.caught(&err))
+	return h.hover(ctx, at, snap, false)
+}
+
+func (h *Handle) hover(ctx context.Context, at lookup.Loc, snap *workspace.Snapshot, asIs bool) (text string, err error) {
 	ans, err := h.fr.queryFor(ctx, h, at, snap, func(cl *goplsclient.Client, ctx context.Context, pos goplsclient.Position) (_ []goplsclient.Location, err error) {
 		text, err = cl.Hover(ctx, pos)
 		return nil, err
-	}, true)
+	}, asIs, !asIs)
 	switch {
 	case err != nil:
 		return "", err
@@ -405,7 +417,7 @@ func (fr *Front) dropOrphan(f *folder) {
 
 // queryFor is query for a handle: refused unless its mode is ModeGopls;
 // the folder asked in is counted as the handle's.
-func (fr *Front) queryFor(ctx context.Context, h *Handle, at lookup.Loc, snap *workspace.Snapshot, call ask, asIs bool) (ans lookup.Answer, err error) {
+func (fr *Front) queryFor(ctx context.Context, h *Handle, at lookup.Loc, snap *workspace.Snapshot, call ask, asIs bool, hover ...bool) (ans lookup.Answer, err error) {
 	// A panic in the question is the lookups service's: it stops (die),
 	// the asker gets ErrDead, the caller's goroutine goes on (R100).
 	defer safego.Catch("lookup/front: a question", func(what string, r any, stack []byte) {
@@ -417,16 +429,17 @@ func (fr *Front) queryFor(ctx context.Context, h *Handle, at lookup.Loc, snap *w
 	if err := h.gate(gen); err != nil {
 		return lookup.Answer{}, err
 	}
-	return fr.query(ctx, at, snap, call, &asker{h: h, gen: gen, asIs: asIs})
+	return fr.query(ctx, at, snap, call, &asker{h: h, gen: gen, asIs: asIs, hover: len(hover) > 0 && hover[0]})
 }
 
 // asker is a question's handle and the stop generation it began at; the
 // front checks it again before it waits or starts (acquire): a mode
 // change, Release or StopNow that came after the question began wins.
 type asker struct {
-	h    *Handle
-	gen  uint64
-	asIs bool // send gopls nothing (Front.asIs)
+	h     *Handle
+	gen   uint64
+	asIs  bool // send gopls nothing (Front.asIs)
+	hover bool // HoverSend: never starts gopls (acquireStep), refuses an overlay (send)
 }
 
 // use counts f as h's (h may be nil: a Front asked directly), only while
@@ -541,6 +554,36 @@ func (h *Handle) Doing() (what string, since time.Time) {
 		}
 	}
 	return what, time.Time{}
+}
+
+// HoverReady is "" while gopls holds h's worktree loaded, has answered
+// there and no overlay is open (its folder's state, not h's last status);
+// else the as-is refusal for that state. A rest walks only once it is ""
+// (lookup.LookupHover). Locks: Front.mu alone (the folder), then f.mu and
+// under it Front.mu, let go, then r.mu: f.mu first as send; never r.mu+Front.mu.
+func (h *Handle) HoverReady() string {
+	defer safego.Catch("lookup/front: Handle.HoverReady", h.caught(nil))
+	var f *folder
+	var st Status
+	withLock(&h.fr.mu, func() { f = h.fr.folders[h.root] })
+	if f != nil {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		withLock(&h.fr.mu, func() { st = f.status })
+	}
+	switch {
+	case !h.feeds():
+		return lookup.ErrIndexOnly.Error()
+	case st == StatusStarting || st == StatusLoading:
+		return "gopls loading"
+	case st != StatusReady || f.live() == nil: // stopped, failed, elsewhere; a closed or dead front
+		return "gopls not running"
+	case f.load.Load() != nil:
+		return "gopls loading"
+	case len(f.ov) > 0: // no didOpen at a load, no answer in an unsaved text (send)
+		return "unsaved buffer"
+	}
+	return ""
 }
 
 // Status is the last status sent ("" before any).

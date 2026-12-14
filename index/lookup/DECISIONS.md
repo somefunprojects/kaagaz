@@ -176,3 +176,19 @@ refresh scales with file count (roughly 10x here would cross the bar).
   ("walked: gopls loading" after gopls's answer): TestZZColdOutsideR2ModuleNamedLikeStdRoot,
   TestZZColdOutsideR2ModuleNamedFmt and the four TestZZColdOutsideNeon* tests; their fixtures' waits
   stay in TestWalkWordSmallColdWaits.
+- **A hover answers only for the text the tab shows** (t3/hover-hash-send, host lead 2026-12-13,
+  front's S1): Request.Seen is the sha256 of the disk bytes the clean tab last read (a Blob).
+  Seen zero: "not the text shown", nothing walked or sent. Leg 1, no walk: held = Last's Blob for
+  the path is Seen, same = Last.Unchanged(path); both: as is; exactly one: "not the text shown";
+  neither (the tab saved or reloaded past the walk): leg 2. Leg 1 says yes or no to leg 2 itself
+  (hover's again flag): yes only for "neither" and for an as-is refusal (a NotAsIs); never read
+  from a refusal's text, never on a plain error or a disk change during its call ("changed since
+  walked", nothing walked). Leg 2 needs Last and a file Last read ("changed since walked"
+  otherwise), asks the Hoverer's HoverReady first (a non-empty word, such as "gopls loading" or
+  "unsaved buffer": refused with it, no walk, no send), walks once (a cancel during the walk sends
+  nothing), and refuses
+  "not the text shown" before any send when the walk's Blob is not Seen; else HoverSend on that
+  walk, once. No name check: the hash ties the answer to the text. The send and its call run on a
+  context a cancel does not cut (within wire.DefaultBudget); the answer is dropped. Limits: with
+  Last nil a hover never walks; a hover's call may keep gopls up to the budget after lookups are
+  turned off or the editor is released.

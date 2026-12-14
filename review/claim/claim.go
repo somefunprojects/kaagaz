@@ -88,6 +88,16 @@ func WithdrawnReload(key string) string {
 	return "WITHDRAWN (" + ChangedReload(key) + "): reflects state when loaded"
 }
 
+// Unsaved heads a review text read from disk while open files hold text
+// that is not saved: names (safe, sorted), the first five by name.
+func Unsaved(names []string) string {
+	list := strings.Join(names[:min(len(names), 5)], ", ")
+	if len(names) > 5 {
+		list += " and " + strconv.Itoa(len(names)-5) + " more"
+	}
+	return "UNSAVED (edits in " + list + " are not in this answer): reflects what is saved on disk"
+}
+
 // The pane's plain words and short status lines; in full behind More (R77).
 const (
 	More             = "More"

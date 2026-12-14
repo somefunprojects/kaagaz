@@ -35,7 +35,7 @@ expect row 6 ~ "third line"
 expect box-text first == "you · draft\n  first"
 # the caret did not go anywhere
 expect sel == 4:1
-frame-is open rows 1-9 cols 0-54
+frame-is open rows 0-9 cols 0-54
 # and closes it
 mark click first
 expect box first == closed

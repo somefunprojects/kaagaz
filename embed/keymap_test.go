@@ -113,7 +113,7 @@ func TestHostKeymapCaptureAndRun(t *testing.T) {
 	}
 
 	// changed (job B, R86; tabs-d: "Turn the split" has none either): the fold toggles have no key in a preset
-	if u := r.ed.Unbound(); !slices.Equal(u, []string{CmdSend, CmdFilePane, ui.CmdSplitTurn, ui.CmdFoldItem, ui.CmdFoldReviewed, ui.CmdFoldFile, ui.CmdUnfoldFile, ui.CmdShowGenerated, ui.CmdHideGenerated, ui.CmdShowTests, ui.CmdHideTests, ui.CmdShowBinary, ui.CmdHideBinary, ui.CmdOrderByCalls, ui.CmdOrderDefault, ui.CmdReviewOrder, ui.CmdOpenOld, CmdAllow, ui.CmdToggleRemoved, ui.CmdToggleTabMarks}) {
+	if u := r.ed.Unbound(); !slices.Equal(u, []string{CmdSend, CmdFilePane, ui.CmdSplitTurn, ui.CmdFoldItem, ui.CmdFoldReviewed, ui.CmdFoldFile, ui.CmdUnfoldFile, ui.CmdShowGenerated, ui.CmdHideGenerated, ui.CmdShowTests, ui.CmdHideTests, ui.CmdShowBinary, ui.CmdHideBinary, ui.CmdOrderByCalls, ui.CmdOrderDefault, ui.CmdReviewOrder, ui.CmdOpenOld, ui.CmdOldFollow, CmdAllow, ui.CmdToggleRemoved, ui.CmdToggleTabMarks}) {
 		t.Errorf("Unbound %v, want batch.send (unbound), the fold toggles (none in a preset) and agent.allow (ctrl-alt-Y kept by the host)", u)
 	}
 	if k := keysOf(r.ed.Commands(), CmdComment); !slices.Equal(k, []string{"cmd-shift-M"}) {
@@ -182,8 +182,8 @@ func TestKeymapPresetAndErrors(t *testing.T) {
 		// changed (job B, R86; tabs-d: "Turn the split" has none either): the fold toggles, which a preset gives no key; JetBrains'
 		// follow-elsewhere gave cmd-alt-B to implementations
 		unbound := map[Preset][]string{
-			PresetVSCode:    {CmdFilePane, ui.CmdSplitTurn, ui.CmdFoldItem, ui.CmdFoldReviewed, ui.CmdFoldFile, ui.CmdUnfoldFile, ui.CmdShowGenerated, ui.CmdHideGenerated, ui.CmdShowTests, ui.CmdHideTests, ui.CmdShowBinary, ui.CmdHideBinary, ui.CmdOrderByCalls, ui.CmdOrderDefault, ui.CmdReviewOrder, ui.CmdOpenOld, ui.CmdToggleRemoved, ui.CmdToggleTabMarks}, // R114: VS Code's file fold is on cmd-K
-			PresetJetBrains: {CmdFilePane, ui.CmdSplitTurn, ui.CmdFoldItem, ui.CmdFoldReviewed, ui.CmdShowGenerated, ui.CmdHideGenerated, ui.CmdShowTests, ui.CmdHideTests, ui.CmdShowBinary, ui.CmdHideBinary, ui.CmdOrderByCalls, ui.CmdOrderDefault, ui.CmdReviewOrder, ui.CmdOpenOld, CmdTabReopen, ui.CmdToggleRemoved, ui.CmdToggleTabMarks},                     // keys-nav: JetBrains has no reopen key; // follow elsewhere: alt-shift-enter (the R86 table)
+			PresetVSCode:    {CmdFilePane, ui.CmdSplitTurn, ui.CmdFoldItem, ui.CmdFoldReviewed, ui.CmdFoldFile, ui.CmdUnfoldFile, ui.CmdShowGenerated, ui.CmdHideGenerated, ui.CmdShowTests, ui.CmdHideTests, ui.CmdShowBinary, ui.CmdHideBinary, ui.CmdOrderByCalls, ui.CmdOrderDefault, ui.CmdReviewOrder, ui.CmdOpenOld, ui.CmdOldFollow, ui.CmdToggleRemoved, ui.CmdToggleTabMarks}, // R114: VS Code's file fold is on cmd-K
+			PresetJetBrains: {CmdFilePane, ui.CmdSplitTurn, ui.CmdFoldItem, ui.CmdFoldReviewed, ui.CmdShowGenerated, ui.CmdHideGenerated, ui.CmdShowTests, ui.CmdHideTests, ui.CmdShowBinary, ui.CmdHideBinary, ui.CmdOrderByCalls, ui.CmdOrderDefault, ui.CmdReviewOrder, ui.CmdOpenOld, ui.CmdOldFollow, CmdTabReopen, ui.CmdToggleRemoved, ui.CmdToggleTabMarks},                     // keys-nav: JetBrains has no reopen key; // follow elsewhere: alt-shift-enter (the R86 table)
 		}[p]
 		if u := ed.Unbound(); !slices.Equal(u, unbound) {
 			t.Errorf("%v under the harness keys: unbound %v", p, u)

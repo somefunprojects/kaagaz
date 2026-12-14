@@ -548,7 +548,7 @@ func gitRefuses(id string) bool {
 	switch id {
 	case CmdComment, CmdCommentBox, CmdCommentEdit, CmdMarkReviewed,
 		CmdFoldItem, CmdFoldReviewed, CmdFoldClose, CmdFoldOpen, CmdFoldCloseAll, CmdFoldOpenAll, CmdFoldFile, CmdUnfoldFile,
-		CmdItemToFile, CmdItemNext, CmdItemPrevious, CmdCallNext, CmdCallPrevious, CmdOpenOld:
+		CmdItemToFile, CmdItemNext, CmdItemPrevious, CmdCallNext, CmdCallPrevious, CmdOpenOld, CmdOldFollow:
 		return true
 	}
 	return false

@@ -1,39 +1,39 @@
-                                                              Review ×    Results ×
-     ws   b.go            Ln 30, Col 1   agent: idle    ?
+     ws   b.go            Ln 30, Col 1   agent: idle    ?     Review ×    Results ×
+
      7   line 7                                                Results                 1 excerpts · 1 files live    ?
-     8   line 8
-     9   line 9                                                 18 line 18
-    10   line 10                                                19 line 19
-    11   line 11                                                20 line 20
-    12   line 12                                                21 line 21
-    13   line 13                                                22 line 22
-    14   line 14                                                23 line 23
-    15   line 15                                                24 line 24
-    16   line 16                                                25 line 25
-    17   line 17                                                26 line 26
-    18   line 18                                                27 line 27
-    19   line 19                                                28 line 28
-    20   line 20                                                29 line 29
-    21   line 21                                                30 line 30
-    22   line 22                                                31 line 31
-    23   line 23                                                32 line 32
-    24   line 24                                                33 line 33
-    25   line 25                                                34 line 34
-    26   line 26                                                35 line 35
-    27   line 27                                                36 line 36
-    28   line 28                                                37 line 37
-    29   line 29                                                38 line 38
-    30   line 30                                                39 line 39
-    31   line 31                                                40 line 40
-    32   line 32                                                41
+     8   line 8                                                 18 line 18
+     9   line 9                                                 19 line 19
+    10   line 10                                                20 line 20
+    11   line 11                                                21 line 21
+    12   line 12                                                22 line 22
+    13   line 13                                                23 line 23
+    14   line 14                                                24 line 24
+    15   line 15                                                25 line 25
+    16   line 16                                                26 line 26
+    17   line 17                                                27 line 27
+    18   line 18                                                28 line 28
+    19   line 19                                                29 line 29
+    20   line 20                                                30 line 30
+    21   line 21                                                31 line 31
+    22   line 22                                                32 line 32
+    23   line 23                                                33 line 33
+    24   line 24                                                34 line 34
+    25   line 25                                                35 line 35
+    26   line 26                                                36 line 36
+    27   line 27                                                37 line 37
+    28   line 28                                                38 line 38
+    29   line 29                                                39 line 39
+    30   line 30                                                40 line 40
+    31   line 31                                                41
+    32   line 32
     33   line 33
    ctrl-minus back   cmd-K comment on this line   cmd-S save  cmd-alt-\  other side                        b.go whole
 -- legend --
-00 fg:dim 69  fg:dim 82  under:accent 72-84
-01 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56
+00 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  fg:dim 69  fg:dim 82  under:accent 72-84  chevron:right:border 15  keycap:border 55-56
+01 chevron:left:border 3  chevron:right:dim 8
 02 fg:dim 87-111  keycap:border 115-116
-15 scroll:thumb:pill 59
-16 bg:curline 67-119  caret:accent 67  bar:bad 67
-21 tick-caret:square:accent 59  scroll:thumb:pill 119
+14 scroll:thumb:pill 59
+15 bg:curline 67-119  caret:accent 67  bar:bad 67
+20 tick-caret:square:accent 59  scroll:thumb:pill 119
 25 bg:curline 9-59
 29 fg:dim 14-17  fg:dim 27-46  fg:dim 56-59  fg:dim 73-82  fg:warn 107-116

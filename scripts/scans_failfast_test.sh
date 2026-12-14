@@ -5,6 +5,7 @@
 # chain_attribution test is never run; a failing one fails scans. A stand-in go and
 # scripts/check keep the other steps of scans quick.
 set -eu
+unset SCANS_ALL SCANS_NOW
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
 T=$(mktemp -d)
@@ -35,9 +36,10 @@ git add . && git commit -q -m base
 
 scans() { rc=0; rm -f "$T/ran"; out=$(CHECK_LOCKED=1 LAND_DETACHED=1 scripts/scans </dev/null 2>&1) || rc=$?; }
 
-# 1. scripts/check and the tests as on editor: skipped, nothing run.
+# 1. scripts/check and the tests as on editor (with a current daily stamp): skipped, nothing run.
+date +%Y-%m-%d >"$T/r/.git/kaagaz-scans-all.stamp"
 scans
-grep -q '^scans: failfast  skipped' <<<"$out" || fail "1: no skipped line: $out"
+grep -q '^scans: shell self-tests skipped' <<<"$out" || fail "1: no skipped line: $out"
 [ ! -f "$T/ran" ] || fail "1: a test ran with scripts/check as on editor: $(cat "$T/ran")"
 
 # 2. scripts/check edited (not committed): each test runs once, chain_attribution never, without

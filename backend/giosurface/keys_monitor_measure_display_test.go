@@ -99,6 +99,8 @@ func TestDisplayKeyMonitorMeasure(t *testing.T) {
 	// window only when its view is freed, and the next window waits for it.
 	var win uintptr
 	switch h := os.Getenv("KM_HOST"); h {
+	case "":
+		t.Skip("a measurement run by hand (KM_HOST standalone or embedded); embedded in the guest, rows 14 and 15 say the first press never reached the monitor; ruled skip, scripts/check.ruled-skips")
 	case "standalone":
 		pa := &krProbe{dprobe: newProbe("A")}
 		go func() { _ = Run(pa, Options{Title: "key monitor measure", Width: 700, Height: 500}) }()

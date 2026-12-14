@@ -402,6 +402,18 @@ func (g *scrollGrip) setNear(near bool) bool {
 // text.
 func (e *Editor) hasLane() bool { return !e.embedded && !e.NoGutter && !e.noLane && e.shaper != nil }
 
+// TextSpan is the text area's horizontal extent in view coordinates, as the
+// latest layout sized it: from the gutter's right edge to the view's right
+// edge, short of the scrollbar's zone when the editor has a lane. A box
+// painted over the text (the hover's) stays inside it.
+func (e *Editor) TextSpan() (left, right float32) {
+	right = e.size.X
+	if e.hasLane() {
+		right -= laneZone(&e.Theme)
+	}
+	return e.gutterW(), right
+}
+
 // InLane reports whether a press at p (view coordinates) is the
 // scrollbar's: within laneZone of the right edge, above the status strip.
 // Such a press never reaches the text (a pane routes it here first).

@@ -17,17 +17,18 @@ import (
 
 func TestZZHover3LeadingSlashErrorProducesEmptyWhy(t *testing.T) {
 	_, ws := newHoverTestRepo(t)
-	if _, err := ws.Refresh(context.Background()); err != nil {
+	snap, err := ws.Refresh(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
 	svc := New(ws, errHoverer{err: errors.New("/Users/alice/repo/a.go: permission denied")}).(Hovers)
 
-	text, why, err := svc.LookupHover(context.Background(), Request{Pos: &Pos{Path: "a.go", Line: 3, Col: 6}})
+	text, why, err := svc.LookupHover(context.Background(), Request{Pos: &Pos{Path: "a.go", Line: 3, Col: 6}, Seen: snap.Files["a.go"]})
 	if err != nil || text != "" {
 		t.Fatalf("unexpected text=%q err=%v", text, err)
 	}
-	if why == "" {
-		t.Fatalf("SMALL (empty why): LookupHover returned empty why on leading-separator error; want non-empty reason")
+	if why == "" || why == "not the text shown" || why == "changed since walked" {
+		t.Fatalf("SMALL (empty why): LookupHover returned why=%q on leading-separator error; want non-empty error reason", why)
 	}
 }
 

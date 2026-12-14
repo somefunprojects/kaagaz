@@ -76,9 +76,9 @@ func (l Theme) ListStyle() ListStyle {
 		Bg: l.Canvas, Rule: l.Hairline,
 		LaneBg: 0, FileBg: l.Tints.Heading, ItemBg: Over(WithAlpha(Over(l.Tints.Heading, l.Canvas), itemHeadSurface), l.Canvas), NoticeBg: 0, BannerBg: l.Tints.Notice,
 		LaneH: Px(sp.LaneHead), FileH: Px(sp.ItemHead), ItemH: Px(sp.ItemHead), NoticeH: Px(sp.NoticeRow), BannerH: Px(sp.Banner),
-		LaneGap: Px(sp.LaneGap), FileGap: Px(sp.ItemGap), ItemGap: Px(int(sp.Gap*2/3 + 0.5)), // above an item's band: a third under Gap (the owner's ask), whole px
+		LaneGap: Px(sp.LaneGap), FileGap: Px(sp.ItemGap), ItemGap: Px(sp.ItemGap),
 		PadX: Px(sp.Side), CellGap: Px(sp.Gap), MarkGap: Px(sp.Unit),
-		LaneFont: l.UI(StepHead, 600), PathFont: l.UI(StepUI, 600), PlaceFont: l.UI(StepUI, 400),
+		LaneFont: l.UI(StepUI, 600), PathFont: l.UI(StepUI, 600), PlaceFont: l.UI(StepUI, 400),
 		NoteFont: l.UI(StepSmall, 400), CountFont: l.UI(StepSmall, 600), CodeFont: l.Code, WordsFont: func() port.FontSpec { f := l.UI(StepUI, 400); f.Size = l.Code.Size; return f }(),
 		Text: l.Text, Dim: l.Secondary, Title: l.Text, Added: l.Added, Removed: l.Removed, BannerText: l.Text,
 		ReasonFont: l.UI(StepSmall, 400), ReasonText: l.Secondary, SuspicionText: l.Text,

@@ -1,14 +1,14 @@
-                                                              Review ×    Results ×
-     ws   b.go  ●                       +2   Review     ?
+     ws   b.go  ●                       +2   Review     ?     Review ×    Results ×
+
      1   line 1                                                Results                 1 excerpts · 1 files live    ?
      2   added by disk
      3   line 2                                                b.go lines 3-6                              ↑ ↓ − zoom
-     4   line 3
-     5   typed line 4                                            4 line 3
-     6   new                                                     5 typed line 4
-     7   line 5 by disk                                          6 new
-     8   line 6                                                  7 line 5 by disk
-     9   line 7                                                  8 line 6
+     4   line 3                                                  4 line 3
+     5   typed line 4                                            5 typed line 4
+     6   new                                                     6 new
+     7   line 5 by disk                                          7 line 5 by disk
+     8   line 6                                                  8 line 6
+     9   line 7
     10   line 8
     11
 
@@ -21,14 +21,13 @@
 
    cmd-alt-shift-enter open full file   ctrl-alt-up / ctrl-alt-down more lines   cmd-S save               agent: idle
 -- legend --
-00 fg:dim 69  fg:dim 82  under:accent 72-84
-01 fg:dim 5-6  fg:dim 40-41  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 18  keycap:border 45-51  keycap:border 55-56
+00 fg:dim 5-6  fg:dim 40-41  fg:dim 69  fg:dim 82  under:accent 72-84  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 18  keycap:border 45-51  keycap:border 55-56
 02 bg:curline 9-59  fg:dim 87-111  keycap:border 115-116
 03 bg:add 9-59  bar:ok 6
 04 bg:title 60-119  chevron:down:text2 61-62
-05 bg:title 60-119
-06 bg:add 9-59  bar:ok 6  change:triangle-right:bad 6  expand:above:dim 60
-07 bg:add 9-59  bar:ok 6
-08 bg:add 9-59  bg:curline 67-119  caret:accent 70  bar:ok 6
-10 expand:below:dim 60
+05 expand:above:dim 60
+06 bg:add 9-59  bar:ok 6  change:triangle-right:bad 6
+07 bg:add 9-59  bg:curline 67-119  caret:accent 70  bar:ok 6
+08 bg:add 9-59  bar:ok 6
+09 expand:below:dim 60
 21 fg:dim 23-36  fg:dim 68-77  fg:dim 87-90  fg:dim 106-116

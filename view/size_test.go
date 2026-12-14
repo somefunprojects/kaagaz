@@ -35,7 +35,7 @@ func TestEveryLengthScalesWithTheSize(t *testing.T) {
 
 func TestRoomFollowsTheLargerFace(t *testing.T) {
 	th := Theme{Code: port.FontSpec{Size: 12}, Interface: port.FontSpec{Size: 26}}.Resolve()
-	if th.Space.ItemHead != 64 || th.Space.KeyStrip != 52 {
+	if th.Space.ItemHead != 46 || th.Space.KeyStrip != 52 {
 		t.Fatalf("a 26 px interface in rows of %v and %v", th.Space.ItemHead, th.Space.KeyStrip)
 	}
 	if h := th.RowHeight(th.Code); h != 18 {

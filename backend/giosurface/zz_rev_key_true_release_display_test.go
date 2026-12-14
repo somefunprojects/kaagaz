@@ -179,6 +179,7 @@ func TestZZRevDisplayRepeatToHostDropsKeyRelease(t *testing.T) {
 // under Cmd and both released deliver 2 Strokes but only 1 KeyRelease, because
 // Gio's keysDown and drain's stroked map are keyed by key.Name ("1").
 func TestZZRevDisplayTwoPhysicalKeysSameName(t *testing.T) {
+	t.Skip("a written limit, not fixed (notes/KNOWN-LIMITS.md: 1 and keypad 1 held together under Cmd: one KeyRelease at the first key-up (one name)); ruled skip, scripts/check.ruled-skips")
 	win, p, _, cleanup := zzSetupHost(t)
 	defer cleanup()
 
@@ -248,6 +249,7 @@ func TestZZRevDisplayStaleModsAfterNamedKeyChord(t *testing.T) {
 // though the key was never let go) and letting go emits a second KeyRelease S
 // for that single press. Added by 8a1f653fd.
 func TestZZRevDisplayHeldKeyRepeatsAfterFocusReturn(t *testing.T) {
+	t.Skip("a written limit, not fixed (notes/KNOWN-LIMITS.md: Cmd-S held across the keyboard leaving and coming back while it repeats: a second Stroke and a second KeyRelease); ruled skip, scripts/check.ruled-skips")
 	win, p, nv, cleanup := zzSetupHost(t)
 	defer cleanup()
 

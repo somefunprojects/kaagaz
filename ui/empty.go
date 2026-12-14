@@ -177,7 +177,7 @@ func (w *Workspace) emptyCmd(id string) bool {
 		CmdNavBack, CmdNavForward, CmdMbEnter,
 		CmdTabClose, CmdTabNext, CmdTabPrevious,
 		CmdMarkReviewed, CmdFoldItem, CmdFoldReviewed, CmdFoldClose, CmdFoldOpen, CmdFoldCloseAll, CmdFoldOpenAll, CmdFoldFile, CmdUnfoldFile,
-		CmdItemToFile, CmdItemNext, CmdItemPrevious, CmdCallNext, CmdCallPrevious, CmdOpenOld,
+		CmdItemToFile, CmdItemNext, CmdItemPrevious, CmdCallNext, CmdCallPrevious, CmdOpenOld, CmdOldFollow,
 		CmdShowGenerated, CmdHideGenerated, CmdShowTests, CmdHideTests, CmdShowBinary, CmdHideBinary, CmdOrderByCalls, CmdOrderDefault,
 		CmdExcerptAbove, CmdExcerptBelow, CmdExcerptShrink, CmdExcerptZoom:
 		return false

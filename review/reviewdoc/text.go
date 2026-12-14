@@ -201,6 +201,9 @@ func (it *Item) headLines() []Line {
 		t += "  {" + escape(strings.Join(it.Header.Labels, ", ")) + "}"
 	}
 	out = append(out, plain(LineTitle, t))
+	if it.ChangedNow {
+		out = append(out, plain(LineLapsed, "    "+claim.ChangedShort))
+	}
 	if len(it.Tags) > 0 {
 		out = append(out, plain(LineNote, "    tags: "+strings.Join(it.Tags, ", ")))
 	}
@@ -494,6 +497,37 @@ func appendHex(out []Line, kind LineKind, ei, pi int, b []byte) []Line {
 		n := min(display.HexWidth, len(b)-off)
 		out = append(out, Line{Kind: kind, Text: sign + display.HexLine(off, b[off:off+n]), Excerpt: ei, Part: pi,
 			Off: off, Len: n, BaseOff: -1, TargetOff: -1, Prefix: len(sign), Hex: true})
+	}
+	return out
+}
+
+// LapsedNow is rows with each Reviewed item of ids written as the review
+// pane shows it while its open tab is not what the load read: "[!]",
+// "changed since loaded" under its title, and out of its section's
+// reviewed count. rows and their items are not changed. O(rows).
+// It is written for the rows the ui lays out: a collapsed item's Placeholder
+// is left as it is, only the header just above an item is counted down (a
+// section split in two runs keeps the other header's count), and an item
+// shown twice is counted out twice.
+func LapsedNow(rows []Row, ids []ContentID) []Row {
+	out, head := slices.Clone(rows), -1
+	for i, r := range out {
+		switch r := r.(type) {
+		case *SectionHeader:
+			head = i
+		case *ItemRow:
+			if r.Item.State != Reviewed || !slices.Contains(ids, r.Item.Content) {
+				continue
+			}
+			it := *r.Item
+			it.State, it.ChangedNow = Lapsed, true
+			out[i] = &ItemRow{Item: &it}
+			if head >= 0 && out[head].(*SectionHeader).Section == it.Section() {
+				h := *out[head].(*SectionHeader)
+				h.Reviewed--
+				out[head] = &h
+			}
+		}
 	}
 	return out
 }

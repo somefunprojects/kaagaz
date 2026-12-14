@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# scripts/guards: runs each repo-wide guard (a test that scans the repo's own files) named in scripts/guards.txt,
+# through scripts/btest, from the package's own module. Run it on the branch as it will land, rebased on editor:
+# a guard can fail only on a branch's new files. No chunking: a package over btest's max (20) is refused, a FAIL.
+set -u; unset CDPATH # every cd here is literal
+here=$(cd -- "$(dirname -- "$0")" && pwd) && cd "$here/.." || exit 2
+[ $# = 0 ] || { echo "usage: scripts/guards  (on the branch rebased on editor; the list: scripts/guards.txt)" >&2; exit 2; }
+[ -f "$here/guards.txt" ] || { echo "guards: FAIL: no $here/guards.txt"; exit 1; }
+t0=$(date +%s) rc=0 n=0
+while IFS=$' \t\r' read -ra w || [ ${#w[@]} -gt 0 ]; do # an array: a listed name is never globbed; \r is a separator
+	pkg=${w[0]:-}
+	case $pkg in '' | '#'*) continue ;; esac
+	[[ $pkg != /* && $pkg != *..* && ${#w[@]} -gt 1 ]] || { echo "guards: $pkg FAIL (no names, or not a path inside the repo)"; rc=1; continue; }
+	m=$pkg; while [ "$m" != . ] && [ ! -f "$m/go.mod" ]; do m=$(dirname "$m"); done
+	[ "$m" = . ] && p=./$pkg || p=.${pkg#"$m"}
+	f=$(cd "$m" && go list -e -f '{{join .TestGoFiles " "}} {{join .XTestGoFiles " "}}' "$p" 2>/dev/null </dev/null) # the files Go builds
+	miss=$(for t in "${w[@]:1}"; do [[ $t =~ ^Test[A-Za-z0-9_]*$ ]] && (cd "$pkg" && grep -qE "^func $t\(" $f /dev/null) || printf ' %s' "$t"; done)
+	[ -z "$miss" ] || { echo "guards: $pkg missing (or not a plain Test name, or in no file Go builds):$miss"; rc=1; continue; }
+	if out=$(cd "$m" && "${GUARDS_BTEST:-$here/btest}" "$p" "^($(IFS='|'; echo "${w[*]:1}"))\$" 2>&1 </dev/null) && ! grep -q 'no tests to run' <<<"$out"; then
+		echo "guards: $pkg ok"; else echo "guards: $pkg FAIL"; printf '%s\n' "$out" | tail -20; rc=1; fi
+	n=$((n + 1))
+done <"$here/guards.txt"
+[ $n -gt 0 ] || rc=1; echo "guards: $n packages run, $([ $rc = 0 ] && echo all ok || echo FAIL) ($(($(date +%s) - t0)) s)"
+exit $rc

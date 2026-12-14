@@ -20,15 +20,19 @@ import (
 
 func TestZZHover2WhyLeaksOutsidePath(t *testing.T) {
 	_, ws := newHoverTestRepo(t)
-	if _, err := ws.Refresh(context.Background()); err != nil {
+	snap, err := ws.Refresh(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(t.TempDir(), "secret_home", "mod.go")
 	svc := New(ws, errHoverer{err: fmt.Errorf("gopls: open %s: permission denied", outside)}).(Hovers)
 
-	_, why, err := svc.LookupHover(context.Background(), Request{Pos: &Pos{Path: "a.go", Line: 3, Col: 6}})
+	_, why, err := svc.LookupHover(context.Background(), Request{Pos: &Pos{Path: "a.go", Line: 3, Col: 6}, Seen: snap.Files["a.go"]})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
+	}
+	if why == "not the text shown" || why == "changed since walked" {
+		t.Fatalf("LookupHover did not reach Hoverer: why=%q", why)
 	}
 	if strings.Contains(why, "secret_home") || strings.Contains(why, string(filepath.Separator)) {
 		t.Fatalf("SMALL (why path leak): LookupHover leaked outside path in why: %q", why)

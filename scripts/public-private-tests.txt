@@ -260,3 +260,18 @@ scripts/zz_rev2_ftknown_alone_overrun_test.sh
 scripts/zz_rev2_ftknown_bad_date_test.sh
 # runs scripts/fulltier
 scripts/zz_rev3_ftknown_steal_gap_test.sh
+# runs scripts/nextrows (mach/nextrows-ntimes round 1)
+scripts/zz_rev_ntimes_distinct_rows_test.sh
+# runs scripts/nextrows (mach/nextrows-ntimes round 1)
+scripts/zz_rev_ntimes_last_copy_lacks_test.sh
+# run scripts/tidy (mach/batch-1213b: tidy-guard round 1, tidy-idle round 1)
+scripts/zz_rev_tidyidle_showuntracked_no_test.sh
+scripts/zz_rev_tidyguard_allowlist_type_test.sh
+scripts/zz_rev_tidyguard_fetch_head_test.sh
+scripts/zz_rev_tidyguard_idle_size_hang_test.sh
+scripts/zz_rev_tidyguard_lsfiles_timeout_test.sh
+scripts/zz_rev_tidyguard_reflog_readerr_test.sh
+# writes its own stand-in scripts/nextrows; listed by the conservative rule (mach/pq-notesskip)
+scripts/zz_rev_prequeue_notesskip_branchland_test.sh
+# writes its own stand-in scripts/nextrows; listed by the conservative rule (mach/pq-notesskip)
+scripts/zz_rev_prequeue_notesskip_sedshape_test.sh

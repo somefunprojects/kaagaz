@@ -1393,6 +1393,10 @@ is not known: `Err` says so ("unknown"). Never a Done whose Err is silent about 
   `ErrWaiting` retry loop and `Opening.Wait` are gone, and no Open reports `ui.ErrSuperseded`
   (removed): an Open overtaken by a newer file on screen ends `EvOpened` with `Background` and
   never calls `e.Focus()` (a background landing does not take keyboard focus from the host).
+- A late Open of the file already in front (`Opening.Kept`, t3/kept-not-background,
+  2026-12-13) ends `EvOpened` with `Background` false: nothing is in the background and no key
+  would show it; the view is not moved and `e.Focus()` is still not called (the focus rule
+  reads `Background()`, which means late). Note: for a late open of the file in front, embed's Event.Lines is what was asked and the wire's ViewInfo.Lines is where the view is (nil: not moved).
 - Outcomes (manager's ruling on R96 promise 7 against R73): every Open ends in exactly one of
   `EvOpened` (shown or Background), `EvOpenFailed` (read failed, missing file, cancelled with esc:
   `ui.ErrCancelled`), or the Editor's Close, which is the outcome of every Open still pending. No

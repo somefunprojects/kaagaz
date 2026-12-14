@@ -22,6 +22,7 @@
 pkg backend/giosurface clang builds the package's quit_darwin.m with testdata/*/main.m (3 tests)
 pkg embed/fyne         TestDocProgramsBuildAndCheckClose reads embed/README.md, INTEGRATE.md in the parent module
 pkg internal/testgit    go list -test ./... over the whole repo; go test and claim_test.sh (proof_test)
+pkg lookup/goplsclient  TestZZRevStressCancelKill (and integration tests) run external gopls from PATH or $HOME/go/bin (outside module; child runs go list)
 pkg review/changeset   go list -deps beyond its test binary (noexec_test.go); cp of refs/ (zz_review3_oracle_test.go)
 pkg review/pathkind     git ls-files of the whole repo (zz_rev_pathkind_test.go)
 pkg testrig             the acp scenarios go build testrig/fakeacp (acp.go), from several tests
@@ -49,3 +50,4 @@ ok ui/control_test.go              "../../etc/passwd" is an input that must be r
 ok comments/tmpdir_guard_test.go  git status and ReadDir of its own directory before and after its run, compared with each other
 ok review/gitlist/zz_rev2_nearest_refkinds_test.go  its repos (mbInitRepo) and fake git (fakeGit) are in t.TempDir; it reads nothing else
 ok lookup/front/zz_walkwordsmall_neon_test.go  git init of its own realTemp dirs only (nested repo case, skipped by name); reads nothing outside them
+ok lookup/serve/zz_rev4_hover_closes_saved_guards_test.go  git init of the rig own temp root only (newCsRig, t.TempDir in hover_closes_saved_test.go); reads nothing outside it

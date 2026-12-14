@@ -1,5 +1,5 @@
-
      ws   notes.txt  ●
+
      1 a line above
      2 first line
      3 // NOTE(agent): first
@@ -8,7 +8,7 @@
      6 fourth line
      7 שלום עולם rtl line
 -- legend --
-01 fg:dim 5-6  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 23
+00 fg:dim 5-6  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 23
 02 bg:add 7-40  bar:ok 6
 03 bg:curline 7-40  caret:accent 7
 04 bg:add 7-40  bar:ok 6

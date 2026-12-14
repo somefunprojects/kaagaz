@@ -65,13 +65,11 @@ var skipped = []string{
 	// "not done", and a narrow header with a warning can fold it into "+1".
 	"TestZZXfamR5BulkTickStripMentionsNotExamined",
 	"TestZZXfamR5NarrowHeaderNeverHidesNotExaminedBehindPlusOne",
-	// known bugs, not accepted (2026-12-09, hidden-section tick cut back to round 1 after round 3): a
-	// hidden or mid-build-hidden section's items have no head, so a changed or unsaved item of an
-	// unfolded file is not seen as changed; owner Review; needs a per-snapshot hidden-set that patches
-	// carry. (The two TestZZXfamHstTickedFoldedFileInHiddenSection* were unskipped by R121's round 1:
-	// changedFolded reads a hidden section's folds, Snapshot.FoldsFile.)
-	"TestZZXfamHstUnfoldedHiddenSectionUnsavedMidBuildFalseTick",
-	"TestZZXfamHstUnfoldedHiddenSectionChangedCleanTabFalseTick",
+	// (TestZZHtnh1ShowMidBuildSectionBoxThenTabChangesFalseDone was unskipped by t3/done-same-doc:
+	// a tick made while a build is in flight on the same load counts lapsed over a changed tab.)
+	// (TestZZXfamHstUnfoldedHiddenSection{UnsavedMidBuild,ChangedCleanTab}FalseTick were unskipped by
+	// t3/hidden-tick-nohead: an item with no head is compared with its tab, as a folded one is. The two
+	// TestZZXfamHstTickedFoldedFileInHiddenSection* were unskipped by R121's round 1.)
 	// (TestFoldedFileHeadKeys, TestFoldedFileHeadKeyUnticks, TestSectionBoxTicksAFoldedFilesItems and
 	// TestZZFF2MarkKeyOnTickedFoldedHeadInHiddenSectionCannotUntick were unskipped by R121: a tick
 	// reaches a folded file's items)

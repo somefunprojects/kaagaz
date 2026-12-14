@@ -1,13 +1,14 @@
 # R71: the file header's crumbs and their dropdown, by clicks only.
+# Changed (2026-12-13: the shorter heads): the one-file header is row 0 (was 1) and the root list's top/ row 3 (was 4); positions only
 size 160 22
 loop top/mid/low/deep.go
 wait idle
 # 1: the file and its two nearest directories
-expect row 1 ~ "mid   low  deep.go"
-expect row 1 !~ "top"
-expect legend 1 ~ "chevron:left:text2"
+expect row 0 ~ "mid   low  deep.go"
+expect row 0 !~ "top"
+expect legend 0 ~ "chevron:left:text2"
 # 3: a crumb drops what it holds, directories first
-click 1:7
+click 0:7
 wait idle
 expect row 2 ~ "low/"
 expect row 3 ~ "alpha.go"
@@ -54,11 +55,11 @@ expect legend 2 ~ "chevron:left:border"
 # the root's list, without .git; esc closes it
 click 2:5
 wait idle
-expect row 4 ~ "top/"
+expect row 3 ~ "top/"
 expect row 5 ~ "README"
 expect frame !~ ".git"
 key esc
-expect row 4 !~ "top/"
+expect row 3 !~ "top/"
 expect focus == "file"
 expect panics == 0
 

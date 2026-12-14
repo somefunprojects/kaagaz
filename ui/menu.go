@@ -67,7 +67,8 @@ func (w *Workspace) menuPress(h port.Host, e port.PointerEvent) bool {
 		return true
 	}
 	off, _ = ed.OffsetAt(to)
-	past, m, keep := ed.PastLineEnd(to), selection.Caret(off), inSelection(ed.Selections(), off)
+	_, _, _, on := nameUnder(ed, to) // past: on no glyph of a name, though the caret may touch one
+	past, m, keep := !on, selection.Caret(off), inSelection(ed.Selections(), off)
 	if keep {
 		m, past = ed.Selections().Main(), false // the caret stays: the lookups ask at it
 	}
@@ -161,7 +162,7 @@ func (w *Workspace) menuRows(tg textTarget, m selection.Range, past bool) []dirR
 		}
 	}
 	if tg.list == nil { // a list's code is no file tab: renameWhy's first refusal
-		if _, _, why := w.renameWhy(tg.tab, ed, m.Head); why == "" {
+		if _, _, why := w.renameWhy(tg.tab, ed, m.Head); why == "" && !past {
 			add(CmdRename, "Rename symbol", w.keyHint(CmdRename))
 		}
 	} else if tg.list == w.rv.code.list && oldWhy(w.rv.code.src.Current().ItemOf(tg.item)) == "" { // the pressed item's

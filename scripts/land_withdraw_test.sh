@@ -18,7 +18,7 @@
 # Throwaway repository, the real land and lock.sh, a stub check that records "full WHO" and waits for
 # $GATE/WHO; a lock of its own. Every case runs; every failure is named.
 set -eu
-unset CHECK_LOCKED CHECK_NOLOCK CHECK_LOCK_BAIL LOCK KAAGAZ_CHECK_LOCK KAAGAZ_LAND_LOG KAAGAZ_LAND_RUNS KAAGAZ_LAND_TREE LOCK_TICKET LOCK_ARRIVAL LAND_DETACHED LAND_FOREGROUND LAND_LOCK_POLL LAND_OUT LAND_WITHDRAW_WAIT
+unset GOFLAGS CHECK_LOCKED CHECK_NOLOCK CHECK_LOCK_BAIL LOCK KAAGAZ_CHECK_LOCK KAAGAZ_LAND_LOG KAAGAZ_LAND_RUNS KAAGAZ_LAND_TREE LOCK_TICKET LOCK_ARRIVAL LAND_DETACHED LAND_FOREGROUND LAND_LOCK_POLL LAND_OUT LAND_WITHDRAW_WAIT
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/internal/gitenv.sh" || exit 2
 T=$(mktemp -d)
@@ -163,16 +163,18 @@ setup 5-check A
 	[ "$(grep -c 'full A' "$RAN")" = 1 ] || bad "A checked again: $(cat "$RAN")"
 ) || bad "case crashed"
 
-# 6. Two lands of one branch, both queued: withdraw stops both.
+# 6. Two lands of one branch: the second is refused while the first is queued (one land a branch,
+# mach/gate-dup); withdraw stops the one.
 setup 6-two A
 (
 	hold
-	land A A1; land A A2
-	until_ 10 has_ticket A1 && until_ 10 has_ticket A2 || bad "no two tickets: $(ls "$Q")"
+	land A A1; until_ 10 has_ticket A1 || bad "A1 has no ticket: $(ls "$Q")"
+	land A A2; until_ 10 finished A2 || bad "A2 did not end"
+	grep -q 'scripts/land --withdraw A first' "$T/$CASE/A2.out" || bad "A2 not refused as a second land of A: $(cat "$T/$CASE/A2.out")"
 	withdraw A
 	[ $wrc = 0 ] || bad "withdraw exited $wrc: $wout"
-	[ "$(printf '%s\n' "$wout" | grep -c 'withdrew A')" = 2 ] || bad "not two withdrawn: $wout"
-	until_ 10 finished A1 && until_ 10 finished A2 || bad "a land of A still runs"
+	[ "$(printf '%s\n' "$wout" | grep -c 'withdrew A')" = 1 ] || bad "not one withdrawn: $wout"
+	until_ 10 finished A1 || bad "a land of A still runs"
 	[ -z "$(ls "$Q")" ] || bad "tickets left: $(ls "$Q")"
 	unhold
 ) || bad "case crashed"

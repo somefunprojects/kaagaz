@@ -14,14 +14,15 @@ func TestZZRev11eHeader(t *testing.T) {
 		// ("cmd-S is keep yours above", frame.go paneHints). The shortest
 		// form NotesAlts offers is still 15 runes. (Expects match a
 		// substring, not a pattern: at 44 columns the conflict's short
-		// word is what fits, so row 1 must name it.)
+		// word is what fits, so the header row must name it: row 0 since
+		// the header is 32 px, 2026-12-13, positions only.)
 		{"NarrowConflictIsABarePlusN", `size 44 20
 loop a.go
 type "mine "
 disk rm a.go
 wait status ~ "CHANGED ON DISK"
 wait idle
-expect row 1 ~ "CONFLICT"
+expect row 0 ~ "CONFLICT"
 -- a.go --
 package a
 

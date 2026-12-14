@@ -2,6 +2,7 @@ package syntax
 
 import (
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 	"weak"
@@ -27,7 +28,7 @@ import (
 type revOwner struct {
 	svc   *Service
 	bufs  []*buffer.Buffer
-	wakes int
+	wakes atomic.Int32
 }
 
 func (o *revOwner) report(string, any, []byte) {}
@@ -48,7 +49,7 @@ func revFreed(p weak.Pointer[buffer.Buffer]) bool {
 func TestZZRevForgetOwnerCallbacksDoNotPinBuffers(t *testing.T) {
 	p := func() weak.Pointer[buffer.Buffer] {
 		o := &revOwner{svc: NewService(okSource{})}
-		o.svc.SetWake(func() { o.wakes++ })
+		o.svc.SetWake(func() { o.wakes.Add(1) })
 		o.svc.SetOnPanic(o.report)
 		b := buffer.New(rope.FromString("package x\n"), buffer.Options{})
 		o.bufs = append(o.bufs, b)
@@ -69,7 +70,7 @@ func TestZZRevForgetOwnerCallbacksDoNotPinBuffers(t *testing.T) {
 func TestZZRevForgetPaintAfterForgetIsFreed(t *testing.T) {
 	p := func() weak.Pointer[buffer.Buffer] {
 		o := &revOwner{svc: NewService(okSource{})}
-		o.svc.SetWake(func() { o.wakes++ })
+		o.svc.SetWake(func() { o.wakes.Add(1) })
 		b := buffer.New(rope.FromString("package x\n"), buffer.Options{})
 		o.bufs = append(o.bufs, b)
 		o.svc.Tokens(b, "f.go")

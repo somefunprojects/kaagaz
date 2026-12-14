@@ -101,6 +101,7 @@ func (w *Workspace) Frame(h port.Host, f port.FrameInfo, c port.Canvas, s port.S
 	if w.ptr.mods == port.ModCmd || w.defHover.ed != nil {
 		w.guard("def hover", func() { w.updateDefHover(h) })
 	}
+	w.guard("hover", w.hoverCheck)                     // after this frame's layout
 	w.guard("pointer shape", func() { w.setShape(h) }) // from what this frame painted
 	w.changed()
 }
@@ -138,6 +139,7 @@ func (w *Workspace) frame(h port.Host, f port.FrameInfo, c port.Canvas, s port.S
 	w.gitSwap(h) // git's list gives way to the review at a frame with no press
 	w.pollAgent(h)
 	w.runJobs(h)
+	w.oldFollowStep(h)
 	w.stepFold()      // a fold-all under way: a slice (R102 follow-up)
 	w.stepBulkFolds() // a bulk tick's folds: a slice (R102)
 	w.closeStep(h)    // outside any delivery: the modal settles, an answered quit is checked (R97, R98)
@@ -198,6 +200,7 @@ func (w *Workspace) frame(h port.Host, f port.FrameInfo, c port.Canvas, s port.S
 	w.placeComposer()
 	w.mbPainted(h)
 	w.paintHeaders(c)
+	w.paintHover(c) // after this frame's layout of both panes; under the tray, the strip and every popup
 	w.paintTabs(c)
 	if w.lay.divider.Dy() > 0 {
 		c.Fill(w.lay.divider, w.th.Hairline)
@@ -342,7 +345,7 @@ func (w *Workspace) doLayout() {
 			n = len(w.paneTabs()) // every tab of both sides (R113)
 		}
 		if o.Dx() > 0 && n > 1 { // two tabs or more: the side's strip (R82), same height as review headings
-			st = min(w.th.Space.ItemHead, max(0, o.Dy()-top)/2)
+			st = min(w.th.Space.TabStrip, max(0, o.Dy()-top)/2)
 		}
 		stripR[p] = port.R(o.Min.X, o.Min.Y, o.Max.X, o.Min.Y+st)
 		l.head[p] = port.R(o.Min.X, o.Min.Y+st, o.Max.X, o.Min.Y+st+top)
@@ -452,6 +455,7 @@ func (w *Workspace) Event(h port.Host, e port.Event) {
 		return // R98: a close has decided; nothing changes from now (a focus change included: nothing to keep)
 	}
 	defer w.gate.Leave()
+	defer w.guard("hover", func() { w.hoverEvent(e) }) // after every way out: the pointer as this event left it
 	if !w.capturePinned {
 		w.syncCapture()
 		w.capturePinned = true
@@ -467,12 +471,16 @@ func (w *Workspace) Event(h port.Host, e port.Event) {
 		return // no file yet (NewEmpty): no key, press or scroll reaches the placeholder
 	}
 	w.notePointer(e)
-	if p, ok := e.(port.PointerEvent); ok && p.Kind == port.PointerPress {
+	behind := w.modal == nil && !w.modalRepeat(e) // an input the close prompt takes changes nothing behind it (R95 over R72)
+	if p, ok := e.(port.PointerEvent); ok && p.Kind == port.PointerPress && behind {
 		w.clearHere() // a press elsewhere ends the walk's highlight (agentorder.go) and any pending landing
 		w.cancelLandWait()
 	}
-	w.gitHeard(e)          // a press in the review pane holds git's list one frame (gitSwap)
-	after := w.undo.Act(e) // a person's event ends a pending undo, in any view (view.UndoSlot)
+	after := func() {}
+	if behind {
+		w.gitHeard(e)         // a press in the review pane holds git's list one frame (gitSwap)
+		after = w.undo.Act(e) // a person's event ends a pending undo, in any view (view.UndoSlot)
+	}
 	w.guard("event", func() { w.event(h, e) })
 	after()
 	switch e := e.(type) {
@@ -494,6 +502,9 @@ func (w *Workspace) Event(h port.Host, e port.Event) {
 // a pending lookup is dropped, lookLands). Typed text counts in
 // ReplaceText. UI goroutine.
 func (w *Workspace) heard(e port.Event) {
+	if w.modal != nil || w.modalRepeat(e) {
+		return // the close prompt's: no input behind it (Event)
+	}
 	switch e := e.(type) {
 	case port.Stroke:
 		w.touch()
@@ -554,6 +565,12 @@ func (w *Workspace) heldKeyEvent(e port.Event) bool {
 		}
 	}
 	return false
+}
+
+// modalRepeat reads the held-key record: e repeats the key that answered the close prompt, not let go (heldKeyEvent takes it).
+func (w *Workspace) modalRepeat(e port.Event) bool {
+	s, ok := e.(port.Stroke)
+	return ok && s.Key != port.KeyNone && w.keyDown && w.modalHeld && samePhysical(s.Key, s.Rune, w.heldKey)
 }
 
 // samePhysical reports whether key k (rune r) is the physical key of s:
@@ -1503,8 +1520,10 @@ func (r *textRouter) ReplaceText(a, b int, text string) {
 	w.touch()
 	w.guard("text", func() {
 		if !r.ime.EndedComposition(a, b) { // the late commit of an ended composition types nothing: no key
-			w.keys++ // typed or committed; SetMarkedRange and SetSelection also echo a click
-			w.movedOn()
+			if w.modal == nil { // typed on the close prompt: nothing behind it moves on
+				w.keys++ // typed or committed; SetMarkedRange and SetSelection also echo a click
+				w.movedOn()
+			}
 			w.enterHeld, w.keyDown, w.modalHeld = false, false, false // another key; the commit of a composition that ended is none (the hold stays)
 		}
 		if w.modal != nil {

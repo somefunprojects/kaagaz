@@ -38,6 +38,7 @@ type textSrc struct {
 // text (it finds the first base row), except for a document of no items,
 // whose text is small and made whole as the pane makes it.
 func newTextSrc(in reviewTextIn) *textSrc {
+	in = in.now()
 	if in.git != nil {
 		text, _ := gitText(in.git, nil)
 		return &textSrc{whole: lineChunks(text)}

@@ -43,12 +43,12 @@ func TestZZHoverCostOnOwnRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ws.Refresh(ctx); err != nil {
+	if snap, err = ws.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
 
 	svc := New(ws, instantHoverer{}).(Hovers)
-	req := Request{Pos: &Pos{Path: "index/lookup/service.go", Line: 34, Col: 6}}
+	req := Request{Pos: &Pos{Path: "index/lookup/service.go", Line: 34, Col: 6}, Seen: snap.Files["index/lookup/service.go"]}
 
 	before := ws.Stats()
 	const N = 10

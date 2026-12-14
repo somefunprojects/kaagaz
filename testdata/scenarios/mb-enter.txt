@@ -13,7 +13,8 @@ key right
 key right
 # the caret's excerpt was brought into view (mb-goto): the view starts at
 # its head
-expect mb == "    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tline 12\n    13\tline 13"
+# (positions only, 2026-12-13: the shorter heads leave room for line 3 above)
+expect mb == "    3\tline 3\n    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tline 12\n    13\tline 13"
 key cmd-alt-shift-enter
 expect focus == file
 expect file == d.go
@@ -28,7 +29,7 @@ type "Q"
 # it was
 key ctrl--
 expect focus == results
-expect mb == "    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tliQne 12\n    13\tline 13"
+expect mb == "    3\tline 3\n    4\tline 4\nfile: d.go lines 12-13 ↑ ↓ − zoom fold\n    12\tliQne 12\n    13\tline 13"
 frame-is back
 type "R"
 expect doc d.go ~ "liRQne 12"

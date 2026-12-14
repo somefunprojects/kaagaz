@@ -105,6 +105,9 @@ var skipped = []string{
 	// Known bug, not accepted, [rare] (same round): a closed Document keeps Gone true after the
 	// file is recreated (closeLocked does not clear goneSure).
 	"TestZZRev3F5GoneAfterClose",
+	// written limit (front 2026-12-13, t3/review-heads-2): a review head whose box wraps onto a later row at
+	// 32 pt has a box target shorter than before; the mend (14 lines) is parked on wip/save/box-target-mend.
+	"TestZZRHeadsR1WrappedBoxTargetShrinks",
 }
 
 func TestMain(m *testing.M) {

@@ -35,6 +35,7 @@ printf '#!/bin/sh\necho "$(basename "$PWD") $*" >>"%s/go.calls"\nexit "${ALONE_R
 export FULLTIER_CHECK_CMD="sh '$T/check.sh'" FULLTIER_GO="$T/go"
 run() { rc=0; : >"$T/go.calls"; out=$(scripts/fulltier 2>&1) || rc=$?; res=$(tail -n 1 "$S/results"); lg=$(echo "$res" | awk '{print $5}'); }
 # 1. a listed red: skipped by exact name, check's PASS is the verdict, run alone after; named in results and log
+list "$H13" # the test's own list: the repository's may be empty
 ALONE_RC=1 run
 [ $rc = 0 ] || fail "listed: exit $rc: $out"
 [ "$(cat "$T/skip")" = TestH13CloseStateModel ] || fail "skip given to check: $(cat "$T/skip")"

@@ -214,6 +214,9 @@ common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || exit 2 # the share
 # comes and exits with its code. Killing this shell leaves the land running; it prints the land's
 # pid (kill PID stops it, and its ticket and lock go with it), also put in <branch>.<pid>.pid.
 # LAND_FOREGROUND=1 runs it in this process instead.
+# One land a branch (front, 2026-12-14: a second ticket for a queued branch spent 15 lock minutes landing nothing).
+dup=$([ -n "${LAND_DETACHED:-}" ] || land_live 2>/dev/null | awk -F'\t' -v b="$branch" '($2 "") == (b "") {print $1; exit}')
+[ -z "$dup" ] || { echo "land: $branch already has a land queued or running (pid $dup); nothing queued (scripts/land --withdraw $branch first, to replace it)" >&2; exit 2; }
 if [ -z "${LAND_DETACHED:-}" ] && [ "${LAND_FOREGROUND:-}" != 1 ]; then
 	o="$common/kaagaz-land-out"
 	{ mkdir -p "$o" && [ -w "$o" ]; } 2>/dev/null || { echo "land: cannot write $o; nothing was started" >&2; exit 2; }
@@ -310,9 +313,29 @@ log_failure() { # log_failure KIND [LOGFILE]
 	[ -n "$names" ] || names=-
 	load=$(uptime 2>/dev/null | sed 's/.*load averages*: *//' | awk '{gsub(",", "", $1); print $1}')
 	line=$(printf '%s\t%s\t%s\t%s\tload=%s\t%s' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" "$branch" "$(git rev-parse --short editor 2>/dev/null)" "${load:-?}" "$names")
+	logged=$line # sightings takes this red's own line out of the log by value and counts it once
 	printf '%s\n' "$line" >>"$faillog" 2>/dev/null || echo "land: warning: could not write the failure log $faillog" >&2
 	[ -z "${LOCK_ARRIVAL:-}" ] || { mkdir -p "$reland" && printf '%s\t%s\t%s\t%s\n' "$branch" "$LOCK_ARRIVAL" "$(date +%s)" "$klass" >"$reland/.w$$" && mv -f "$reland/.w$$" "$relrec"; } 2>/dev/null
 }
+# owntest PKG TEST: true when base..checked adds or changes TEST's function in a PKG/*_test.go file. A function
+# runs from its "func TEST(" line to the next column-0 func, type, var, const, import or comment, so a
+# label or a raw string's "}" does not end it; blank lines do not count as changes.
+owntest() { git diff -U100000 "$base" "$checked" -- ":(literal)$1" | P=$1/ F="func $2(" awk 'BEGIN { d = ENVIRON["P"]; f = ENVIRON["F"] }
+	/^diff /{ h = 1; on = 0; next } h && /^\+\+\+ b\// { q = substr($0, 7); on = index(q, d) == 1 && substr(q, length(d) + 1) ~ /^[^\/]*_test\.go$/ } /^@@/{ h = c = 0; next } h { next }
+	{ s = substr($0, 2) } s ~ /^(func |type |var |const |import|\/\/)/ { c = 0 } on && index(s, f) == 1 { c = 1 } c && /^[-+]/ && s ~ /[^ \t]/ { hit = 1 } END { exit !hit }'; }
+# sightings FILE (front, 2026-12-13), printing only: per failed Go test in FILE, its reds in the failure log over 7 days by the name as logged (this red counted once), loads, a FLAKES.md
+# test cell naming the parent test, and owntest. 7 days: the ISO times' first 19 characters compared as strings (every line has this Mac's +0530). Names reach awk by ENVIRON: -v reads backslashes.
+sightings() { local cut n t own fl; cut=$(date -v-7d +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -d '7 days ago' +%Y-%m-%dT%H:%M:%S) || return 0
+	failed_names "$1" | tr "," "\n" | while IFS= read -r n || [ -n "$n" ]; do # no newline after the last name
+		t=${n#*:} t=${t%%/*} t=${t%% *}; case $n in scans:* | :*) continue ;; esac; case $t in Test*) ;; *) continue ;; esac # Go tests only, by the parent name
+		own=""; owntest "${n%%:*}" "$t" && own="; the branch's own test"
+		fl=$(T=$t awk -F'|' '{ k = split($2, w, /[^A-Za-z0-9_\/]+/); for (i = 1; i <= k; i++) if (w[i] == ENVIRON["T"] || index(w[i], ENVIRON["T"] "/") == 1) y = 1 } END { print y ? "yes" : "no" }' notes/FLAKES.md 2>/dev/null || echo no)
+		{ cat "$faillog" 2>/dev/null; } | N=$n ME=${logged:-} awk -F'\t' -v cut="$cut" -v tail="; FLAKES row: $fl$own" 'function ld(x) { sub(/^load=/, "", x); return x ~ /^[0-9][0-9.]*$/ ? x : "?" }
+			BEGIN { n = ENVIRON["N"]; me = ENVIRON["ME"] } { sub(/\r$/, "") } $0 == me && !seen { seen = 1; next }
+			$1 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ || substr($1, 1, 19) < cut { next }
+			{ k = split($6, a, ","); for (i = 1; i <= k; i++) if (a[i] == n) { s[++c] = $3 " load=" ld($5); break } }
+			END { split(me, m, "\t"); printf "land: sightings %s: red %d time(s) in 7 days, this red counted; load now %s; before:", n, c + 1, ld(m[5]); for (i = c > 5 ? c - 4 : 1; i <= c; i++) printf " %s%s", s[i], (i < c ? "," : ""); printf "%s%s%s\n", (c ? "" : " none"), (c > 5 ? " (+" (c - 5) " more)" : ""), tail }'
+	done; }
 # One line per land run, failed or not, in kaagaz-land-runs.log beside the failure log, so the
 # land rate and wall time are counted rather than guessed (machinery lead, 2026-12-07).
 # Tab-separated: start (ISO), end (ISO), branch, outcome (landed | check | notes | conflict | nextrows |
@@ -763,6 +786,7 @@ while :; do
 		log_failure $kind "$keep"
 		adopt "$checked" || echo "land: $branch moved during the land and was left as it was" >&2
 		echo "land: $what FAILED; editor untouched; log: $keep" >&2
+		(sightings "$keep" 2>/dev/null) >&2 || echo "land: warning: the sightings lines were not all printed" >&2
 		grep -A8 -E 'what failed|^scans: .* FAIL|^stopped after first failure' "$keep" | cut -c1-300 >&2
 		[ $kind = check ] && echo "land: before it queues, a branch should pass scripts/btest on the packages it touches" >&2
 		exit 1

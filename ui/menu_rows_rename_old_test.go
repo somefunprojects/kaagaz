@@ -59,18 +59,21 @@ func mrRenaming(w *Workspace) string {
 const mrSrc = "package p\n\n// Foo comment\nconst s = \"Foo\"\n\nvar x = Foo\n\nfunc Foo() int {\n\treturn Foo() + 1\n}\n"
 
 // P1, P3: every refusal of openRename that is about the place, walked: the
-// row is there exactly where the key acts, and the key says the words it
-// said before (literal). Where it acts, the row opens the box the key opens.
+// row is offered only where the key acts and the pointer is on a glyph of the
+// name (keyOnly: the key acts at the caret, the press was on no glyph), and
+// the key says the words it said before (literal). Where the row is offered,
+// it opens the box the key opens.
 func TestMenuRowsRenameIsTheKey(t *testing.T) {
 	for _, c := range []struct {
 		name, file, text, fixed string
 		at                      string // the press is at at's offset plus d
 		d                       int
 		past                    bool
+		keyOnly                 bool   // the key acts, no row: the press was on no glyph of the name
 		says                    string // "": it acts
 	}{
 		{name: "identifier", file: "a.go", text: mrSrc, at: "Foo() int", d: 1},
-		{name: "name ends the line, pressed past it", file: "a.go", text: mrSrc, at: "var x = Foo", d: len("var x = Foo"), past: true},
+		{name: "name ends the line, pressed past it", file: "a.go", text: mrSrc, at: "var x = Foo", d: len("var x = Foo"), past: true, keyOnly: true},
 		{name: "keyword", file: "a.go", text: mrSrc, at: "func Foo", d: 1, says: `Rename symbol: "func" is a Go keyword`},
 		{name: "comment", file: "a.go", text: mrSrc, at: "Foo comment", d: 1, says: "Rename symbol: not in a comment or string"},
 		{name: "string", file: "a.go", text: mrSrc, at: `"Foo"`, d: 2, says: "Rename symbol: not in a comment or string"},
@@ -113,6 +116,12 @@ func TestMenuRowsRenameIsTheKey(t *testing.T) {
 			press(t, w, s.h, "F2")
 			s.frame()
 			byKey := mrRenaming(w)
+			if c.keyOnly {
+				if row || byKey == "" {
+					t.Fatalf("row %v, key %q (%q): want the key alone", row, byKey, w.Message())
+				}
+				return
+			}
 			if c.says != "" {
 				if row || byKey != "" || w.Message() != c.says {
 					t.Fatalf("row %v, key opened %q and said %q, want no row and %q", row, byKey, w.Message(), c.says)

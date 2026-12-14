@@ -54,6 +54,7 @@ var r86Table = map[string][2][]string{
 	CmdCallPrevious:    {{"alt-shift-F6"}, {"alt-shift-F6"}},
 	CmdReviewOrder:     {{}, {}}, // agent order list: no key in either preset
 	CmdOpenOld:         {{}, {}}, // old version of a review item's file: no key in either preset
+	CmdOldFollow:       {{}, {}}, // the old version follows the review: no key in either preset
 	CmdToggleTabMarks:  {{}, {}}, // R123: no key in either preset
 	CmdShowBackground:  {{"ctrl-alt-shift-O"}, {"ctrl-alt-shift-O"}},
 	CmdFollow:          {{"cmd-B"}, {"F12", "alt-enter"}},

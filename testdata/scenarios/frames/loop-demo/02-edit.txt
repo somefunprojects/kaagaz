@@ -1,5 +1,5 @@
-
      ws   geometry.go  ●                 agent: idle    ?      Review             0 reviewed · 0 open   By rank     ?
+
      1   // Package geometry is a small sample for the kaaga   Changes since commit bd0e858158a5                More
      2   // comment on it, send the comments to the stand-in
      3   package geometry
@@ -35,7 +35,7 @@
     33   func Dist(p, q Point) float64 {
    cmd-K comment on this line   cmd-alt-R review   cmd-S save
 -- legend --
-01 fg:dim 5-6  fg:dim 41-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+00 fg:dim 5-6  fg:dim 41-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
 02 bg:accent 110-116  fade:right:bg 57-59
 03 fade:right:bg 57-59
 05 tick-change:square:ok 59

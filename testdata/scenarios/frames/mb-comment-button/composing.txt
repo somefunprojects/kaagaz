@@ -10,12 +10,15 @@
 
 
 
+
 new line  esc  keep as draft
 -- legend --
-10 bg:title 60-119  chevron:down:text2 61-62
-11 expand:above:dim 60
-12 bg:pending 67-80  bar:warn 66
-13 fg:warn 69-93
-14 bg:curline 69-117  caret:accent 70
-17 expand:below:dim 60
+08 bg:title 60-119
+09 bg:title 60-119  chevron:down:text2 61-62
+10 expand:above:dim 60
+11 bg:pending 67-80  bar:warn 66
+12 fg:warn 69-93
+13 bg:curline 69-117  caret:accent 70
+14 bg:warn 68-118
+16 expand:below:dim 60
 21 fg:dim 60-67  fg:dim 75-87

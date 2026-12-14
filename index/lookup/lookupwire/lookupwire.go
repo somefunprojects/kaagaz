@@ -62,7 +62,7 @@ type Fast interface {
 // Hover: HoverAt is gopls's plain hover text at a buffer position, or ""
 // and why (lookup.Hovers). Nothing is fed: an unsaved text is the caller's.
 type Hover interface {
-	HoverAt(ctx context.Context, path string, line, col int, name string) (text, why string, err error)
+	HoverAt(ctx context.Context, path string, line, col int, seen [32]byte) (text, why string, err error)
 }
 
 // Confirm is AtFast's check of its answer, waited for up to the budget.
@@ -188,12 +188,12 @@ func (l lookups) AtFast(ctx context.Context, path string, line, col int, name st
 	})
 }
 
-func (l lookups) HoverAt(ctx context.Context, path string, line, col int, name string) (string, string, error) {
+func (l lookups) HoverAt(ctx context.Context, path string, line, col int, seen [32]byte) (string, string, error) {
 	hv, ok := l.svc.(lookup.Hovers)
 	if !ok {
 		return "", lookup.ErrOff.Error(), nil
 	}
-	text, why, err := hv.LookupHover(ctx, lookup.Request{Pos: &lookup.Pos{Path: path, Line: line, Col: col}, Name: name})
+	text, why, err := hv.LookupHover(ctx, lookup.Request{Pos: &lookup.Pos{Path: path, Line: line, Col: col}, Seen: seen})
 	return text, why, lookupErr(err)
 }
 

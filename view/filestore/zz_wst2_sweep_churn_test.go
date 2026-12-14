@@ -28,7 +28,15 @@ func TestZZWst2SweepStarvedWhileNChangesBetweenTicks(t *testing.T) {
 	}
 	others := Local{Poll: time.Hour, sys: newSyncMemSys(ofs)}
 	var open []func()
+	// The victim's poll may still run a look after its cancel returns
+	// (Watch promises calls only until cancel): the hook holds openMu and
+	// checks on, so the closer stops it first, then takes open alone.
+	var on atomic.Bool
+	var openMu sync.Mutex
 	defer func() {
+		on.Store(false)
+		openMu.Lock()
+		defer openMu.Unlock()
 		for _, c := range open {
 			c()
 		}
@@ -52,10 +60,11 @@ func TestZZWst2SweepStarvedWhileNChangesBetweenTicks(t *testing.T) {
 			open = append(open, c)
 		}
 	}
-	var on atomic.Bool
 	var phase uint64
 	var ticks, maxN, looks atomic.Int64
 	hs.hook = func() { // on the victim's goroutine, at the start of each look
+		openMu.Lock()
+		defer openMu.Unlock()
 		if !on.Load() {
 			return
 		}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/somefunprojects/kaagaz/port"
@@ -44,7 +45,14 @@ type oldText struct {
 // openOld is CmdOpenOld: the old version of the targeted item's file in the
 // side the review is not in (made if none), at the item's first base byte,
 // with the keys. The same base again is the same tab, placed anew.
-func (w *Workspace) openOld(h port.Host) bool { return w.openOldOf(h, w.targetItem()) }
+func (w *Workspace) openOld(h port.Host) bool {
+	if it, t := w.targetItem(), w.rv.oldTab; t != nil && oldWhy(it) == "" {
+		if path, _, _ := it.BaseFile(); t.title == "old: "+path {
+			w.rv.oldTab = nil // what the person opens is theirs: following never drops it
+		}
+	}
+	return w.openOldOf(h, w.targetItem())
+}
 
 // openOldOf is openOld of item it.
 func (w *Workspace) openOldOf(h port.Host, it *reviewdoc.Item) bool {
@@ -212,4 +220,64 @@ func (w *Workspace) oldShown() {
 			p.list.Rewindow()
 		}
 	}
+}
+
+// oldFollowStep is Old Version Follows Review (CmdOldFollow), each frame:
+// while it is on and the keys are in the review, the old version beside the
+// review is that of the item the keys are on, placed at it as Open Old
+// Version places it, the keys left in the review. An item with no old
+// version to show says why and leaves the other side as it is. A tab it
+// made for another file goes when it places the next; a tab the person
+// opened (before, or over one it made) stays.
+func (w *Workspace) oldFollowStep(h port.Host) {
+	rv := &w.rv
+	if !rv.oldFollow || !w.focusIs(kindReview) || w.modal != nil || w.isHeldOff() || w.dropdown.open() || w.oldOnePane() {
+		return // the review does not have the keys alone, or one pane shows: it catches up after
+	}
+	it := w.targetItem()
+	if it == nil || it.Content == rv.oldAt {
+		return
+	}
+	rv.oldAt = it.Content
+	if why := oldWhy(it); why != "" {
+		w.say("%s", why)
+		return
+	}
+	had, was, keys := w.results(), rv.oldTab, w.kside
+	rv.oldQuiet = true
+	w.openOldOf(h, it)
+	rv.oldQuiet = false
+	if w.kside != keys { // its tab was carried out of the review's side, the keys with it
+		w.kside = keys
+		w.syncFocus(h)
+	}
+	if v := w.sideOf(other(w.whereIs(w.reviewTab()))); v != nil && v.cur != nil && v.cur.res != was {
+		rv.oldTab = nil // a tab the person opened is never the step's to drop
+		if p := v.cur.res; p != nil && p.by == byOld && !slices.Contains(had, p) {
+			rv.oldTab = p
+		}
+	}
+	if v := w.resultsTab(was); was != nil && was != rv.oldTab && v != nil {
+		w.dropTab(w.whereIs(v), v)
+		was.close()
+		w.navSweep()
+	}
+}
+
+// oldOnePane reports whether two sides could not both show: one pane at a
+// time by layout, or two sides in a window too narrow for both. One side
+// alone in a wide window is not that: the old version opens the second.
+func (w *Workspace) oldOnePane() bool {
+	return w.cfg.Layout == LayoutFile || w.twoSides() && w.lay.onePane
+}
+
+// oldFollowToggle is CmdOldFollow: on or off, said in the strip; on, the
+// next frame places the item the keys are on.
+func (w *Workspace) oldFollowToggle() {
+	w.rv.oldFollow, w.rv.oldAt = !w.rv.oldFollow, reviewdoc.ContentID{}
+	how := map[bool]string{true: "on", false: "off"}[w.rv.oldFollow]
+	if w.rv.oldFollow && w.oldOnePane() {
+		how = "on (needs two panes)" // oldFollowStep stands down while one pane shows
+	}
+	w.say("Old version follows review: %s", how)
 }

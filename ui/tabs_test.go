@@ -76,7 +76,7 @@ func TestTabsStripWithTwoFiles(t *testing.T) {
 	}
 	one := w.fileRect()
 	s.open("b.go")
-	if w.lay.strips[0].tabs.Dy() != w.th.Space.ItemHead || w.fileTitleRect().Min.Y != w.lay.strips[0].tabs.Max.Y || w.fileRect().Min.Y != one.Min.Y+w.th.Space.ItemHead {
+	if w.lay.strips[0].tabs.Dy() != w.th.Space.TabStrip || w.fileTitleRect().Min.Y != w.lay.strips[0].tabs.Max.Y || w.fileRect().Min.Y != one.Min.Y+w.th.Space.TabStrip {
 		t.Fatalf("two files: strip %v header %v file %v", w.lay.strips[0].tabs, w.fileTitleRect(), w.fileRect())
 	}
 	if !s.shows("a.go") || !s.shows("b.go") || !s.shows(view.CloseTabSign) {
@@ -359,9 +359,9 @@ func TestTabsNamesTellApart(t *testing.T) {
 	}
 }
 
-// The tab strip row uses Space.ItemHead — the same row-height rule as review
-// file and item heading rows (ListStyle.FileH / ItemH) across themes,
-// densities, and font sizes — without shifting neighbours' heights.
+// The tab strip row is Space.TabStrip (its own token since the review's
+// heads got shorter, 2026-12-13) across themes, densities, and font sizes,
+// without shifting neighbours' heights.
 func TestTabsRowHeightMatchesReviewHeadings(t *testing.T) {
 	w, s := newTabs(t, "dir/a.go", "dir/b.go")
 	s.open("dir/b.go")
@@ -378,10 +378,9 @@ func TestTabsRowHeightMatchesReviewHeadings(t *testing.T) {
 	} {
 		w.SetTheme(tc.th)
 		s.settle()
-		ls := w.th.ListStyle()
 		got := w.lay.strips[0].tabs.Dy()
-		if got != tc.want || got != w.th.Space.ItemHead || got != float32(ls.FileH) || got != float32(ls.ItemH) {
-			t.Fatalf("%s: strip=%v want=%v ItemHead=%v FileH=%v ItemH=%v", tc.name, got, tc.want, w.th.Space.ItemHead, ls.FileH, ls.ItemH)
+		if got != tc.want || got != w.th.Space.TabStrip {
+			t.Fatalf("%s: strip=%v want=%v TabStrip=%v", tc.name, got, tc.want, w.th.Space.TabStrip)
 		}
 		if w.fileTitleRect().Min.Y != w.lay.strips[0].tabs.Max.Y || w.fileTitleRect().Dy() != w.th.Space.PaneHeader {
 			t.Fatalf("%s: header=%v strip=%v PaneHeader=%v", tc.name, w.fileTitleRect(), w.lay.strips[0].tabs, w.th.Space.PaneHeader)

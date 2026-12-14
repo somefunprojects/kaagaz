@@ -344,10 +344,23 @@ func refusal(r Request, snap *workspace.Snapshot, layer index.Layer, why string)
 	return &Result{Workspace: snap.ID, Kind: r.Kind, Layer: layer, Fallback: why, Notes: []string{why}, Checked: snap.Checked}
 }
 
-// LookupHover is gopls's hover at r.Pos asked as LookupFast's leg 1 asks a
-// definition: on Last, no walk, the asked file Last's on disk before and
-// after the call, gopls holding Last as sent (Hoverer, as AsIs).
+// LookupHover is hover as is. When leg 1 says to (the tab ahead of the
+// walk, or the as-is check refused), it walks once and asks again, sending
+// first (HoverSender), once.
 func (s *service) LookupHover(ctx context.Context, r Request) (string, string, error) {
+	again := false
+	text, why, err := s.hover(ctx, r, nil, &again)
+	if hs, ok := s.ls.(HoverSender); ok && again {
+		return s.hover(ctx, r, hs)
+	}
+	return text, why, err
+}
+
+// hover is gopls's hover at r.Pos asked as LookupFast's leg 1 asks a
+// definition: on Last, no walk, the asked file Last's on disk before and
+// after the call, gopls holding Last as sent (Hoverer, as AsIs); with hs,
+// on a walk made now, sent first. Leg 1 sets again when leg 2 is to run.
+func (s *service) hover(ctx context.Context, r Request, hs HoverSender, again ...*bool) (string, string, error) {
 	if err := ctx.Err(); err != nil || r.Pos == nil { // the context's first
 		return "", "", cmp.Or(err, fmt.Errorf("%w: hover takes a position", ErrBadRequest))
 	}
@@ -359,21 +372,49 @@ func (s *service) LookupHover(ctx context.Context, r Request) (string, string, e
 		return "", "", cmp.Or(ctx.Err(), err)
 	case !ok || outside || path.Ext(at.Path) != ".go":
 		return "", ErrOff.Error(), nil
-	case last == nil || !last.Unchanged(at.Path):
+	case r.Seen == (workspace.Blob{}): // no text shown to tie an answer to
+		return "", "not the text shown", nil
+	case last == nil || hs != nil && last.Files[at.Path] == (workspace.Blob{}): // never walked (gitignored, large, a symlink): never sent
+		return "", "changed since walked", nil
+	case hs == nil && (last.Files[at.Path] == r.Seen) != last.Unchanged(at.Path): // the tab not reloaded, or behind the walk: no walk
+		return "", "not the text shown", nil
+	case hs == nil && last.Files[at.Path] != r.Seen: // the tab ahead of the walk (saved, reloaded): leg 2
+		again = append(again, new(bool))
+		*again[0] = true
 		return "", "changed since walked", nil
 	}
-	text, err := hv.Hover(ctx, Loc{Path: filepath.Join(s.root, filepath.FromSlash(at.Path)), Line: at.Line, Col: at.Col}, last)
+	ask, qctx := hv.Hover, ctx
+	if hs != nil {
+		if rd, ok := hs.(interface{ HoverReady() string }); ok {
+			if why := rd.HoverReady(); why != "" { // gopls not running or not loaded: no walk
+				return "", why, nil
+			}
+		}
+		if last, err = s.ws.Refresh(ctx); cmp.Or(err, ctx.Err()) != nil { // a move during the walk sends nothing
+			return "", "", cmp.Or(err, ctx.Err())
+		}
+		if last.Files[at.Path] != r.Seen { // changed again since the rest: nothing sent
+			return "", "not the text shown", nil
+		}
+		var cancel context.CancelFunc // a move never cuts a send begun: its answer is dropped
+		qctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), wire.DefaultBudget)
+		defer cancel()
+		ask = hs.HoverSend
+	}
+	text, err := ask(qctx, Loc{Path: filepath.Join(s.root, filepath.FromSlash(at.Path)), Line: at.Line, Col: at.Col}, last)
 	var na *NotAsIs
 	switch {
 	case ctx.Err() != nil:
 		return "", "", ctx.Err()
-	case err == nil && !last.Unchanged(at.Path): // during the call
+	case err == nil && !last.Unchanged(at.Path): // during the call (on leg 1: no leg 2, nothing walked)
 		return "", "changed since walked", nil
 	case err == nil && text == "":
 		return "", "no hover", nil
 	case err == nil:
 		return text, "", nil
-	case errors.As(err, &na):
+	case errors.As(err, &na): // on leg 1, leg 2 runs: HoverReady says the state's word before any walk
+		again = append(again, new(bool))
+		*again[0] = true
 		return "", na.Why, nil
 	}
 	// for logs: no path, one line, 80 bytes; silent always says why

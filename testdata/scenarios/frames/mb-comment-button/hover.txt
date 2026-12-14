@@ -6,7 +6,8 @@
      6     return x
 
 -- legend --
-10 bg:title 60-100  chevron:down:text2 61-62
-11 expand:above:dim 60
-12 bg:pill 60-61  button:plus:text2 61
-14 expand:below:dim 60
+08 bg:title 60-100
+09 bg:title 60-100  chevron:down:text2 61-62
+10 expand:above:dim 60
+11 bg:pill 60-61  button:plus:text2 61
+13 expand:below:dim 60

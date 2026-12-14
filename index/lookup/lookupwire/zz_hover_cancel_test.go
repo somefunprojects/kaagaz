@@ -44,7 +44,7 @@ func TestZZHoverAtRespectsCtxDuringBlockedFeed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := l.HoverAt(ctx, "a.go", 1, 1, "F")
+		_, _, err := l.HoverAt(ctx, "a.go", 1, 1, [32]byte{1})
 		done <- err
 	}()
 	<-entered
@@ -69,7 +69,7 @@ func TestZZHoverAtAlreadyCancelledStillRunsFeed(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, err := l.HoverAt(ctx, "a.go", 1, 1, "F")
+	_, _, err := l.HoverAt(ctx, "a.go", 1, 1, [32]byte{1})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("HoverAt(cancelled): err=%v, want context.Canceled", err)
 	}

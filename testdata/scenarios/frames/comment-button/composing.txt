@@ -6,5 +6,5 @@
      5 fifth line
 -- legend --
 05 bg:pending 7-17  bar:warn 6
-06 fg:warn 9-38  scroll:thumb:pill 39
+06 fg:warn 9-38
 07 bg:curline 8-37  caret:accent 11

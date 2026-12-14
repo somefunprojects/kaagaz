@@ -354,7 +354,10 @@ func TestG84AttackRoots(t *testing.T) {
 				var at port.Point
 				if s == ev12Removed {
 					want.path = oldPath
-					at, _ = p.seeRemoved(ev12Old, strings.Count(p.scr.String(), ev12Old)-1)
+					// Changed (2026-12-14: the shorter heads): the second item (a/src/work.go,
+					// a read-only copy outside a/b) now fits on screen too, so count-1 hit it
+					// instead of a/b/src/work.go (occurrence 0, as on editor) — positions only.
+					at, _ = p.seeRemoved(ev12Old, 0)
 				} else {
 					at, _ = p.find(ev12Fresh, 0, ev12Numbered(10))
 				}

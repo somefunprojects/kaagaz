@@ -316,7 +316,7 @@ func runClient(args []string, env clientEnv) int {
 			if len(rest) != 1 {
 				return fail(exitUsage, "review places takes no arguments")
 			}
-			timeout = time.Duration(wire.MaxAllPages+1) * reviewTextPageWait
+			timeout = time.Duration(wire.MaxAllPages+1) * reviewPlacesPageWait
 			call = func(ctx context.Context, c *wire.Client) error {
 				return reviewPlaces(ctx, c, env, from)
 			}
@@ -715,7 +715,7 @@ func reviewTextFlags(args []string) (reviewTextOpts, error) {
 func reviewPlaces(ctx context.Context, c *wire.Client, env clientEnv, from wire.Origin) error {
 	version := ""
 	for page := 1; ; page++ {
-		pctx, cancel := context.WithTimeout(ctx, reviewTextPageWait)
+		pctx, cancel := context.WithTimeout(ctx, reviewPlacesPageWait)
 		v, err := c.Show(pctx, wire.ShowRequest{Kind: wire.ShowReviewPlaces, Page: page, Version: version, From: from})
 		cancel()
 		if err != nil {
@@ -738,7 +738,9 @@ func reviewPlaces(ctx context.Context, c *wire.Client, env clientEnv, from wire.
 // reviewTextPageWait is how long kgz review text waits for one page: the
 // first is the longest (the editor cuts the whole text into pages before it
 // answers it); --all waits this long for each page, not for the whole text.
-var reviewTextPageWait = 60 * time.Second
+var reviewTextPageWait = 75 * time.Second // longer than ui's reviewTextOnceLimit (TestKgzPageWaitOutlivesOneshotLimit)
+
+const reviewPlacesPageWait = 60 * time.Second // kgz review places' own wait: it has no one-shot behind it
 
 // reviewText prints the review as text: one page, or with --all every page
 // of one version as each comes (the text whole, byte for byte). --all

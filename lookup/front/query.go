@@ -104,7 +104,7 @@ func (fr *Front) queryNow(ctx context.Context, at lookup.Loc, snap *workspace.Sn
 		ans, err = fr.asIs(ctx, f, cl, snap)
 	} else {
 		var b *batch
-		ans, b, err = fr.send(ctx, f, cl, snap)
+		ans, b, err = fr.send(ctx, f, cl, snap, a != nil && a.hover)
 		if err == nil {
 			defer func() { fr.recheckCtx(ctx, f, cl, b, got) }() // every return from here: ErrOutside too
 		}
@@ -126,8 +126,11 @@ func (fr *Front) queryNow(ctx context.Context, at lookup.Loc, snap *workspace.Sn
 	f.others(h, cl, others)
 	pos := goplsclient.Position{Path: abs, Line: at.Line - 1, Col: at.Col - 1}
 	locs, err := call(cl, ctx, pos)
-	got = err == nil || noIdent(err)
+	got = err == nil || noIdent(err) || noMeta(err)
 	if err != nil {
+		if got { // a loaded gopls's answer, though an error: the worktree is not loading
+			fr.answered(f, cl)
+		}
 		return lookup.Answer{}, fr.classify(f.r, cl, err)
 	}
 	f.others(h, cl, others)
@@ -153,7 +156,7 @@ func (fr *Front) queryNow(ctx context.Context, at lookup.Loc, snap *workspace.Sn
 
 // feed is send without its batch (no recheck follows).
 func (fr *Front) feed(ctx context.Context, f *folder, cl *goplsclient.Client, snap *workspace.Snapshot) (lookup.Answer, error) {
-	ans, _, err := fr.send(ctx, f, cl, snap)
+	ans, _, err := fr.send(ctx, f, cl, snap, false)
 	return ans, err
 }
 
@@ -162,7 +165,7 @@ func (fr *Front) feed(ctx context.Context, f *folder, cl *goplsclient.Client, sn
 // ones forward the Go-relevant files whose content hash changed since the
 // last query as one didChangeWatchedFiles, and return that batch for
 // recheck. No stat, no time window, no walk.
-func (fr *Front) send(ctx context.Context, f *folder, cl *goplsclient.Client, snap *workspace.Snapshot) (lookup.Answer, *batch, error) {
+func (fr *Front) send(ctx context.Context, f *folder, cl *goplsclient.Client, snap *workspace.Snapshot, hover bool) (lookup.Answer, *batch, error) {
 	n, nd := unfed(snap)
 	cur := map[string]workspace.Blob{}
 	for p, b := range snap.Files {
@@ -173,6 +176,12 @@ func (fr *Front) send(ctx context.Context, f *folder, cl *goplsclient.Client, sn
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.applyMarks()
+	if hover && len(f.ov) > 0 { // no didOpen at a load, no answer in an unsaved text
+		return lookup.Answer{}, nil, &lookup.NotAsIs{Why: "unsaved buffer"}
+	}
+	if hover && (f.loaded != cl || f.load.Load() != nil) { // a rest never begins or joins a load
+		return lookup.Answer{}, nil, &lookup.NotAsIs{Why: "gopls loading"}
+	}
 	var b *batch
 	if f.loaded != cl {
 		f.env = goEnvIn(f.root, fr.o.Env)
@@ -282,6 +291,12 @@ func (f *folder) applyMarks() {
 func noIdent(err error) bool {
 	var rpc *goplsclient.RPCError
 	return errors.As(err, &rpc) && strings.Contains(rpc.Message, "no identifier found")
+}
+
+// noMeta: gopls v0.24.0's answer for a file its build leaves out (a tag, GOOS, cgo); it comes after the load.
+func noMeta(err error) bool {
+	var rpc *goplsclient.RPCError
+	return errors.As(err, &rpc) && strings.Contains(rpc.Message, "no package metadata for file")
 }
 
 // recheck runs once a send's question is over (answered: gopls answered

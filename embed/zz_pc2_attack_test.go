@@ -121,6 +121,11 @@ func TestZZPC2ReviewReloadWhileCmdHeld(t *testing.T) {
 		if !ok {
 			t.Fatalf("Helper not found:\n%s", cv.allText())
 		}
+		// Changed (2026-12-14: the shorter heads): shrinking z.go's heads by 15 px
+		// (not a multiple of the 21 px row pitch) shifts Alpha's baseline 6 px up
+		// relative to Helper; aim 4 px higher within Helper's row so Alpha still
+		// lands at pt.Y after the reload — positions only.
+		pt.Y -= 4
 		h.send(port.PointerEvent{Kind: port.PointerMove, Pos: pt, Mods: port.ModCmd})
 		cv = h.paint()
 		if !cv.hasUnderline(x0, x1, pt.Y, h.linkColor) {

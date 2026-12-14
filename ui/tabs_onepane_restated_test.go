@@ -8,7 +8,7 @@ import (
 )
 
 // Restated from TestZZOpsOnePaneThemeAndScaleChange (manager, 2026-12-04): the strip now
-// follows Space.ItemHead, one row rule with the review headings. Theme, scale and code size changes keep the one-pane strip valid and pressable.
+// follows Space.TabStrip. Theme, scale and code size changes keep the one-pane strip valid and pressable.
 func TestOnePaneStripThemeAndScaleRestated(t *testing.T) {
 	w, s := onePaneTabs(t, "a.go", "b.go")
 	s.open("b.go")
@@ -22,8 +22,8 @@ func TestOnePaneStripThemeAndScaleRestated(t *testing.T) {
 			r.scale = sc
 			r.settle()
 			sl := &w.lay.strips[w.kside]
-			if sl.tabs.Dy() != w.th.Space.ItemHead {
-				t.Fatalf("scale %v: strip height %v != ItemHead %v", sc, sl.tabs.Dy(), w.th.Space.ItemHead)
+			if sl.tabs.Dy() != w.th.Space.TabStrip {
+				t.Fatalf("scale %v: strip height %v != TabStrip %v", sc, sl.tabs.Dy(), w.th.Space.TabStrip)
 			}
 			// Click a.go in the strip via r.driver() or surface coordinates.
 			var pA, pR port.Point
@@ -50,7 +50,7 @@ func TestOnePaneStripThemeAndScaleRestated(t *testing.T) {
 	}
 	// Code size change.
 	r.zoomTo(24)
-	if got := w.lay.strips[w.kside].tabs.Dy(); got != w.th.Space.ItemHead {
-		t.Fatalf("after zoom 24: strip height %v != ItemHead %v", got, w.th.Space.ItemHead)
+	if got := w.lay.strips[w.kside].tabs.Dy(); got != w.th.Space.TabStrip {
+		t.Fatalf("after zoom 24: strip height %v != TabStrip %v", got, w.th.Space.TabStrip)
 	}
 }

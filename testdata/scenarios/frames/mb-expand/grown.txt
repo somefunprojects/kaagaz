@@ -1,4 +1,4 @@
-
+   Results                 1 excerpts · 1 files live    ?
      7 line 7
      8 line 8
      9 line 9
@@ -10,4 +10,5 @@
     15 line 15
     16 line 16
 -- legend --
-06 bg:curline 67-119  caret:accent 67
+02 fg:dim 87-111  keycap:border 115-116
+05 bg:curline 67-119  caret:accent 67

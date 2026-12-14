@@ -114,7 +114,8 @@ CASE=4-private
 	[ -z "$(git --git-dir="$T/q-origin.git" for-each-ref)" ] || bad "pushed: $(git --git-dir="$T/q-origin.git" for-each-ref)"
 ) || bad "case crashed"
 
-# 5. Promotion: a waiter renames its own ticket to class 0 after 3 h (up to a day), no one else's.
+# 5. Promotion: a waiter renames its own ticket up one class, its name's arrival now, after 3 h (up
+# to a day), no one else's (front, 2026-12-13; scripts/lock_promote_notes_test.sh has the rest).
 CASE=5-order
 (
 	export LOCK="$T/o.lock"; Q="$LOCK.q"; mkdir -p "$Q"
@@ -130,13 +131,13 @@ CASE=5-order
 		if lock_turn; then turn=go; else turn=wait; fi
 	}
 	mine 2 14400
-	[ $turn = go ] || bad "a 4 h old class-2 ticket waits: $(lock_order | tr '\n' ' ')"
-	case ${LOCK_TICKET##*/} in "0$(($now - 14400))000000000.$$") ;; *) bad "not renamed to class 0 with its arrival and pid: $LOCK_TICKET" ;; esac
-	[ -z "$(ls "$Q" | grep -E "^[12][0-9]{19}\.$$\$")" ] || bad "the old name stayed: $(ls "$Q")"
+	[ $turn = wait ] || bad "a 4 h old class-2 ticket passed the mark and the notes: $(lock_order | tr '\n' ' ')"
+	case ${LOCK_TICKET##*/} in 1*".$$") f=${LOCK_TICKET##*/}; [ "${f:1:10}" -ge "$now" ] || bad "renamed with an old arrival: $LOCK_TICKET" ;; *) bad "not renamed to class 1 with its pid: $LOCK_TICKET" ;; esac
+	[ "$(ls "$Q" | grep -cE "^[012][0-9]{19}\.$$\$")" = 1 ] || bad "the old name stayed: $(ls "$Q")"
 	[ "$(ls "$Q" | grep "\.$u\$" | LC_ALL=C sort | tr '\n' ' ')" = "$(printf '%s\n' "$m" "$n" "$b" "$z" | LC_ALL=C sort | tr '\n' ' ')" ] || bad "another waiter's ticket was renamed: $(ls "$Q")"
 	mine 1 12600
-	[ $turn = go ] || bad "a 3.5 h class-1 ticket waits behind the 1 h class 0"
-	case ${LOCK_TICKET##*/} in 0*) ;; *) bad "a 3.5 h class-1 ticket was not promoted: $LOCK_TICKET" ;; esac
+	[ $turn = wait ] || bad "a 3.5 h class-1 ticket passed the 1 h class 0"
+	case ${LOCK_TICKET##*/} in 1*) ;; *) bad "a 3.5 h class-1 ticket promoted past the 4 h class 1 ahead: $LOCK_TICKET" ;; esac
 	mine 2 172800
 	[ $turn = wait ] || bad "a two-day-old arrival passed the queue"
 	case ${LOCK_TICKET##*/} in 2*) ;; *) bad "a two-day-old arrival was promoted: $LOCK_TICKET" ;; esac
@@ -148,4 +149,4 @@ CASE=5-order
 ) || bad "case crashed"
 
 if [ -s "$T/failed" ]; then echo "land_logpush: FAILED: $(sort -u "$T/failed" | tr '\n' ' ')"; exit 1; fi
-echo "land_logpush: land pushes both logs to origin's wip/land-log after each line, best effort (a hanging origin never delays it); a ticket waiting over 3 h sorts with class 0"
+echo "land_logpush: land pushes both logs to origin's wip/land-log after each line, best effort (a hanging origin never delays it); a ticket waiting over 3 h goes up one class"

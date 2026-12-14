@@ -811,7 +811,9 @@ func (e *Editor) loadBook(tabs []ui.TabState, active int, notes []string, journa
 // the keys from what the person is using: if they typed, pasted or moved
 // the keys to another tab since the Open was called, it ends with EvOpened
 // whose Background is true, its file open in a tab but not shown, and the
-// strip tells the person how to show it. No Open waits for another, and a
+// strip tells the person how to show it; if that file is already in front,
+// Background is false, the view is not moved to lines and the keys stay
+// where they are. No Open waits for another, and a
 // failed or hung one holds none back.
 //
 // Every Open that returns nil ends with exactly one outcome: EvOpened
@@ -1154,7 +1156,7 @@ func (e *Editor) open(rel string, lines Lines, focus bool, n uint64, o *ui.Openi
 			if focus && !o.Background() {
 				e.Focus()
 			}
-			e.post(Event{Kind: EvOpened, Path: rel, Lines: lines, Background: o.Background()})
+			e.post(Event{Kind: EvOpened, Path: rel, Lines: lines, Background: o.Background() && !o.Kept()})
 		}
 	})
 	select { // o ends (the deferred withdraw) only after Show, or at Close

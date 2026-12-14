@@ -54,7 +54,7 @@ func TestZZRev2H6HeaderKeepsCountersForAnUnshownNote(t *testing.T) {
 				}
 			}
 			g := r.sf.Grid()
-			row := g.RowText(1)
+			row := g.RowText(0) // the header's row: 0 since the header is 32 px (2026-12-13), positions only
 			kept := true
 			for _, k := range c.keep {
 				kept = kept && strings.Contains(row, k)

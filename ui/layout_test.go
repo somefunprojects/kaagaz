@@ -60,6 +60,8 @@ func newLayoutRig(t *testing.T, files func(int) map[string]string, items int, fi
 	inRank(r.w) // its users switch from the rank and back
 	r.s.settle()
 	r.write(files(2))
+	r.w.checkDisk() // the open tab takes the write in now, not when its watcher gets to it
+	r.s.until("the open tab's look", func() bool { return !r.w.Busy() })
 	for _, id := range first {
 		r.w.Run(r.s.h, id)
 	}

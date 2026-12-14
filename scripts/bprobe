@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/bprobe PKG RUN [go test flags...] — heavy test runs (count > 1, -race, -cpu, whole packages).
+# scripts/bprobe [--long] PKG RUN [go test flags...] — heavy test runs (count > 1, -race, -cpu, whole packages).
 # No CPU burners on this machine (machinery lead, 2026-12-07): --burn is refused; force the delay in a throwaway copy, or run on another machine.
 # Queues behind scripts/check and scripts/land on the machine-wide check lock, and holds the btest lock while running.
 set -u
@@ -8,18 +8,19 @@ case " ${GOFLAGS:-} " in *" -trimpath "*) ;; *) export GOFLAGS="${GOFLAGS:+$GOFL
 [ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
 
 usage() {
-	echo "usage: scripts/bprobe PKG RUN [go test flags...]" >&2
+	echo "usage: scripts/bprobe [--long] PKG RUN [go test flags...]" >&2
 	exit 2
 }
 
 orig=("$@") # for the resume line
-args=()
+args=() long=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--burn | --burn=*)
 		echo "bprobe: no CPU burners on this machine (machinery lead, 2026-12-07): force the delay in a throwaway copy, or run on another machine" >&2
 		exit 2
 		;;
+	--long) long=1; shift ;;
 	*)
 		args+=("$1")
 		shift
@@ -79,9 +80,33 @@ waitstop() { # a stop while queued: the ticket goes (lock_unqueue), the place ca
 	fi
 	exit 130
 }
+# Class 1 (Machinery, 2026-12-13): narrow arguments only (no option or variable chooses it; --long forces class 2). Its binary
+# is built before it queues, under the btest lock as btest's builds are, and runs in a group of its own, stopped at 120 s held.
+class=2 tag="" why="" race="" targs=(-test.paniconexit0) bdir="" bg="" rg="" capped=""
+[[ ${BPROBE_CAP:-} =~ ^[1-9][0-9]?$ ]] && cap=$BPROBE_CAP || cap=120 # a test hook: it only lowers the cap
+class1() {
+	local f n re='^\^\(Test[A-Za-z0-9_]+(\|Test[A-Za-z0-9_]+){0,9}\)\$$'
+	btest_pkg_ok "$pkg" && [[ $run =~ $re ]] || { why="not one package, or RUN is not ^(TestA|TestB)$ with 1-10 literal top-level names"; return 1; }
+	for f in ${flags[@]+"${flags[@]}"}; do
+		case $f in
+		-race) race=-race ;;
+		-short | -v | -count=[1-5]) targs+=("-test.${f#-}") ;;
+		*) [[ $f =~ ^-cpu=[1-9][0-9]*(,[1-9][0-9]*)*$ ]] && targs+=("-test.${f#-}") || { why="$f is not one of -race -short -v -count=1..5 -cpu=LIST"; return 1; } ;;
+		esac
+	done
+	n=$(tr '|' '\n' <<<"${run:2:${#run}-4}" | sort -u | wc -l)
+	btest_count "$pkg" "$run" && [ $((btest_u)) = $((n)) ] || { why="go test -list finds $((btest_u)) of the $((n)) names in RUN"; return 1; }
+}
+if [ -z "$long" ] && class1; then class=1 tag=" class1"; else echo "bprobe: class 2: ${why:---long}" >&2; fi
+stopgroup() { # stopgroup PGID: TERM the group, KILL what is left after 3 s
+	[ -n "$1" ] && kill -TERM -- "-$1" 2>/dev/null || return 0
+	for _ in $(seq 1 30); do sleep 0.1; kill -0 -- "-$1" 2>/dev/null || return 0; done
+	kill -KILL -- "-$1" 2>/dev/null; wait "$1" 2>/dev/null; return 0
+}
 test_pid_file=""
 lockf_pid=""
 cleanup() {
+	stopgroup "$bg"; stopgroup "$rg"; bg="" rg=""; [ -z "$bdir" ] || rm -rf "$bdir"
 	if [ -n "$test_pid_file" ] && [ -f "$test_pid_file" ]; then
 		local tp
 		tp=$(cat "$test_pid_file" 2>/dev/null || true)
@@ -93,7 +118,7 @@ cleanup() {
 	fi
 	[ -n "$test_pid_file" ] && rm -f "$test_pid_file" 2>/dev/null || true
 	if [ -n "$t_lock" ]; then # land's run log, before the lock goes; it goes into git, so a package path only inside the module
-		lock_runline probe "$(lock_pkg "$pkg")" "$t_start" "$t_lock"
+		lock_runline probe "$(lock_pkg "$pkg")${tag}${capped:+ cap}" "$t_start" "$t_lock"
 	fi
 	t_lock=""
 	lock_drop # only while the lock holds our pid
@@ -101,7 +126,13 @@ cleanup() {
 waited=0 t_start=$(date +%s) t_lock=""
 trap 'lock_unqueue; cleanup' EXIT # set before the take: a lock taken is dropped on any exit
 trap 'waitstop' INT TERM HUP # set before the ticket is written: a stop at any point after says how to resume
-lock_queue 2 # in arrival order with lands and checks (lock.sh); lock_take removes the ticket
+if [ $class = 1 ]; then # the build: outside the check lock; the "held" line says what it built
+	bdir=$(mktemp -d "${TMPDIR:-/tmp}/bprobe-bin.XXXXXX") && pdir=$(go list -f '{{.Dir}}' "$pkg") || exit 1
+	snap() { local s; s=$(git -C "$1" status --porcelain 2>/dev/null) && s=" (tree $([ -z "$s" ] && echo clean || echo dirty))"; echo "$(git -C "$1" rev-parse --short HEAD 2>/dev/null || echo "no commit")${s:-}"; }; export -f snap
+	set -m; lockf -t 3600 "$BTEST_LOCK" bash -c 'snap "$1" >"$2/built" && shift 2 && exec "$@"' _ "$pdir" "$bdir" go test -c $race -o "$bdir/x.test" "$pkg" </dev/null & bg=$!; set +m
+	wait "$bg" || exit; built=$(cat "$bdir/built") bg="" t_start=$(date +%s) # waited: from the queue, not the build
+fi
+lock_queue $class # in arrival order with lands and checks (lock.sh); lock_take removes the ticket
 echo "bprobe: queued; to keep this place if stopped, rerun: $(resume_line)" >&2
 while ! lock_take; do
 	holder=$(cat "$LOCK/pid" 2>/dev/null)
@@ -114,6 +145,13 @@ trap 'cleanup' EXIT
 trap 'cleanup; trap - EXIT; exit 130' INT
 trap 'cleanup; trap - EXIT; exit 143' TERM HUP
 
+if [ $class = 1 ]; then
+	echo "bprobe: held the check lock (class 1, stopped at $cap s): test binary built at $built" >&2
+	set -m; (cd "$pdir" && exec lockf -t 3600 "$BTEST_LOCK" "$bdir/x.test" -test.run "$run" "-test.timeout=$((cap + 5))s" "${targs[@]}") </dev/null & rg=$!; set +m
+	while kill -0 "$rg" 2>/dev/null && [ $(($(date +%s) - t_lock)) -lt "$cap" ]; do sleep 0.2; done
+	if kill -0 "$rg" 2>/dev/null; then capped=1; stopgroup "$rg"; rg=""; echo "bprobe: stopped at the $cap s class-1 cap; run again as class 2 with --long" >&2; exit 124; fi
+	wait "$rg"; rc=$?; rg=""; exit $rc
+fi
 test_pid_file=$(mktemp "${TMPDIR:-/tmp}/bprobe-pid.XXXXXX")
 
 lockf -t 3600 "$BTEST_LOCK" sh -c 'pidfile=$1; shift; echo $$ >"$pidfile"; exec "$@"' _ "$test_pid_file" go test "$pkg" -run "$run" ${flags[@]+"${flags[@]}"} &

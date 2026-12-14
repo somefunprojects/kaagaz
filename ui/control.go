@@ -416,6 +416,7 @@ func (c *Control) Show(ctx context.Context, r wire.ShowRequest) (wire.ViewInfo, 
 			return wire.ViewInfo{}, openErr(info.Path, err)
 		}
 	}
+	var kept *wire.ViewInfo // the view as asked, when a late Show found its file in front (Opening.Kept)
 	err := c.do(ctx, func(h port.Host) error {
 		w := c.w
 		switch {
@@ -485,6 +486,15 @@ func (c *Control) Show(ctx context.Context, r wire.ShowRequest) (wire.ViewInfo, 
 					unsaved = f[0]
 				}
 			}
+			if o.Kept() { // late, its file in front already: not moved (R96), nothing in the background
+				asked := info
+				kept = &asked // a later Show of r.ID is of the lines asked
+				if info.Lines != nil {
+					info.Note = strings.TrimSuffix(fmt.Sprintf("not moved to line %d: screen in use; %s", info.Lines.From, unsaved), "; ") // then the unsaved note
+				}
+				info.Lines = nil
+				break
+			}
 			if unsaved != "" {
 				// the agent hears what the person reads (showAt said it, or will when shown)
 				info.Note = unsaved
@@ -504,7 +514,7 @@ func (c *Control) Show(ctx context.Context, r wire.ShowRequest) (wire.ViewInfo, 
 		}
 		if r.ID != "" {
 			w.mu.Lock()
-			w.views[r.ID] = info
+			w.views[r.ID] = *cmp.Or(kept, &info)
 			w.mu.Unlock()
 		}
 		return nil
@@ -512,7 +522,7 @@ func (c *Control) Show(ctx context.Context, r wire.ShowRequest) (wire.ViewInfo, 
 	if err != nil {
 		return wire.ViewInfo{}, err
 	}
-	if info.Background {
+	if info.Background || kept != nil {
 		return info, nil // the focus did not move
 	}
 	shown := info

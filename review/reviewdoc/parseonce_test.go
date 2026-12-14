@@ -1,6 +1,8 @@
 package reviewdoc
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -23,6 +25,7 @@ import (
 
 func parseOnceMutate(src []byte, r *rand.Rand) []byte {
 	lines := strings.SplitAfter(string(src), "\n")
+	helper := false // the block below goes in once: twice is a known limit, TestDuplicateDeclarationRefused
 	for range 1 + r.IntN(1+len(lines)/15) {
 		if len(lines) == 0 {
 			break
@@ -34,7 +37,8 @@ func parseOnceMutate(src []byte, r *rand.Rand) []byte {
 		case 2:
 			lines = slices.Insert(lines, i, lines[r.IntN(len(lines))])
 		case 3:
-			if strings.HasPrefix(lines[i], "func ") {
+			if !helper && strings.HasPrefix(lines[i], "func ") {
+				helper = true
 				lines = slices.Insert(lines, i, "func init() { panic(\"x\") }\n\n// Helper is new.\nfunc Helper(err error) error {\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n\n")
 			}
 		case 4:
@@ -129,33 +133,44 @@ func sameDoc(t *testing.T, name string, old, new *Doc) {
 	}
 }
 
+// buckets is fixed (not from the file count), so a new file moves no old
+// one to another change set: about 25 files a bucket in full mode, 2026-12-13.
+const buckets = 72
+
+// pathDice is the stream of the file at key (repo-relative), whether -short
+// picks it, and its bucket: all from its path alone, so no other file shifts them.
+func pathDice(key string) (*rand.Rand, bool, int) {
+	h := sha256.Sum256([]byte(key))
+	return rand.New(rand.NewPCG(binary.LittleEndian.Uint64(h[:8]), binary.LittleEndian.Uint64(h[8:16]))),
+		binary.LittleEndian.Uint64(h[16:24])%3 == 0, int(binary.LittleEndian.Uint64(h[24:32]) % buckets)
+}
+
 // TestParseOnceIdentityRealFiles: this repository's review/ and ui/ Go
 // files with random edits (parse errors, generated headers, CRLF, added
 // and deleted files, a non-Go file), a task naming some of their
 // declarations, marks on some items: the same document both ways, and
 // every Go file with lines changed is parsed once.
 func TestParseOnceIdentityRealFiles(t *testing.T) {
-	paths := repoGoFiles(t)
-	r := rand.New(rand.NewPCG(11, 27))
-	batch := 25
-	step := 1
-	if testing.Short() {
-		step = 3
-	}
-	var picked []string
-	for i := 0; i < len(paths); i += step {
-		picked = append(picked, paths[i])
+	var picked [buckets][]string // sorted inside each bucket
+	for _, p := range repoGoFiles(t) {
+		if _, pick, k := pathDice(strings.TrimPrefix(p, "../../")); pick || !testing.Short() {
+			picked[k] = append(picked[k], p)
+		}
 	}
 	var totalKept, totalHanded, docs int
-	for b := 0; b < len(picked); b += batch {
+	for b, files := range picked {
+		if len(files) == 0 {
+			continue
+		}
 		base, target := tree{}, tree{}
 		var words []string
-		for _, p := range picked[b:min(b+batch, len(picked))] {
+		for _, p := range files {
 			src, err := os.ReadFile(p)
 			if err != nil {
 				t.Fatal(err)
 			}
 			key := strings.TrimPrefix(p, "../../")
+			r, _, _ := pathDice(key) // this file's own dice
 			switch r.IntN(30) {
 			case 0:
 				base[key] = src // deleted
@@ -177,7 +192,7 @@ func TestParseOnceIdentityRealFiles(t *testing.T) {
 		base["notes/x.md"] = []byte("a\nb\n")
 		target["notes/x.md"] = []byte("a\nc\n")
 		cs := synth(t, fmt.Sprintf("base%d", b), base, target)
-		o := Options{Task: "Change " + strings.Join(words, " and ") + ".", Summary: "I edited " + filepath.Base(picked[b])}
+		o := Options{Task: "Change " + strings.Join(words, " and ") + ".", Summary: "I edited " + filepath.Base(files[0])}
 		store := NewMemStore()
 		// marks on some items, made through a session of the old path
 		s0, err := Open(store, build(t, gounits.Split(cs)), o)

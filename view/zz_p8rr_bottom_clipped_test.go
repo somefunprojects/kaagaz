@@ -57,23 +57,23 @@ func TestZZP8RRBottomClippedBodySkipsHeader(t *testing.T) {
 				}
 			}
 		}
-		frame(150)
+		frame(140)
 		l.ScrollToItem(3)
-		frame(150)
+		frame(140)
 		r3, ok := l.ItemRect(3)
 		if !ok {
 			t.Fatal("premise: item 3 not visible")
 		}
-		l.Event(h, port.ScrollEvent{Delta: port.Point{Y: r3.Max.Y - 107}})
-		frame(150)
+		l.Event(h, port.ScrollEvent{Delta: port.Point{Y: r3.Max.Y - 105}})
+		frame(140)
 
 		r10, ok10 := l.ItemRect(10)
 		r11, ok11 := l.ItemRect(11)
-		if !ok10 || r10.Min.Y < l.pinBottom() || r10.Max.Y > 150 || !ok11 || r11.Min.Y+float32(l.Style.ItemGap) < 150 {
+		if !ok10 || r10.Min.Y < l.pinBottom() || r10.Max.Y > 140 || !ok11 || r11.Min.Y+float32(l.Style.ItemGap) < 140 {
 			t.Fatalf("premise: geometry did not align: pinBot=%v r10=%v (%v) r11=%v (%v)", l.pinBottom(), r10, ok10, r11, ok11)
 		}
 		if rr, rok := l.ReaderRow(); !rok || rr != 10 {
-			t.Errorf("ReaderRow = %v (%v), want wholly visible HeadFile 10 when HeadItem 11 has 0px of its row in view (r11=%v, gap=%v, H=150)",
+			t.Errorf("ReaderRow = %v (%v), want wholly visible HeadFile 10 when HeadItem 11 has 0px of its row in view (r11=%v, gap=%v, H=140)",
 				rr, rok, r11, l.Style.ItemGap)
 		}
 	})
@@ -107,7 +107,7 @@ func TestZZP8RRBottomClippedBodySkipsHeader(t *testing.T) {
 		if !ok {
 			t.Fatal("premise: item 3 not visible")
 		}
-		l.Event(h, port.ScrollEvent{Delta: port.Point{Y: r3.Max.Y - (H - 81)}})
+		l.Event(h, port.ScrollEvent{Delta: port.Point{Y: r3.Max.Y - (H - 63)}})
 		frame(H)
 		r11, ok11 := l.ItemRect(11)
 		r12, ok12 := l.ItemRect(12)

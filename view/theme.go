@@ -175,7 +175,7 @@ func (d Density) Px(v float32) float32 {
 // (view/DECISIONS.md, "Lengths scale with the code face").
 type Space struct {
 	Leading     float32 // a code row's height over the code face's size: 1.5 (20 px at 13)
-	PaneHeader  float32 // a pane's header (note 14 §4): 40
+	PaneHeader  float32 // a pane's header (note 14 §4; tighter at the owner's ask): 32
 	KeyStrip    float32 // the key strip at the bottom of the window: 26
 	StatusStrip float32 // a text view's own status strip: 24
 	TrayHeader  float32 // the comment tray's heading: 24
@@ -195,14 +195,15 @@ type Space struct {
 	Side      float32 // a list pane's side padding: 20
 	Unit      float32 // the smallest gap, and the grip either side of the divider: 4
 	Gap       float32 // between two cells of a row, a key and its words: 8
-	LaneHead  float32 // a review lane's heading row: 36
-	LaneGap   float32 // above a lane: 16
-	ItemHead  float32 // a review item's header row (a file's, an item's): 32
-	ItemGap   float32 // between two review items: 12
+	LaneHead  float32 // a review lane's heading row: 26
+	LaneGap   float32 // above a lane: 10 (with LaneHead, 36: a section's box target)
+	ItemHead  float32 // a review item's header row (a file's, an item's): 23
+	ItemGap   float32 // above a review item's header row: 10 (with ItemHead, at least the 32 a head's box target was, at every size)
 	NoticeRow float32 // a notice row of a list: 22
+	TabStrip  float32 // a side's file tab strip (R82): 32
 	Banner    float32 // a row that must not be missed (in place of the lane strip): 40
 	ReasonRow float32 // a reason (a mark and its words): 18
-	LaneStrip float32 // the review's lane strip: 40
+	LaneStrip float32 // the review's lane strip: 32
 	Progress  float32 // a lane's progress bar in the strip: 4
 	Fact      float32 // the dot of a plain fact (a reason that is neither suspicion nor proof): 4
 	Phone     float32 // the width under which the lane strip names the current lane only: 640
@@ -227,10 +228,10 @@ type spaceAt struct {
 const noteSize = 13
 
 func defaultSpace(d Density, size float32) Space {
-	s := Space{Leading: 1.5, PaneHeader: 40, KeyStrip: 26, StatusStrip: 24, TrayHeader: 24, TrayRow: 22,
+	s := Space{Leading: 1.5, PaneHeader: 32, KeyStrip: 26, StatusStrip: 24, TrayHeader: 24, TrayRow: 22,
 		Divider: 1, Bar: 3, Pad: 10, BoxInset: 6, BoxPad: 6, BoxHeader: 20, BoxGap: 4, ComposeHead: 22, ComposePad: 6, MarkerCol: 10, Fade: 24,
-		Side: 20, Unit: 4, Gap: 8, LaneHead: 36, LaneGap: 16, ItemHead: 32, ItemGap: 12, NoticeRow: 22, Banner: 40, ReasonRow: 18,
-		LaneStrip: 40, Progress: 4, Fact: 4, Phone: 640,
+		Side: 20, Unit: 4, Gap: 8, LaneHead: 26, LaneGap: 10, ItemHead: 23, ItemGap: 10, NoticeRow: 22, TabStrip: 32, Banner: 40, ReasonRow: 18,
+		LaneStrip: 32, Progress: 4, Fact: 4, Phone: 640,
 		Check: 16, Mark: 8, Lane: 12, KeyCap: 18, HeaderGap: 20, Button: 26, ButtonPad: 12, Radius: 6, at: spaceAt{size, d}}
 	if d == DensityCompact {
 		s.Leading = 1.35
@@ -256,7 +257,7 @@ func (s Space) FoldTarget() float32 { return max(20, s.Side) }
 
 // scaled are note 14 §2's lengths, scaled with the code face.
 func (s *Space) scaled() []*float32 {
-	return []*float32{&s.Side, &s.Unit, &s.Gap, &s.LaneHead, &s.LaneGap, &s.ItemHead, &s.ItemGap, &s.NoticeRow, &s.Banner, &s.ReasonRow,
+	return []*float32{&s.Side, &s.Unit, &s.Gap, &s.LaneHead, &s.LaneGap, &s.ItemHead, &s.ItemGap, &s.NoticeRow, &s.TabStrip, &s.Banner, &s.ReasonRow,
 		&s.LaneStrip, &s.Progress, &s.Fact, &s.Phone, &s.PaneHeader, &s.KeyStrip, &s.Check, &s.Mark, &s.Lane, &s.KeyCap, &s.HeaderGap, &s.Button, &s.ButtonPad, &s.Radius, &s.MarkerCol, &s.Fade,
 		&s.StatusStrip, &s.TrayHeader, &s.TrayRow, &s.Bar, &s.Pad, &s.BoxInset, &s.BoxPad, &s.BoxHeader, &s.BoxGap, &s.ComposeHead, &s.ComposePad}
 }

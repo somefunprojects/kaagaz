@@ -6,7 +6,8 @@ loop a.go
 key ctrl-g
 type "12345"
 frame
-expect row 4 ~ "12345"
+# Changed (2026-12-13: the shorter heads): the slot is row 3 (was 4); positions only
+expect row 3 ~ "12345"
 key esc
 expect panics == 0
 -- a.go --

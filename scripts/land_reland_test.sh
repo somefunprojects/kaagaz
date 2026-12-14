@@ -144,17 +144,18 @@ setup 3-other A B
 	reap A2; reap B1; unhold
 ) || bad "case crashed"
 
-# 4. A refused; two lands of A queued: the first keeps, the second is new; withdrawn, no record.
+# 4. A refused; a land of A queued keeps; a second land of A while it waits is refused (one land
+# per branch, mach/gate-dup); withdrawn, no record.
 setup 4-once A
 (
 	refuse A A1; a1=$(arr A1)
 	hold
 	land A A2; until_ 10 has_ticket A2 || bad "A2 has no ticket"
-	land A A3; until_ 10 has_ticket A3 || bad "A3 has no ticket"
+	land A A3; reap A3
+	[ "$rc_A3" = 2 ] && grep -q 'scripts/land --withdraw A first' "$T/$CASE/A3.out" || bad "A3 not refused as a second land of A ($rc_A3): $(cat "$T/$CASE/A3.out")"
 	[ "$(arr A2)" = "$a1" ] || bad "A2 did not keep: $(qline A2)"
-	[ "$(arr A3)" \> "$a1" ] || bad "A3 kept too: $(qline A3)"
 	(cd "$M" && scripts/land --withdraw A >/dev/null 2>&1) || bad "withdraw failed"
-	reap A2; reap A3; unhold
+	reap A2; unhold
 	[ ! -e "$R/A" ] || bad "a record after withdraw: $(cat "$R/A")"
 ) || bad "case crashed"
 

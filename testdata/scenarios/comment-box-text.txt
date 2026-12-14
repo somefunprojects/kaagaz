@@ -21,7 +21,7 @@ expect box-text @cjk == "you · draft\n  日本語のテキストは空白なし
 # so the whole row is the box's text and nothing past it)
 expect row 5 == "          日本語のテキストは空白なしで折り返されるべ"
 expect row 7 ~ "third line"
-frame-is cjk rows 1-9 cols 0-54
+frame-is cjk rows 0-9 cols 0-54
 
 # right-to-left text
 goto "fourth line"
@@ -35,7 +35,7 @@ expect box @rtl == open
 expect box-text @rtl ~ "you · draft\n  שלום עולם זהו טקסט ארוך מספיק כדי שיתפצל"
 expect box-text @rtl ~ "\n  לשתי שורות לפחות בתוך התיבה הזאת"
 expect row 9 ~ "last line"
-frame-is rtl rows 1-9 cols 0-54
+frame-is rtl rows 0-9 cols 0-54
 mark click @rtl
 
 # control and bidi-override characters arrive escaped, as text

@@ -63,8 +63,8 @@ func TestTailPaintOrderClickCopyAndWrap(t *testing.T) {
 	if got, want := x.ed.Selections().Main().Head, x.ed.text.LineEnd(lnF); got != want {
 		t.Fatalf("click on tail landed at %d, want line end %d", got, want)
 	}
-	if !x.ed.PastLineEnd(port.Point{X: blameX + 10, Y: y}) {
-		t.Fatal("PastLineEnd should be true on Tail")
+	if _, _, ok := x.ed.CharAt(port.Point{X: blameX + 10, Y: y}); ok {
+		t.Fatal("CharAt should find no character on Tail")
 	}
 
 	// Select line and copy: Tail text is never in buffer or copied text.

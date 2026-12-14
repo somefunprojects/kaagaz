@@ -415,6 +415,7 @@ type Workspace struct {
 	touches   uint64                            // the person's inputs so far: keys, typing, pointer presses, scrolls (UI goroutine)
 	defFn     atomic.Pointer[DefFunc]           // the lookup cmd-click asks (definition.go)
 	defFastFn atomic.Pointer[DefFastFunc]       // its answer-first definition (defconfirm.go)
+	hoverFn   atomic.Pointer[HoverFunc]         // the hover a rest asks (hoverpop.go)
 	defConf   *defConfirm                       // the confirm in flight, or its Stale mark (UI goroutine)
 	doingFn   atomic.Pointer[DoingFunc]         // what the waiting line asks while a Go lookup waits (definition.go)
 	waitTick  func() (<-chan time.Time, func()) // test hook for waitLine; nil uses time.NewTicker(time.Second)
@@ -430,8 +431,9 @@ type Workspace struct {
 	// hoverComment is the comment whose gutter mark or tray row the pointer
 	// is on; caretComment the one whose mark is on the caret's line.
 	hoverComment, caretComment comments.ID
-	hoverChg                   chgHover // hovered change triangle/bar (removedlines.go)
-	defHover                   defHover // cmd-hover underlined token (definition.go)
+	hoverChg                   chgHover  // hovered change triangle/bar (removedlines.go)
+	defHover                   defHover  // cmd-hover underlined token (definition.go)
+	hov                        hoverRest // the rest, its ask and the hover shown (hoverpop.go)
 	// baseDoc is the review document whose base files the Book has
 	// (attachBases); baseAttached tracks which paths of baseDoc were attached.
 	baseDoc      *reviewdoc.Doc
@@ -751,6 +753,7 @@ func (w *Workspace) Close() {
 		return
 	}
 	w.abortJobs() // sets closed
+	w.hoverEnd()  // its ask cancelled, never waited for
 	w.endCheck()
 	if w.stopMarksWake != nil {
 		w.stopMarksWake()
@@ -1873,7 +1876,10 @@ func (w *Workspace) arrive(h port.Host, p *place, name string, show func(h port.
 		return
 	}
 	// a lookup: lands decides whether it is dropped, toBackground (lookAway) whether it lands
-	if p.lands != nil && !p.lands() || w.toBackground(h, p, name, show) {
+	if p.lands != nil && !p.lands() {
+		return
+	}
+	if late, _ := w.toBackground(h, p, name, show); late {
 		return
 	}
 	w.shown(p)
@@ -2054,27 +2060,27 @@ func (w *Workspace) late(p *place) bool {
 	return bg
 }
 
-// toBackground reports whether p, whose file landed, ends as a tab only
-// ("the order of opens"): something asked later is on screen, or the
-// person used the screen since p was asked (a lookup: lookAway, R72), or
-// the close prompt is up. If so it ends p and, unless the file is the one
-// on screen already, says the file is ready. show is what showing it
-// would do. UI goroutine.
-func (w *Workspace) toBackground(h port.Host, p *place, name string, show func(h port.Host)) bool {
+// toBackground reports whether p, whose file landed, is late ("the order
+// of opens"): something asked later is on screen, or the person used the
+// screen since p was asked (a lookup: lookAway, R72), or the close prompt
+// is up. If so it ends p as a tab only and, unless its file is in front
+// (front: nothing goes to the background, nothing is said), says the file
+// is ready. show is what showing it would do. UI goroutine.
+func (w *Workspace) toBackground(h port.Host, p *place, name string, show func(h port.Host)) (late, front bool) {
 	if !w.late(p) {
-		return false
+		return false, false
 	}
 	w.withdrawWhy(p, errBackground)
 	w.unsayOpening(p)
-	if p.look == nil && w.cur != nil && w.cur.path == name {
-		return true // the file is on screen already: keep its caret, focus and close prompt untouched
-	}
 	if t := w.tabs[name]; t != nil && w.fileTab(t) == nil && !t.doc.OnDisk() {
 		w.letGo(t) // a file not on disk is no tab (be-flake ruling 1): nothing is ready
-		return true
+		return true, false
 	}
 	if t := w.tabs[name]; t != nil {
-		w.openTabAt(t, p.n) // its tab is open
+		w.openTabAt(t, p.n) // its tab is open (with no file open, it is shown now: NewEmpty)
+	}
+	if p.look == nil && w.inFront(name) {
+		return true, true // keep its caret, focus and close prompt untouched
 	}
 	if prev, ok := w.bgByPath[name]; !ok || p.n >= prev.n {
 		if w.bgByPath == nil {
@@ -2086,7 +2092,19 @@ func (w *Workspace) toBackground(h port.Host, p *place, name string, show func(h
 		w.say("%s ready%s", shortPath(name), w.keySaid(CmdShowBackground, ": %s shows it"))
 	}
 	h.Invalidate()
-	return true
+	return true, false
+}
+
+// inFront reports whether a file tab of name is the tab its side shows, on
+// a side the window shows: one pane (LayoutFile, or too narrow at the last
+// frame) shows only the side with the keys. UI goroutine.
+func (w *Workspace) inFront(name string) bool {
+	for p := range w.sides {
+		if v := w.sides[p].cur; v != nil && v.kind == kindFile && v.file.path == name && (!w.twoSides() || paneID(p) == w.kside || w.cfg.Layout != LayoutFile && !w.lay.onePane) {
+			return true
+		}
+	}
+	return false
 }
 
 // clearBg removes any pending background target for path. UI goroutine.
@@ -2143,8 +2161,14 @@ func (w *Workspace) keysMoved() {
 func (w *Workspace) useScreen() { w.used.Add(1) }
 
 // touch counts one input of the person's (the multibuffer's placement, the
-// session's layout, back's host runs). UI goroutine.
-func (w *Workspace) touch() { w.touches++ }
+// session's layout, back's host runs); one the close prompt takes is none.
+// UI goroutine.
+func (w *Workspace) touch() {
+	if w.modal == nil {
+		w.touches++
+	}
+	w.hoverEnd() // any input, the prompt's too: nothing rests under a prompt
+}
 
 // asRequest runs fn, a request's showing of its file just after shown(p):
 // the file's tab goes at p's place, and a lookup asked after p still lands
@@ -2236,6 +2260,7 @@ type Opening struct {
 	name  string
 	ended atomic.Bool
 	bg    atomic.Bool // Show completed it in the background
+	kept  atomic.Bool // late, and its file was in front: nothing went to the background
 }
 
 // Want asks for path to be shown and puts "opening PATH…" in the hint
@@ -2350,12 +2375,12 @@ func (o *Opening) Load(ctx context.Context) error {
 }
 
 // Show shows the file Load read, with the keyboard, and selects lines,
-// then calls OnChange (as Open does); UI goroutine. Or it completes the
-// request as a tab only (nil, and Background reports true when the file is
-// not the one on screen): something asked later is on screen, or the
-// person used the screen since it was asked ("the order of opens"). The
-// error is the request's end (ErrCancelled, the window closed) or the
-// file not loaded.
+// then calls OnChange (as Open does); UI goroutine. Or, late, it completes
+// the request as a tab only (nil, and Background reports true):
+// something asked later is on screen, or the person used the screen
+// since it was asked ("the order of opens"). A late file already in front
+// is left as it is, caret and lines untouched (Kept). The error is the
+// request's end (ErrCancelled, the window closed) or the file not loaded.
 func (o *Opening) Show(h port.Host, lines *wire.LineRange) error {
 	w := o.w
 	w.hostCall("Opening.Show")
@@ -2370,11 +2395,12 @@ func (o *Opening) Show(h port.Host, lines *wire.LineRange) error {
 		return err
 	}
 	o.ended.Store(true)
-	if w.toBackground(h, o.p, o.name, func(h port.Host) { w.showAt(h, t, lines) }) {
+	if late, front := w.toBackground(h, o.p, o.name, func(h port.Host) { w.showAt(h, t, lines) }); late {
 		w.changed()
 		if w.tabs[o.name] == nil {
 			return fmt.Errorf("%s is not on disk", o.name)
 		}
+		o.kept.Store(front) // before bg: a reader that sees bg sees kept
 		o.bg.Store(true)
 		return nil
 	}
@@ -2407,10 +2433,16 @@ func (o *Opening) Settle() (late bool) {
 	return false
 }
 
-// Background reports whether Show completed the request as a tab only:
-// the file is open in its tab but not shown ("the order of opens"); the
-// strip says how to show it (ctrl-alt-shift-O).
+// Background reports whether Show completed the request late, as a tab
+// only: the file is open in its tab but not shown ("the order of opens");
+// the strip says how to show it (ctrl-alt-shift-O). Unless Kept: then the
+// file was in front already and nothing is in the background.
 func (o *Opening) Background() bool { return o.bg.Load() }
+
+// Kept reports whether Show, late, found the file already in front (the
+// tab its side shows, on screen): not moved to the lines asked (R96),
+// nothing in the background, nothing said. Any goroutine.
+func (o *Opening) Kept() bool { return o.kept.Load() }
 
 // loadedTab is the tab of path, which Load opened (control requests: Load
 // on their goroutine, then this on the UI goroutine). It never reads.

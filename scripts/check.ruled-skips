@@ -4,3 +4,6 @@
 # Only a written ruling adds a line; the commit that removes the skip removes the line.
 TestZZHydroMovesDisplayCursorClobberedOnExit 2026-11-26 manager ruling: stand-in host has no cursorUpdate: area; real host (GLFW) does; covered by TestViewMovesOutHostCursor
 TestZZHydroMovesDisplayTrackingAreaDoubleDelivery 2026-12-12 front's word: restated as TestDisplayHostAreaHearsEachMoveOnce (a move posted before the area's mouseEntered: is dropped for the area; t3/guest-trackarea-live)
+TestZZRevDisplayTwoPhysicalKeysSameName 2026-12-14 front's word (Host lead's form): guard of a written limit, notes/KNOWN-LIMITS.md "1 and keypad 1 held together under Cmd: one KeyRelease"; kept as the attack for whoever lifts it
+TestZZRevDisplayHeldKeyRepeatsAfterFocusReturn 2026-12-14 front's word (Host lead's form): guard of a written limit, notes/KNOWN-LIMITS.md "Cmd-S held across the keyboard leaving and coming back while it repeats"; kept as the attack for whoever lifts it
+TestDisplayKeyMonitorMeasure 2026-12-14 Host lead's fallback: a measurement for a hand run (KM_HOST set); with KM_HOST unset (the guest) it skips; embedded in the guest rows 14 and 15 said the first press never reached the monitor

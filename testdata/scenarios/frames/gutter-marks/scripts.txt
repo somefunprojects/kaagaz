@@ -1,5 +1,5 @@
-
      ws   notes.txt  ●                       +2
+
      1 a line above
      2 first line
      3 // NOTE(agent): first
@@ -10,7 +10,7 @@
          you · draft
           rtl
 -- legend --
-01 fg:dim 5-6  fg:dim 45-46  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 23  keycap:border 50
+00 fg:dim 5-6  fg:dim 45-46  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 23  keycap:border 50
 02 bg:add 7-50  bar:ok 6
 04 bg:add 7-50  bar:ok 6
 05 bg:done-quiet 7-17  bar:dim 6  mark:check:dim 1

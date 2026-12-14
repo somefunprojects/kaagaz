@@ -22,8 +22,10 @@ func TestZZNeonPlusScrollFromHeaderInReview(t *testing.T) {
 	foundHead := false
 	for _, pi := range rl.PaintedItems() {
 		if pi.Head {
-			// a head clear of the top: one there pins as the scroll begins (listpin.go)
-			if r, ok := rl.ItemRect(pi.ID); ok && r.Dy() > 2 && r.Min.Y >= body.Dy()/3 {
+			// a head clear of the top: one there pins as the scroll begins (listpin.go).
+			// Positions only (2026-12-13): the heads got shorter, so the first item's
+			// head sits in the top third now; a quarter keeps it clear of the pins.
+			if r, ok := rl.ItemRect(pi.ID); ok && r.Dy() > 2 && r.Min.Y >= body.Dy()/4 {
 				headPt = port.Point{X: body.Min.X + body.Dx()*0.6, Y: body.Min.Y + (r.Min.Y+r.Max.Y)/2}
 				foundHead = true
 				break

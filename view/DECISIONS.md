@@ -4,6 +4,16 @@ Milestone M1: the prototype's text view (`proto/textview`), moved into the main 
 the real engine. Written 2026-11-19. Notes 05 (rendering) and 08 (keymaps) are the designs; this
 file records where the code chose, departed or is unsure. Doubts are marked **Doubt**.
 
+
+## CharInView: where a character is painted, read-only (hover paint B2, round 2, 2026-12-14)
+
+`Editor.CharInView(off)` is the x and the row top, in the view's coordinates, of the character at
+`off` as the layout paints it now: `caretRX` with the wrap affinity fixed down, so a soft wrap just
+before `off` gives the start of the row below, whatever the caret's affinity (`isUp`). `RowInView`
+and `CaretGeom` keep the caret's meaning for their callers (reveal, jumps, the IME, tests).
+`XInView(off)` is CharInView's x (round 1 had it follow the caret's affinity). They move nothing
+and ask no frame. The hover's box is placed with CharInView.
+
 ## A save with nothing of the person's never writes over an agent (R39 amended, 2026-12-10)
 
 The front's rulings: the person wins a race only with something of theirs. A save whose text is
@@ -2062,8 +2072,14 @@ that swaps its items (a multibuffer entering a file). Details: `ui/mbuf/DECISION
   after it. Nothing in the gutter depends on whether a line has a mark or a button, so the text
   never moves (gutter_test.go). At 13 px Go Mono (and in the 8 x 21 test grid) the text starts
   where it did before; numbers sit about one char further right.
-- Removed rows (row blocks) put the base's number where the file's are and their sign in the
-  marker column. The right margin stays reserved for git author / PR annotation (R33).
+- Removed rows (row blocks) show no number; their minus sits right-aligned in the number column
+  and a bar in the removed colour takes the marker column, where an added line's bar is
+  (changeBarX): shape and colour both mark them (note 14 §3). In the prose gutter (a Markdown
+  file tab: no number column, and 5 px beside a bar in the marker column, less than the sign)
+  the row is as it was: the minus centred in the marker column, no bar; widening the marker
+  column would move the text of every view. A file tab's open removed-lines triangle sits on
+  the bar in the same colour and reads as a notch on it (left as it is). The right margin stays reserved
+  for git author / PR annotation (R33).
 - `Editor.ContentHeight`: the height of all rows as laid out now, for a host sizing a view to
   its text (the comment box).
 - **Doubt:** a tap (no hover) on a marked line's cell is the mark's; on touch the "+" for a line
@@ -2568,7 +2584,7 @@ commit's event on the committing goroutine, inside the window: deterministic).
   partly under it is cut by it as by the pane's edge (ui's size scan counts its foot as an edge).
 - Not text: rows under it are not whole in `PaintedRows`/`aimLines` (so `SeenAsIs` and a comment
   key refuse the covered row), and every point reader returns none on it: `OffsetAt`,
-  `PastLineEnd`, `GutterAt`, `MarkAt`, `BoxAt`, `BlockRowAt`, `NoteRowAt`, `lineAt` (so the
+  `CharAt`, `GutterAt`, `MarkAt`, `BoxAt`, `BlockRowAt`, `NoteRowAt`, `lineAt` (so the
   comment button and `CommentButtonAt`). `hit` and `lineAt(clamp)` clamp to the row below it (a
   drag onto it takes that row); the drag's top edge for autoscroll is its foot. `Aim` returns a
   point on it unchanged: the press is the band's.
@@ -3368,3 +3384,21 @@ TestZZXfamr3StampSureFalseDuringReloadOfDeletedFile) are skipped by name (view/z
 ## The end clamp and the pins (front, 2026-12-11)
 
 The List's end clamp rests the last item's last row at the view's top, under a pinned head and card, as on editor; cut from the scroll-lock fix and left for its own piece (skipped: `TestZZScrollLockFixNeonEndClampUnboxedWrappedLastClampedBack`, `TestZZScrollLockFixNeonEndClampFoldedCardHeadClippedUnderPin`).
+
+## CharAt: the character under a point (pointer on no character, front, 2026-12-13)
+
+`Editor.CharAt` is the character a point is on: the cluster whose glyph box (x and advance on the
+row painted there, read through the painter's own `rowParts`) holds the point, out to whole
+graphemes (a ligature's box holds all its characters); none on blank space beside a row's text, a
+continuation row's indent, the gutter, a fold count or tail, a box, a note or block row, the band,
+above the first or below the last row, or a markdown grid row. It keeps no state and moves nothing;
+`OffsetAt` stays the caret stop. It replaced `PastLineEnd`. ui's symbol gestures use it (ui/DECISIONS.md
+"Pointer on no character").
+
+Limits (written, front 2026-12-13):
+- With soft wrap, a press made after text changed above it and before the next frame can be judged
+  one character off: refused on a name's last half-letter, or taken for the name from the blank
+  beside it; the next press is right. (The layout as last synced: ui aims a press with `Aim` and
+  then asks `CharAt` at the aimed point.)
+- A prose markdown table cell resolves no name.
+- The answer is by the layout as last synced.

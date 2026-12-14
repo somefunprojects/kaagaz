@@ -39,7 +39,8 @@ type DefRequest struct {
 	Path      string
 	Line, Col int
 	Name      string
-	Kind      LookKind // what is asked there
+	Kind      LookKind       // what is asked there
+	Seen      filestore.Hash // hover: the disk bytes the tab last read (lookup.Request.Seen)
 }
 
 // LookKind is what a lookup at a position asks: one pending lookup of any
@@ -234,16 +235,16 @@ func (w *Workspace) defPress(h port.Host, p port.Point) func() {
 		return func() {}
 	}
 	off, ok := tg.ed.OffsetAt(tg.at)
-	past := tg.ed.PastLineEnd(tg.at)
+	_, _, at, on := nameUnder(tg.ed, tg.at)
 	return func() {
 		cur, t := w.defTarget()
 		if m := tg.ed.Selections().Main(); !ok || cur != tg.ed || !m.Empty() || m.Head != off {
 			return
-		} else if past {
-			w.say("No symbol at end of line")
+		} else if !on { // a blank, punctuation or no character: as a keyword's (definition)
+			w.say("No symbol at cursor to find %s", lookWords[LookDef].of)
 			return
 		}
-		w.definition(h, tg.ed, t, off, LookDef)
+		w.definition(h, tg.ed, t, at, LookDef) // the pressed character: the name nameIn finds there
 	}
 }
 
@@ -1150,6 +1151,19 @@ func nameAt(text rope.Rope, off int) (string, int, bool) {
 	return "", 0, false
 }
 
+// nameUnder is the name the character under at (a point of ed) is part of,
+// its start and that character's offset (view.Editor.CharAt): none on no
+// character, a blank or punctuation, though the caret a press puts there
+// touches a name.
+func nameUnder(ed *view.Editor, at port.Point) (string, int, int, bool) {
+	from, _, ok := ed.CharAt(at)
+	if !ok {
+		return "", 0, 0, false
+	}
+	name, s, ok := nameAt(ed.TextView().Text, from)
+	return name, s, from, ok && from < s+len(name)
+}
+
 // isDefKeyword reports whether name is a language keyword that has no
 // symbol definition to look up.
 func isDefKeyword(path, name string) bool {
@@ -1160,21 +1174,32 @@ func isDefKeyword(path, name string) bool {
 // keyword) for cmd-hover: O(log N) via cached syntax tokens when current, with
 // a bounded classifier fallback before the first background scan lands.
 func (w *Workspace) inHoverCode(path string, buf *buffer.Buffer, rev buffer.Rev, text rope.Rope, from, to int) bool {
-	if w.syntax != nil && buf != nil {
-		if toks := w.syntax.Tokens(buf, path); toks != nil && toks.Rev() == rev {
-			ok := true
-			toks.Spans(from, to, func(sp syntax.Span) {
-				if sp.Class == syntax.Comment || sp.Class == syntax.String || sp.Class == syntax.Keyword {
-					ok = false
-				}
-			})
-			return ok
-		}
+	if code, known := w.codeByTokens(path, buf, rev, from, to); known {
+		return code
 	}
 	if text.Len() <= 64<<10 {
 		return inCode(path, text, from)
 	}
 	return true
+}
+
+// codeByTokens is inHoverCode by the cached syntax tokens alone: known
+// false when none are current for rev (nothing is tokenized here).
+func (w *Workspace) codeByTokens(path string, buf *buffer.Buffer, rev buffer.Rev, from, to int) (code, known bool) {
+	if w.syntax == nil || buf == nil {
+		return false, false
+	}
+	toks := w.syntax.Tokens(buf, path)
+	if toks == nil || toks.Rev() != rev {
+		return false, false
+	}
+	code = true
+	toks.Spans(from, to, func(sp syntax.Span) {
+		if sp.Class == syntax.Comment || sp.Class == syntax.String || sp.Class == syntax.Keyword {
+			code = false
+		}
+	})
+	return code, true
 }
 
 // inCode reports whether off in text (path's) is outside the comments and
@@ -1354,16 +1379,18 @@ func (w *Workspace) defHoverAt(p port.Point) defHover {
 		return defHover{}
 	}
 	tg, ok := w.textTargetAt(p)
-	if !ok || tg.ed.PastLineEnd(tg.at) {
-		return defHover{}
-	}
-	off, ok := tg.ed.OffsetAt(tg.at)
 	if !ok {
 		return defHover{}
 	}
+	return w.nameIn(tg, w.inHoverCode)
+}
+
+// nameIn is the identifier under tg's point in code (code decides: cmd-hover's
+// inHoverCode, the rest's tokenCode), not a keyword; zero if none.
+func (w *Workspace) nameIn(tg textTarget, code func(path string, buf *buffer.Buffer, rev buffer.Rev, text rope.Rope, from, to int) bool) defHover {
+	name, s, _, ok := nameUnder(tg.ed, tg.at)
 	tv := tg.ed.TextView()
-	name, s, ok := nameAt(tv.Text, off)
-	if !ok || isDefKeyword(tg.tab.path, name) || !w.inHoverCode(tg.tab.path, tg.tab.doc.Buf, tv.Rev, tv.Text, s, s+len(name)) {
+	if !ok || isDefKeyword(tg.tab.path, name) || !code(tg.tab.path, tg.tab.doc.Buf, tv.Rev, tv.Text, s, s+len(name)) {
 		return defHover{}
 	}
 	var winFirst, winLast int

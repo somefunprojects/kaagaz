@@ -727,14 +727,26 @@ func (e *Editor) paintBlocks(c port.Canvas, s port.Shaper, text bool, aTop Units
 }
 
 // paintBlockGutter draws the gutter of line i of block b, whose rows go
-// from y to bot: the band on all of them, the sign and the marks on its
-// first. No number: a removed row has none in the new text (note 14 §7.2).
+// from y to bot: the band and the bar on all of them, the sign and the
+// marks on its first. No number: a removed row has none in the new text
+// (note 14 §7.2), so its sign sits where the number would; the bar is
+// where an added line's is (decorBar), in the removed colour. The prose
+// gutter has no number column and no room beside a bar: there the sign
+// stays in the marker column and no bar is drawn.
 func (e *Editor) paintBlockGutter(c port.Canvas, s port.Shaper, b RowBlock, i int, y, bot, baseOff, gw float32, st BlockStyle, marks []decor.Mark) {
 	c.Fill(port.R(0, y, gw, bot), st.Gutter)
+	col := st.Sign
+	if col == 0 {
+		col = e.Theme.Removed // as the triangle does (paintBlocks)
+	}
 	sign := e.cache.Get(s, "−", e.Font)
-	// the sign in the marker column
-	mr := e.markerRight(gw)
-	c.Glyphs(sign, 0, len("−"), port.Point{X: e.snapPx(e.numRight() + (mr-e.numRight()-sign.Width)/2), Y: y + baseOff}, st.Sign)
+	sx := e.numRight() + (e.markerRight(gw)-e.numRight()-sign.Width)/2 // no number column (the prose gutter): the sign alone, in the marker column
+	if !e.proseGutterOn() {
+		bx := e.changeBarX(gw)
+		c.Fill(port.R(bx, y, bx+e.Theme.Space.Bar, bot), col)
+		sx = e.numRight() - sign.Width // right-aligned as a number
+	}
+	c.Glyphs(sign, 0, len("−"), port.Point{X: e.snapPx(sx), Y: y + baseOff}, col)
 	key, row := b.Key, i
 	e.paintMarksOn(c, marks, func(m *decor.Mark) bool { return m.Block == key && m.Row == row }, y, e.lineH, 0, e.commentW(), st.Gutter)
 }

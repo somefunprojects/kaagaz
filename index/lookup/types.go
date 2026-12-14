@@ -53,6 +53,9 @@ type Request struct {
 	Limit  int              // KindRefs/KindDef: per-group cut; 0 = index.DefaultLimit
 	Dirty  map[string]int64 // editor: every dirty buffer, root-relative path → version fed to the front; agents: none
 	Budget time.Duration    // the longest gopls is waited for: past it, TimedOut; 0 = wire.DefaultBudget
+	// Seen (hover) is the text the tab shows: the sha256 of the disk bytes
+	// it last read. Answered only on a walk that holds those bytes.
+	Seen workspace.Blob
 }
 
 // Pos is a position in the worktree.
@@ -185,6 +188,11 @@ type Implementer interface {
 // definition: sending nothing, refusing unless gopls holds snap as sent.
 type Hoverer interface {
 	Hover(ctx context.Context, at Loc, snap *workspace.Snapshot) (string, error)
+}
+
+// HoverSender is a Hoverer that may first send snap, never starting gopls.
+type HoverSender interface {
+	HoverSend(ctx context.Context, at Loc, snap *workspace.Snapshot) (string, error)
 }
 
 // Hovers is a Service answering a hover at r.Pos: gopls's text, or "" and

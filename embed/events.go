@@ -95,7 +95,8 @@ type Event struct {
 	// For EvOpened: the file is open in its tab but not shown, because
 	// the person used the file shown meanwhile (Open's doc: a stalled Open
 	// that lands late does not take the pane). The strip says how to show
-	// it.
+	// it. False for a late Open of the file already in front: it stays as
+	// it is, not moved to Lines, and does not take the keyboard.
 	Background bool
 	// For EvLook: the look's colour pairs below the contrast asked of
 	// them (view.Theme.Check), empty if none. Reported, never fixed.

@@ -1,5 +1,5 @@
-
      ws   a.go            Ln 40, Col 1   agent: idle    ?      Review             0 reviewed · 0 open   By rank     ?
+
     27   line 27                                               No changes yet.                                  More
     28   line 28
     29   line 29
@@ -29,7 +29,7 @@
     53   line 53
    cmd-K comment on this line   cmd-alt-R review   cmd-S save
 -- legend --
-01 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+00 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 15  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
 02 bg:accent 110-116
 15 bg:curline 9-59  caret:accent 9  bar:bad 9
 18 scroll:thumb:pill 59  tick-caret:square:accent 59

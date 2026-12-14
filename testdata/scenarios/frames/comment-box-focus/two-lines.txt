@@ -1,17 +1,16 @@
      notes.txt       agent: idle    ?
+
      1 first line
      2 second line
          Comment on line 2 of notes.txt
-          one
           two
+
 
      3 third line
      4 fourth line
      5 fifth line
 -- legend --
-01 fg:dim 21-31  chevron:left:text2 3  chevron:right:border 15  keycap:border 35-36
-02 tick-caret:square:accent 39
+00 fg:dim 21-31  chevron:left:text2 3  chevron:right:border 15  keycap:border 35-36
 03 bg:pending 7-17  bg:curline 18-39  bar:warn 6
 04 fg:warn 9-38
-06 bg:curline 8-37  caret:accent 13
-08 scroll:thumb:pill 39
+05 bg:curline 8-37  caret:accent 13

@@ -74,7 +74,7 @@ func (fr *Front) renameNow(ctx context.Context, at lookup.Loc, snap *workspace.S
 	if err != nil {
 		return RenameResult{}, err
 	}
-	ans, b, err := fr.send(ctx, f, cl, snap)
+	ans, b, err := fr.send(ctx, f, cl, snap, false)
 	if err != nil {
 		return RenameResult{}, fr.classify(f.r, cl, err)
 	}
@@ -91,10 +91,13 @@ func (fr *Front) renameNow(ctx context.Context, at lookup.Loc, snap *workspace.S
 	if f.moved(c0) { // an overlay came or went during the call: refused
 		others[abs] = true
 	}
-	fr.recheckCtx(ctx, f, cl, b, err == nil || noIdent(err))
+	got := err == nil || noIdent(err) || noMeta(err) // as Definition's: a loaded gopls's answer
+	fr.recheckCtx(ctx, f, cl, b, got)
+	if got {
+		fr.answered(f, cl)
+	}
 	if err != nil {
 		return RenameResult{}, fr.classify(f.r, cl, err)
 	}
-	fr.answered(f, cl)
 	return RenameResult{Edits: edits, Build: ans.Build, Unfed: ans.Unfed, Others: slices.Sorted(maps.Keys(others))}, nil
 }

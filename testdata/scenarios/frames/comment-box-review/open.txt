@@ -9,8 +9,8 @@
     10
 
 -- legend --
-12 expand:above:dim 75
-15 bg:draft 82-99  bg:add 100-149  bar:ok 81  bar:warn 81  mark:ring:warn 76
-16 fg:accent 84-86  fg:warn 87-94  rule:warn 83
-17 fg:accent 85-95  rule:warn 83
-20 expand:below:dim 75
+10 expand:above:dim 75
+13 bg:draft 82-99  bg:add 100-149  bar:ok 81  bar:warn 81  mark:ring:warn 76
+14 fg:accent 84-86  fg:warn 87-94  rule:warn 83
+15 fg:accent 85-95  rule:warn 83
+18 expand:below:dim 75

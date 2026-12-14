@@ -61,12 +61,19 @@ func newHoverTestRepo(t *testing.T) (string, *workspace.Workspace) {
 
 func TestZZHoverWhyLeaksPathAndNoCap(t *testing.T) {
 	root, ws := newHoverTestRepo(t)
+	snap, err := ws.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	longErr := fmt.Errorf("gopls: goplsclient: line 99 out of range for %q (%s)\x1b[31m", filepath.Join(root, "a.go"), strings.Repeat("x", 120))
 	svc := New(ws, errHoverer{err: longErr}).(Hovers)
 
-	_, why, err := svc.LookupHover(context.Background(), Request{Pos: &Pos{Path: "a.go", Line: 3, Col: 6}})
+	_, why, err := svc.LookupHover(context.Background(), Request{Pos: &Pos{Path: "a.go", Line: 3, Col: 6}, Seen: snap.Files["a.go"]})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
+	}
+	if why == "not the text shown" || why == "changed since walked" {
+		t.Fatalf("LookupHover did not reach Hoverer: why=%q", why)
 	}
 	if len(why) > 80 || why != display.SafeLine(why) || strings.Contains(why, root) {
 		t.Fatalf("SMALL (errors): LookupHover why uncapped (%d bytes), unescaped, or leaked absolute root %q: %q", len(why), root, why)

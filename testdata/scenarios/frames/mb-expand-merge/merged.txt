@@ -1,6 +1,5 @@
    Results                 2 excerpts · 1 files live    ?
 
-
    c.go lines 4-5                              ↑ ↓ − zoom
      4 line 4
      5 line 5
@@ -21,11 +20,12 @@
        shown above
 
 
+
 -- legend --
 02 fg:dim 87-111  keycap:border 115-116
-04 bg:title 60-119
-05 bg:title 60-119  chevron:down:text2 61-62
-06 expand:above:dim 60
-12 bg:curline 67-119  caret:accent 67
-21 bg:title 60-119  chevron:down:text2 61-62
-22 fg:dim 67-77
+04 bg:title 60-119  chevron:down:text2 61-62
+05 expand:above:dim 60
+11 bg:curline 67-119  caret:accent 67
+19 bg:title 60-119
+20 bg:title 60-119  chevron:down:text2 61-62
+21 fg:dim 67-77

@@ -6,6 +6,7 @@
 # Changed (rev-textpane: every row of words wraps): the head's notes take eleven more rows; the window is 10 rows taller and every row moves down 11; positional only
 # Changed (R77: the base and workspace notes are behind More): the rows move up 13; positional only
 # Changed (R77 amended: an item's why lines are behind More): the rows move up 9; positional only
+# Changed (2026-12-13: the shorter heads): every row and the frame window move up 2; positions only
 size 150 50
 redact "[0-9a-f]{12}"
 redact "c_[0-9a-f]{8}"
@@ -28,8 +29,8 @@ wait idle
 expect code ~ "    7\t// Edited by hand.\n    8\t"
 expect code !~ "┆"
 expect box "why by hand" == closed
-expect row 15 ~ "   7 // Edited by hand."
-expect row 16 ~ "   8 // Point is"
+expect row 13 ~ "   7 // Edited by hand."
+expect row 14 ~ "   8 // Point is"
 
 # the mark in the excerpt opens the box under the line, in the excerpt and
 # in the file's tab alike
@@ -39,12 +40,12 @@ expect code ~ "    7\t// Edited by hand.\n  ┆ \tyou · draft\n  ┆ \t  why by
 expect box-text "why by hand" == "you · draft\n  why by hand"
 # the line pointed at is where it was; what is under the box made room,
 # and the excerpt still shows all of its lines
-expect row 15 ~ "   7 // Edited by hand."
-expect row 16 ~ "you · draft"
-expect row 17 ~ "why by hand"
-expect row 18 ~ "   8 // Point is"
-expect row 20 ~ " 10"
-frame-is open rows 12-21 cols 75-149
+expect row 13 ~ "   7 // Edited by hand."
+expect row 14 ~ "you · draft"
+expect row 15 ~ "why by hand"
+expect row 16 ~ "   8 // Point is"
+expect row 18 ~ " 10"
+frame-is open rows 10-19 cols 75-149
 mark code-click "why by hand"
 expect box "why by hand" == closed
 expect code !~ "┆"

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -37,6 +38,22 @@ type reviewTextIn struct {
 	snap   *docview.Snapshot // doc's flat text if one was made already, else nil
 	claim  []string          // claimLines: the base and what it can claim (R23, R61)
 	git    *gitSrc           // git's list while it is up in place of a document, else nil (its file rows are immutable)
+	headed bool              // a one-shot's claim starts with its look's head (page 1 only): a later page needs a version
+	nosave bool              // that head is the UNSAVED line alone: the refusal of a later page says so
+
+	// lapsed is doc's ticked items the pane shows changed since loaded (lapsedShown), sorted.
+	lapsed []reviewdoc.ContentID
+}
+
+// now is in with its lapsed items written so in the rows of a copy of its
+// document (reviewdoc.LapsedNow): every path that makes the text reads that.
+func (in reviewTextIn) now() reviewTextIn {
+	if len(in.lapsed) > 0 && in.doc != nil {
+		d := *in.doc
+		d.Rows = reviewdoc.LapsedNow(d.Rows, in.lapsed)
+		in.doc, in.snap, in.lapsed = &d, nil, nil
+	}
+	return in
 }
 
 // listOnly heads the review text while git's list is up: git's changed
@@ -65,6 +82,9 @@ func (w *Workspace) reviewTextIn() reviewTextIn {
 		return reviewTextIn{git: w.rv.git.src}
 	case rv.shown != nil:
 		in := reviewTextIn{doc: rv.shown, claim: w.claimLines()}
+		if in.lapsed, _ = w.lapsedShown(); len(in.lapsed) > 1 {
+			slices.SortFunc(in.lapsed, func(a, b reviewdoc.ContentID) int { return bytes.Compare(a[:], b[:]) })
+		}
 		if rv.last != nil && rv.last.Doc() == rv.shown {
 			in.snap = rv.last
 		}
@@ -72,6 +92,9 @@ func (w *Workspace) reviewTextIn() reviewTextIn {
 	}
 	return reviewTextIn{fixed: reviewEmpty}
 }
+
+// reviewTextOnceLimit bounds a one-shot's loads and look together; only tests change it.
+var reviewTextOnceLimit = 60 * time.Second
 
 // reviewTextOnce builds the review text once off the UI goroutine and holds
 // nothing (no rtext cache, no tab adoption, no sessionHead mutation). Used
@@ -101,32 +124,54 @@ func (w *Workspace) reviewTextOnce(ctx context.Context, room int) (*reviewTextBu
 		deadline: reviewDeadline(0), scans: firstScans,
 		read: testHookTreeRead, afterDB: testHookAfterDefaultBase, byCalls: byCalls,
 	}
-	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, reviewTextOnceLimit)
 	defer cancel()
 	stopLife := context.AfterFunc(w.life, cancel)
 	defer stopLife()
 
+	look := reviewMoved
+	if w.cfg.ReviewMoved != nil {
+		look = w.cfg.ReviewMoved
+	}
+	moved, lookErr := "", errors.New("the look did not finish") // the look after the last load, on its goroutine (Close waits); only a look that returned clears it
 	coarseTry, coarseKept := 0, false
 	var res *rvResult
 	for {
 		spec.deadline = reviewDeadline(coarseTry)
 		loadCh := make(chan *rvResult, 1)
+		again := false
 		if err := w.spawnUnlessClosed("review text once", func() {
 			r := &rvResult{err: errors.New("review unavailable: internal error while loading (see the log)")}
 			defer func() { loadCh <- r }()
 			r = w.loadReviewSpec(runCtx, spec)
+			again = r.err == nil && !r.torn && refineCoarseStep(r.sess, &coarseTry, &coarseKept)
+			if !again && r.err == nil && r.ledger != nil && r.ledger.ChangeSet != nil && runCtx.Err() == nil && !w.isClosed() {
+				func() {
+					if !w.cfg.Strict { // a panic in the look reports as the review layer (report and run); the answer says NOT CHECKED
+						defer safego.Catch("review text look", func(what string, r any, stack []byte) { w.layerPanicked("review", what, r, stack) })
+					}
+					moved, lookErr = look(runCtx, r.ledger.ChangeSet)
+				}()
+			}
 		}); err != nil {
 			return nil, err
 		}
 		res = <-loadCh
-		if ctx.Err() != nil || w.isClosed() || res.err != nil || res.torn || !refineCoarseStep(res.sess, &coarseTry, &coarseKept) {
+		if ctx.Err() != nil || w.isClosed() || res.err != nil || res.torn || !again {
 			break
 		}
 	}
-	return w.finishOnceResult(ctx, res, spec, room)
+	head, key := "", keyNameIn(w.keymapFor(w.keysCaptured.Load()), CmdReviewReload) // not keyName: off the UI goroutine
+	if lookErr != nil {
+		head = claim.NotCheckedReload(key)
+	} else if moved != "" {
+		head = claim.WithdrawnReload(key)
+	}
+	return w.finishOnceResult(ctx, res, spec, room, head)
 }
 
-func (w *Workspace) finishOnceResult(ctx context.Context, res *rvResult, spec reviewLoadSpec, room int) (*reviewTextBuild, error) {
+// finishOnceResult answers from the one-shot's load; head, if not "", heads the claim's lines.
+func (w *Workspace) finishOnceResult(ctx context.Context, res *rvResult, spec reviewLoadSpec, room int, head string) (*reviewTextBuild, error) {
 	if w.isClosed() {
 		return nil, wire.Errorf(wire.CodeClosed, "the editor window closed")
 	}
@@ -151,6 +196,15 @@ func (w *Workspace) finishOnceResult(ctx context.Context, res *rvResult, spec re
 	in := reviewTextIn{
 		doc:   doc,
 		claim: []string{claim.Short(c, display.SafeLine)},
+	}
+	if head != "" {
+		in.claim, in.headed = append([]string{head}, in.claim...), true
+	}
+	if files, _ := w.UnsavedNow(); len(files) > 0 { // read last: an edit typed during the load is named; a save in flight too (the safe side)
+		for i, f := range files {
+			files[i] = display.SafeLine(f)
+		}
+		in.claim, in.headed, in.nosave = slices.Insert(in.claim, len(in.claim)-1, claim.Unsaved(files)), true, !in.headed
 	}
 	return w.pageReviewTextOnce(ctx, in, room)
 }
@@ -216,6 +270,12 @@ func (c *Control) serveReviewText(ctx context.Context, r wire.ShowRequest) (wire
 		return info, err
 	}
 	page := max(r.Page, 1)
+	if page > 1 && r.Version == "" && b.in.headed {
+		if b.in.nosave {
+			return info, wire.Errorf(wire.CodeBadRequest, "open files hold unsaved edits that are not in this answer (page 1 names them): ask again from page 1, or ask page %d with page 1's version", page)
+		}
+		return info, wire.Errorf(wire.CodeBadRequest, "the review changed or could not be checked since it was loaded (page 1 says which): ask again from page 1, or ask page %d with page 1's version", page)
+	}
 	if page > b.pages() {
 		return info, wire.PageOutOfRange(page, b.pages(), version)
 	}
@@ -225,7 +285,7 @@ func (c *Control) serveReviewText(ctx context.Context, r wire.ShowRequest) (wire
 
 // same says whether in and o make the same text.
 func (in reviewTextIn) same(o reviewTextIn) bool {
-	return in.fixed == o.fixed && in.doc == o.doc && in.git == o.git && slices.Equal(in.claim, o.claim)
+	return in.fixed == o.fixed && in.doc == o.doc && in.git == o.git && slices.Equal(in.claim, o.claim) && slices.Equal(in.lapsed, o.lapsed)
 }
 
 // reviewTextOut is a review text made.
@@ -241,6 +301,7 @@ type reviewTextOut struct {
 // and ends it (false). onUI counts the work for the frame's tests
 // (internal/work): only a build on the UI goroutine is a frame's work.
 func (in reviewTextIn) build(stop func() bool, onUI bool) (reviewTextOut, bool) {
+	in = in.now()
 	if in.git != nil {
 		if onUI {
 			work.Add(work.Rows, len(in.git.items))

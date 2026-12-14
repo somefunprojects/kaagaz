@@ -207,14 +207,14 @@ func TestQuietRangesAreRoles(t *testing.T) {
 // interface face comes in note 14's steps at whatever size it has.
 func TestSpaceDensityAndFaces(t *testing.T) {
 	d := DefaultTheme(true)
-	if d.Space.PaneHeader != 40 || d.Space.StatusStrip != 24 || d.Space.Bar != 3 || d.Space.Leading != 1.5 {
+	if d.Space.PaneHeader != 32 || d.Space.StatusStrip != 24 || d.Space.Bar != 3 || d.Space.Leading != 1.5 {
 		t.Errorf("default space %+v", d.Space)
 	}
 	if h := d.RowHeight(port.FontSpec{Size: 14}); h != 21 {
 		t.Errorf("a 14 px code face has %v px rows, want 21", h)
 	}
 	c := Theme{Density: DensityCompact, Space: Space{TrayRow: 30}}.Resolve()
-	if c.Space.TrayRow != 30 || c.Space.PaneHeader != 34 || c.Space.Divider != 1 || c.Space.Leading != 1.35 {
+	if c.Space.TrayRow != 30 || c.Space.PaneHeader != 27 || c.Space.Divider != 1 || c.Space.Leading != 1.35 {
 		t.Errorf("compact space %+v", c.Space)
 	}
 	if h := c.RowHeight(port.FontSpec{Size: 14}); h != 19 {
@@ -417,19 +417,19 @@ func TestOneThemeType(t *testing.T) {
 // change back and forth.
 func TestSpaceScalesWithTheCodeFace(t *testing.T) {
 	d := DefaultTheme(true)
-	if d.Space.Pad != 10 || d.Space.Side != 20 || d.Space.ItemHead != 32 || d.Space.Unit != 4 {
+	if d.Space.Pad != 10 || d.Space.Side != 20 || d.Space.ItemHead != 23 || d.Space.Unit != 4 {
 		t.Fatalf("note 14 §2 at 13 px: %+v", d.Space)
 	}
 	big := d
 	big.Code.Size = 26
 	big = big.Resolve()
-	if big.Space.Side != 40 || big.Space.PaneHeader != 80 || big.Space.Gap != 16 || big.Space.Leading != 1.5 {
+	if big.Space.Side != 40 || big.Space.PaneHeader != 64 || big.Space.Gap != 16 || big.Space.Leading != 1.5 {
 		t.Errorf("a 26 px code face on a resolved theme: %+v", big.Space)
 	}
 	if big.Resolve() != big {
 		t.Error("resolving twice changes the lengths")
 	}
-	if ls := big.ListStyle(); ls.LaneH != 72 || ls.PadX != 40 || ls.MarkR != 16 {
+	if ls := big.ListStyle(); ls.LaneH != 52 || ls.PadX != 40 || ls.MarkR != 16 {
 		t.Errorf("the list at 26 px: lane %v, pad %v, mark %v", ls.LaneH, ls.PadX, ls.MarkR)
 	}
 	back := big

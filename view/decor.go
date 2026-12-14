@@ -227,10 +227,16 @@ func (e *Editor) ChangeHitPoint(key uint64) (port.Point, bool) {
 	return port.Point{}, false
 }
 
+// changeBarX is the left edge of a line's change bar: in the marker column,
+// just right of the number (an added line's, a removed row's).
+func (e *Editor) changeBarX(gw float32) float32 {
+	return min(e.numRight()+e.Theme.Space.Unit/2, gw-e.Theme.Space.Bar)
+}
+
 // decorBar paints the gutter bars beside line [ls, le], over the rows
 // from top to bot, and the removed-lines triangles on its edges (decor.Span.Dot).
 func (e *Editor) decorBar(c port.Canvas, decs []decor.Span, line, ls, le int, gw, top, bot, bandH, H float32, hasTop, hasBot bool) {
-	x := min(e.numRight()+e.Theme.Space.Unit/2, gw-e.Theme.Space.Bar) // in the marker column, just right of the number
+	x := e.changeBarX(gw)
 	x0, x1 := e.numRight(), e.markerRight(gw)
 	for _, d := range decs {
 		if d.Bar != 0 && meets(d, ls, le) {
@@ -328,16 +334,38 @@ func (e *Editor) OffsetAt(p port.Point) (off int, ok bool) {
 	return off, true
 }
 
-// PastLineEnd reports whether p is right of the end of its line's text:
-// a place on no character, though OffsetAt gives the line's end there.
-func (e *Editor) PastLineEnd(p port.Point) bool {
-	off, ok := e.OffsetAt(p)
-	if !ok {
-		return false
+// CharAt is the character p (a point of the view) is on, as the latest
+// layout placed it: the bytes [from, to) of the cluster whose glyph box (x
+// and advance on the row painted at p.Y, the painter's rowParts) holds p,
+// out to whole graphemes; a ligature's box holds all its characters. ok is
+// false on no character: blank space right or left of a row's text (past a
+// line's or a wrapped row's end, a continuation row's indent), the gutter,
+// a fold count or tail, a box, a note or block row, the band, above the
+// first or below the last row, a markdown grid row. A blank (space, tab)
+// is a character. It moves nothing; OffsetAt is the caret stop.
+func (e *Editor) CharAt(p port.Point) (from, to int, ok bool) {
+	if e.shaper == nil || e.inFrame {
+		return 0, 0, false
 	}
-	line := e.text.OffsetToPoint(off).Line
-	return off == e.text.LineEnd(line) &&
-		float64(p.X-(e.contentLeft()-e.lineOutdent(line, nil)))+e.scrollX > e.caretX(off)
+	e.sync()
+	line, row := e.rowAtY(p.Y)
+	l := e.ln(line)
+	if at, ok := e.lineAt(p, false); !ok || at != line || row >= l.rows() || e.UnderAt(p).Kind != UnderText || e.gridHit(line) != nil {
+		return 0, 0, false
+	}
+	x, a, b := float64(p.X-(e.contentLeft()-e.lineOutdent(line, nil)))+e.scrollX, -1, -1
+	l.rowParts(row, x, x, func(ll *LineLayout, px float64, base, pf, pt int) {
+		for _, c := range ll.Clusters {
+			if a < 0 && c.Adv > 0 && int(c.Byte) >= pf && int(c.Byte) < pt && x >= px+float64(c.X) && x < px+float64(c.X+c.Adv) {
+				a, b = base+int(c.Byte), base+int(c.Byte+c.Len)
+			}
+		}
+	})
+	if a < 0 {
+		return 0, 0, false
+	}
+	t := e.lt()
+	return l.ls + t.snap(line, a, false), l.ls + t.snap(line, b, true), true
 }
 
 // RevealBelow asks the next frame to bring the main caret's row into view
@@ -408,6 +436,25 @@ func (e *Editor) RowInView(off int) (top, bot, viewH float32, ok bool) {
 	line, row, _ := e.caretPos(off)
 	top = e.rowTop(line, row)
 	return top, top + float32(e.heights().RowHeight(line).Px()), e.viewH(), true
+}
+
+// XInView is CharInView's x.
+func (e *Editor) XInView(off int) (x float32, ok bool) {
+	x, _, ok = e.CharInView(off)
+	return x, ok
+}
+
+// CharInView is where the character at byte off is painted now, in the
+// view's coordinates: its x and its own row's top, whatever the caret's wrap
+// affinity. ok false before the first frame. It moves nothing.
+func (e *Editor) CharInView(off int) (x, top float32, ok bool) {
+	if e.shaper == nil || e.lineH <= 0 {
+		return 0, 0, false
+	}
+	e.sync()
+	p := e.pt(e.text.ClipOffset(max(0, min(off, e.text.Len())), rope.Left))
+	row, cx := e.ln(p.Line).caretRX(p.Col, false)
+	return e.viewXLine(p.Line, cx), e.rowTop(p.Line, row), true
 }
 
 // SelectRange makes [from, to) of the current text the only selection and

@@ -30,15 +30,16 @@ More: [running it](#running-standalone-kgz) · [embedding guide](embed/INTEGRATE
   and quotes; comments survive undo, redo, and line moves, and send as a batch to the active agent
   session.
 - **Change review:** full diff review tab sorted by importance, per-item folding, local review
-  marks, and hunk-coverage checks.
+  marks, hunk-coverage checks, and an old version beside it that follows the change you are on
+  (`review.oldFollow`, two panes).
 - **Direct Markdown prose editing:** `.md` files open in Prose Mode by default (proportional font,
   three heading sizes, always-visible dimmed syntax, viewport-width wrapping, blockquote bars,
   highlighted fenced code cards, smart list Enter), with `ctrl-alt-M` to toggle raw source.
 - **Daily-driver navigation & editing:** two-side splits where everything is a tab (files, review,
   search results, keys list), VS Code and JetBrains (`-keys jetbrains`) presets, quick open, find
   and replace across files, breadcrumbs/outline, and Go definitions, references, implementations,
-  go-to-symbol, and rename via a lazy per-repo `gopls` pool (capped at 3 processes) plus a built-in
-  index.
+  go-to-symbol, hover, and rename via a lazy per-repo `gopls` pool (capped at 3 processes) plus a
+  built-in index.
 - **Remote client/server:** `remote/server` embeds in a macOS or Linux server (zero UI imports) and
   serves files, search, diffs, `gopls`, and `kgz` CLI relays to the client editor over one
   host-supplied `io.ReadWriteCloser` byte stream per worktree.
@@ -58,6 +59,7 @@ When an editor is running, `kgz` talks to it over its control socket (`KGZ_SOCKE
 kgz open path/to/file:42
 kgz comment path/to/file:10-20 "why this?"
 kgz review text                          # page 1; --page N, or --all for the whole text
+kgz version                              # which kaagaz build this kgz is
 kgz search "pattern"
 kgz def SymbolName
 kgz refs pkg.SymbolName
@@ -118,7 +120,7 @@ Learned from (ideas and behaviour; no code was taken):
   [Unison](https://github.com/richardwilkes/unison), go-edit, go-glyph and go-gui: read to see how
   others solved the same problems.
 
-Ported, with its notice kept: the collision check from [sha1dc](https://github.com/cr-marcstevens/sha1collisiondetection) (MIT).
+Ported, with its notice kept: the collision check from [sha1dc](https://github.com/cr-marcstevens/sha1collisiondetection) (MIT), and a few declarations of Gio's in one test (see ACKNOWLEDGEMENTS).
 
 ## Testing
 

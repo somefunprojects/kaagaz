@@ -1,19 +1,19 @@
-                                                              Review ×    Results ×
-     ws   d.go  ●         Ln 10, Col 1   agent: idle    ?
+     ws   d.go  ●         Ln 10, Col 1   agent: idle    ?     Review ×    Results ×
+
      1   line 1                                                Results                 3 excerpts · 2 files live    ?
      2   tab above
      3   line 2                                                d.go lines 4-5                              ↑ ↓ − zoom
-     4   line 3
-     5   edge above                                              6 line 4
-     6   line 4                                                  7 line 5
-     7   line 5                                                  8 mine
-     8   mine
-     9   edge below                                            e.go lines 1-1                              ↑ ↓ − zoom
-    10   line 6                                                  1 e one
-    11   line 7
-    12   line 8                                                d.go lines 9-10                             ↑ ↓ − zoom
-    13   line 9                                                 13 line 9
-    14   line 10                                                14 line 10
+     4   line 3                                                  6 line 4
+     5   edge above                                              7 line 5
+     6   line 4                                                  8 mine
+     7   line 5
+     8   mine                                                  e.go lines 1-1                              ↑ ↓ − zoom
+     9   edge below                                              1 e one
+    10   line 6                                                d.go lines 9-10                             ↑ ↓ − zoom
+    11   line 7                                                 13 line 9
+    12   line 8                                                 14 line 10
+    13   line 9
+    14   line 10
     15   line 11
     16
 
@@ -29,18 +29,17 @@
 
    ctrl-minus back   cmd-K comment on this line   cmd-alt-R review  cmd-S  save
 -- legend --
-00 fg:dim 69  fg:dim 82  under:text2 72-84
-01 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 18  keycap:border 55-56
+00 fg:dim 5-6  fg:dim 26-37  fg:dim 41-51  fg:dim 69  fg:dim 82  under:text2 72-84  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 18  keycap:border 55-56
 02 fg:dim 87-111  keycap:border 115-116
 03 bg:add 9-59  bar:ok 6
 04 bg:title 60-119  chevron:down:text2 61-62
-05 bg:title 60-119
-06 bg:add 9-59  bar:ok 6  expand:above:dim 60
-08 expand:below:dim 60
-09 bg:add 9-59  bg:title 60-119  bar:ok 6
-10 bg:add 9-59  bg:title 60-119  bar:ok 6  chevron:down:text2 61-62
-11 bg:curline 9-59  caret:accent 9  expand:below:dim 60
-13 bg:title 60-119  chevron:down:text2 61-62
-14 expand:above:dim 60
-15 expand:below:dim 60
+05 expand:above:dim 60
+06 bg:add 9-59  bar:ok 6
+07 expand:below:dim 60
+08 bg:title 60-119
+09 bg:add 9-59  bg:title 60-119  bar:ok 6  chevron:down:text2 61-62
+10 bg:add 9-59  bar:ok 6  expand:below:dim 60
+11 bg:curline 9-59  bg:title 60-119  caret:accent 9  chevron:down:text2 61-62
+12 expand:above:dim 60
+13 expand:below:dim 60
 29 fg:dim 14-17  fg:dim 27-46  fg:dim 60-65  fg:dim 75-78

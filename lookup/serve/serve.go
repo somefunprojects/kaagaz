@@ -469,7 +469,12 @@ type feed struct {
 	gen       uint64
 }
 
-func (f *feed) update() (map[string]int64, uint64, []string) {
+func (f *feed) update() (map[string]int64, uint64, []string) { return f.run(false) }
+
+// run is update, or with rest a pointer rest's (rule 4, form S): while any
+// buffer of the editor is unsaved (Go or not, sent or not) it closes and
+// sends nothing; with none it closes what was sent, and sends nothing.
+func (f *feed) run(rest bool) (map[string]int64, uint64, []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	mode := front.ModeGopls
@@ -496,6 +501,9 @@ func (f *feed) update() (map[string]int64, uint64, []string) {
 	var notes []string
 	large := 0
 	for _, u := range f.bufs() {
+		if rest { // the generation moves only by the mode change above, as in update
+			return nil, f.gen, nil
+		}
 		name := f.sub + u.Path
 		if n, err := f.names.Name(name); err == nil {
 			name = n
@@ -610,6 +618,7 @@ func Late(root, owner string, unsaved func() []ui.Unsaved, o Options) (l wire.Lo
 			if f, ok := lk.(lookupwire.Fast); ok && !o.WalkFirst {
 				ctl.SetDefFast(defFastFunc(f, life)) // answer first, confirm after (LookDef)
 			}
+			ctl.SetHover(hoverFunc(lk, unsaved)) // a rest's hover (ui/hoverpop.go); nil when lk cannot hover
 		}
 		ctl.SetSearch(lk.Search) // cmd-shift-F asks what dt search asks, in-process
 		ctl.SetPaths(paths)      // quick open lists the index's files, in-process
@@ -626,6 +635,7 @@ func Late(root, owner string, unsaved func() []ui.Unsaved, o Options) (l wire.Lo
 		if ctl != nil && first {
 			ctl.SetDef(nil)
 			ctl.SetDefFast(nil)
+			ctl.SetHover(nil)
 			ctl.SetDoing(nil)
 			ctl.SetSearch(nil)
 			ctl.SetPaths(nil)
@@ -654,6 +664,12 @@ func defFunc(l lookupwire.Lookups) ui.DefFunc {
 // any Go buffer is unsaved, before or after the call, as AtFast's feed asks
 // again (unsaved: the editor's; none given or nil: unknown).
 func hoverFunc(l lookupwire.Lookups, unsaved ...func() []ui.Unsaved) func(ctx context.Context, r ui.DefRequest) (text, why string, err error) {
+	return hoverRest(l, nil, nil, unsaved...)
+}
+
+// hoverRest is hoverFunc with f's rest step (f.run(true) under tr) in the
+// slot after its unsaved check; f nil: no step.
+func hoverRest(l lookupwire.Lookups, f *feed, tr *lookupwire.FedTracker, unsaved ...func() []ui.Unsaved) func(ctx context.Context, r ui.DefRequest) (text, why string, err error) {
 	hv, ok := l.(lookupwire.Hover)
 	if !ok {
 		return nil
@@ -661,11 +677,23 @@ func hoverFunc(l lookupwire.Lookups, unsaved ...func() []ui.Unsaved) func(ctx co
 	dirty := func() bool {
 		return len(unsaved) == 0 || unsaved[0] == nil || slices.ContainsFunc(unsaved[0](), func(u ui.Unsaved) bool { return front.GoRelevant(u.Path) })
 	}
+	slot := make(chan struct{}, 1) // one hover at a time per editor: a second waits, never sends again
 	return func(ctx context.Context, r ui.DefRequest) (string, string, error) {
 		if ctx.Err() == nil && dirty() { // a cancelled context: the service says so
 			return "", "unsaved buffer", nil
 		}
-		text, why, err := hv.HoverAt(ctx, r.Path, r.Line, r.Col, r.Name)
+		select {
+		case slot <- struct{}{}:
+			defer func() { <-slot }()
+			if ctx.Err() == nil && dirty() { // made unsaved while it waited
+				return "", "unsaved buffer", nil
+			}
+		case <-ctx.Done():
+		}
+		if f != nil && ctx.Err() == nil {
+			tr.Feed(func() (map[string]int64, uint64, []string) { return f.run(true) })
+		}
+		text, why, err := hv.HoverAt(ctx, r.Path, r.Line, r.Col, r.Seen)
 		if text != "" && dirty() {
 			return "", "unsaved buffer", nil
 		}

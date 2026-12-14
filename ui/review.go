@@ -45,6 +45,11 @@ type reviewPane struct {
 	// moved the session on already; everything the pane says (coverage,
 	// items, states) is of the document the reader sees.
 	shown *reviewdoc.Doc
+	// Old Version Follows Review (oldFollowStep): on, the item last followed, the tab it placed. Not stored.
+	oldFollow bool
+	oldAt     reviewdoc.ContentID
+	oldTab    *mbPane
+	oldQuiet  bool // openEntries leaves the keys and the way back alone
 	// text is the shown document's row text (or what stands in its place:
 	// loading, an error, no review), lines its lines; lines[i].Start is a
 	// byte offset of text.
@@ -1042,7 +1047,9 @@ func (w *Workspace) ensureReviewText() {
 		return
 	}
 	rv.textDirty = false
-	out, _ := w.reviewTextIn().build(nil, w.onUI())
+	in := w.reviewTextIn()
+	in.lapsed = nil // the document's own text; kgz review text alone says the pane's lapses
+	out, _ := in.build(nil, w.onUI())
 	if out.snap != nil {
 		rv.last = out.snap
 	}
@@ -1288,10 +1295,44 @@ func (w *Workspace) progressNow() reviewdoc.Progress {
 	if w.rv.code.src == nil {
 		return p
 	}
-	if n := w.rv.code.src.Current().ReviewedDrifted(); n > 0 {
+	ids, ok := w.lapsedShown()
+	n := len(ids)
+	if !ok { // nothing painted yet (the first build), or no ledger: the painted snapshot's own count
+		n = w.rv.code.src.Current().ReviewedDrifted()
+	}
+	if n > 0 {
 		p.Reviewed, p.LapsedItems, p.Lapsed = p.Reviewed-n, p.LapsedItems+n, p.Lapsed+n
 	}
 	return p
+}
+
+// lapsedShown is the items the shown document holds ticked that are changed
+// now, each once: a live excerpt drifted in the painted snapshot (at the
+// item's own lines), or its file's open tab not what the load read
+// (changedFolded: by the whole file, for an item with no rows of its own).
+// The state is the shown document's, whatever the painted one says: one
+// document's count, never more than it holds ticked, also while another
+// load is still painted (a sliced reload's build: the judging is that
+// load's, so a tab that already matches the new one can read changed for
+// those frames; DECISIONS). ok is false with no painted document or ledger.
+func (w *Workspace) lapsedShown() (out []reviewdoc.ContentID, ok bool) {
+	cur := w.rv.code.src.Current()
+	if d := cur.Doc; d == nil || d.Ledger == nil || w.rv.shown.Ledger == nil {
+		return nil, false
+	}
+	var seen map[reviewdoc.ContentID]bool
+	for _, cs := range [][]reviewdoc.ContentID{cur.DriftedItems(), w.changedFoldedList()} {
+		for _, c := range cs {
+			if it, has := w.rv.shown.Item(c); has && it.State == reviewdoc.Reviewed && !seen[c] {
+				if seen == nil {
+					seen = map[reviewdoc.ContentID]bool{}
+				}
+				seen[c] = true
+				out = append(out, c)
+			}
+		}
+	}
+	return out, true
 }
 
 // coverageCounts is the coverage line's counts alone (claim.Marks), "" while

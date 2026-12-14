@@ -221,6 +221,8 @@ type Item struct {
 	// Lapsed are marks recorded at this place for other content. They are
 	// shown here only while the item is not Reviewed.
 	Lapsed []Mark
+	// ChangedNow is set only on LapsedNow's copies: ticked, and changed since loaded.
+	ChangedNow bool
 
 	// seq is the item's position in the ledger's unit order.
 	seq int

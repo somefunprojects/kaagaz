@@ -65,6 +65,10 @@ func fcSurface(t *testing.T, n int) (*Loop, *surface) {
 	for range 3 {
 		s.frame()
 	}
+	// the open tabs notice the writes above by the 250 ms poll: a test that
+	// ticks, marks or folds before they did is refused now and then
+	// ("unsaved skipped", "Review reloading"), so the rig waits for them
+	fcTabsCaughtUp(t, l, s, n)
 	return l, s
 }
 

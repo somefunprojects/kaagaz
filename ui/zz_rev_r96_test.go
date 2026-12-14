@@ -3,7 +3,9 @@ package ui
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/somefunprojects/kaagaz/port"
 	"github.com/somefunprojects/kaagaz/wire"
@@ -98,16 +100,44 @@ func TestZZRevR96DuplicatePathOlderControlShowAfterNewerOpen(t *testing.T) {
 	hub := wire.NewHub(nil)
 	ctl := NewControl(w, hub)
 
-	var evs []wire.Event
+	var (
+		evMu        sync.Mutex
+		evs         []wire.Event
+		initialDone bool
+		initialCh   = make(chan wire.Event, 1)
+		flushed     = make(chan struct{}, 1)
+	)
 	unsub, err := hub.Subscribe(context.Background(), wire.SubscribeRequest{}, func(ev wire.Event) {
-		if ev.Kind == wire.EvFocus {
+		switch ev.Kind {
+		case wire.EvFocus:
+			evMu.Lock()
+			if !initialDone {
+				initialDone = true
+				evMu.Unlock()
+				initialCh <- ev
+				return
+			}
 			evs = append(evs, ev)
+			evMu.Unlock()
+		case wire.EvEnd:
+			select {
+			case flushed <- struct{}{}:
+			default:
+			}
 		}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unsub()
+	select {
+	case initEv := <-initialCh:
+		if initEv.View == nil || initEv.View.Path != "a.go" || initEv.View.Lines != nil {
+			t.Fatalf("unexpected initial subscribe EvFocus: %+v", initEv)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for initial subscribe EvFocus")
+	}
 
 	gx := g.gate(w.cfg.Root + "/x.go")
 	infos, errs := showAsync(ctl, "x.go", &wire.LineRange{From: 1, To: 1})
@@ -135,14 +165,37 @@ func TestZZRevR96DuplicatePathOlderControlShowAfterNewerOpen(t *testing.T) {
 	if strings.Contains(w.Message(), "x.go:1 shown") {
 		t.Fatalf("older ctl.Show overwrote strip with %q even though line 3 is shown", w.Message())
 	}
-	if !info.Background {
-		t.Fatalf("older ctl.Show returned Background=false for line 1 when newer line 3 already showed")
+	if info.Background || info.Lines != nil {
+		t.Fatalf("older ctl.Show for already-in-front x.go returned Background=%v Lines=%v, want Background=false and Lines=nil (must not claim line 1 or background)", info.Background, info.Lines)
 	}
-	if len(evs) > 0 {
-		last := evs[len(evs)-1]
-		if last.View != nil && last.View.Path == "x.go" && last.View.Lines != nil && last.View.Lines.From == 1 {
+	const wantNote = "not moved to line 1: screen in use"
+	if info.Note != wantNote {
+		t.Fatalf("older ctl.Show for already-in-front x.go returned Note=%q, want %q", info.Note, wantNote)
+	}
+	if w.inBg != nil {
+		t.Fatalf("older ctl.Show for already-in-front x.go left w.inBg=%+v, want nil", w.inBg)
+	}
+	if _, ok := w.bgByPath["x.go"]; ok {
+		t.Fatalf("older ctl.Show for already-in-front x.go left bgByPath entry for x.go (bgByPath=%v)", w.bgByPath)
+	}
+	// Flush the hub's FIFO delivery queue before reading evs so no event
+	// published by Show can still be in flight.
+	hub.Publish(wire.Event{Kind: wire.EvEnd, Reason: "flush"})
+	select {
+	case <-flushed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out flushing hub subscriber")
+	}
+	evMu.Lock()
+	gotEvs := append([]wire.Event(nil), evs...)
+	evMu.Unlock()
+	for _, ev := range gotEvs {
+		if ev.View != nil && ev.View.Path == "x.go" && ev.View.Lines != nil && ev.View.Lines.From == 1 {
 			t.Fatalf("older ctl.Show published EvFocus for line 1 when line 3 is on screen")
 		}
+	}
+	if len(gotEvs) != 0 {
+		t.Fatalf("older ctl.Show for already-in-front x.go published %d unexpected EvFocus event(s): %+v", len(gotEvs), gotEvs)
 	}
 }
 

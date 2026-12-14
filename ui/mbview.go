@@ -203,7 +203,9 @@ func (w *Workspace) openResultsFrom(h port.Host, by, title string, xs []mbExcerp
 // openEntries is openResultsFrom with the entries made (es, n excerpts of
 // xs): a tour's (tour.go) are its own. It returns the results shown.
 func (w *Workspace) openEntries(h port.Host, by, title string, xs []mbExcerpt, es []mbuf.Entry, n int, fresh, asked bool) *mbPane {
-	w.leave() // results shown (a search's, several references): back is where the caret was
+	if !w.rv.oldQuiet {
+		w.leave() // results shown (a search's, several references): back is where the caret was
+	}
 	var v *vtab
 	for _, p := range w.results() {
 		if p.title == title && p.by == by {
@@ -277,6 +279,9 @@ func (w *Workspace) openEntries(h port.Host, by, title string, xs []mbExcerpt, e
 	}
 	w.fill(p, xs, es, n)
 	w.navSweep() // places in a list replaced let go of it
+	if w.rv.oldQuiet {
+		return p // placed beside the review; the keys stay where they are (oldFollowStep)
+	}
 	held := w.isHeldOff() || p.list.OffText && p.list.Refused
 	w.focusSide(h, w.whereIs(v)) // the results' side, whatever the roles
 	if held || w.isHeldOff() {   // a box was left by it or before: the keys stay off the code
@@ -896,8 +901,11 @@ func (w *Workspace) cancelUndo() { w.undo.Cancel() }
 
 // keyName is the first key of command id in the keymap the workspace uses,
 // as the key strip spells it, or the command's name if it has none.
-func (w *Workspace) keyName(id string) string {
-	if ks := w.keymap().Keys(id); len(ks) > 0 {
+func (w *Workspace) keyName(id string) string { return keyNameIn(w.keymap(), id) }
+
+// keyNameIn is keyName in the keymap k, on any goroutine.
+func keyNameIn(k Keymap, id string) string {
+	if ks := k.Keys(id); len(ks) > 0 {
 		return KeyString(ks[0])
 	}
 	return id

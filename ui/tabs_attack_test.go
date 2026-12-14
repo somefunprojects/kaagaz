@@ -125,8 +125,8 @@ func TestTabsAttackSizesAndWidths(t *testing.T) {
 				if w.lay.strips[0].tabs.Max.Y > w.fileTitleRect().Min.Y || w.fileTitleRect().Max.Y > w.fileRect().Min.Y {
 					t.Fatalf("size %v width %v: strip %v header %v file %v overlap", size, width, w.lay.strips[0].tabs, w.fileTitleRect(), w.fileRect())
 				}
-				if w.lay.strips[0].tabs.Dy() != w.th.Space.ItemHead && w.fileRect().Dy() > 2*w.th.Space.ItemHead {
-					t.Fatalf("size %v: strip %v high, the token is %v", size, w.lay.strips[0].tabs.Dy(), w.th.Space.ItemHead)
+				if w.lay.strips[0].tabs.Dy() != w.th.Space.TabStrip && w.fileRect().Dy() > 2*w.th.Space.TabStrip {
+					t.Fatalf("size %v: strip %v high, the token is %v", size, w.lay.strips[0].tabs.Dy(), w.th.Space.TabStrip)
 				}
 				p, ok := s.tabPiece(n)
 				if !ok {

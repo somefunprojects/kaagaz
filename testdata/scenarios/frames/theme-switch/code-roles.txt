@@ -1,22 +1,22 @@
-
      ws   geometry.go        agent: working…   saved    ?      Review             0 reviewed · 1 open   By rank     ?
+
      1   // Package geometry is a small sample for the kaaga   Code
-     2   // comment on it, send the comments to the stand-in
-     3   package geometry                                      Changes since commit bd0e858158a5                More
-     4
-     5   import "math"                                             Code 0 of 1 reviewed
-     6
+     2   // comment on it, send the comments to the stand-in   Changes since commit bd0e858158a5                More
+     3   package geometry
+     4                                                             Code 0 of 1 reviewed
+     5   import "math"
+     6                                                             geometry.go modified +1
      7   // Edited by hand.
-     8   // Point is a position in logical pixels.                 geometry.go modified +1
-     9   type Point struct{ X, Y float64 }
-    10                                                             type Point struct{ X, Y float64…  +1  small change
-    11   // Rect is an axis-aligned rectangle.                   4
-    12   type Rect struct{ Min, Max Point }                      5 import "math"
-    13                                                           6
-    14   // Dx returns the width of r.                           7 // Edited by hand.
-    15   func (r Rect) Dx() float64 { return r.Max.X - r.Min     8 // Point is a position in logical pixels.
-    16                                                           9 type Point struct{ X, Y float64 }
-    17   // Dy returns the height of r.                         10
+     8   // Point is a position in logical pixels.                 type Point struct{ X, Y float64…  +1  small change
+     9   type Point struct{ X, Y float64 }                       4
+    10                                                           5 import "math"
+    11   // Rect is an axis-aligned rectangle.                   6
+    12   type Rect struct{ Min, Max Point }                      7 // Edited by hand.
+    13                                                           8 // Point is a position in logical pixels.
+    14   // Dx returns the width of r.                           9 type Point struct{ X, Y float64 }
+    15   func (r Rect) Dx() float64 { return r.Max.X - r.Min    10
+    16
+    17   // Dy returns the height of r.
     18   func (r Rect) Dy() float64 { return r.Max.Y - r.Min
     19
     20   // Area returns the area of r.
@@ -35,19 +35,21 @@
 
    cmd-K comment on this line   cmd-alt-R review                  Comment added (2 in drafts, ctrl-alt-enter to send)
 -- legend --
-01 fg:dim 5-6  fg:dim 29-43  fg:dim 47-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
+00 fg:dim 5-6  fg:dim 29-43  fg:dim 47-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
 02 fade:right:bg 57-59
-03 fade:right:bg 57-59  bar:lane:dim 63-116
-04 bg:accent 110-116  tick-change:square:ok 59
-06 tick-comment:square:accent 59  checkbox:open:border 63-64
-08 bg:add 9-59  bar:ok 6  scroll:thumb:pill 59  tick-comment:square:warn 59
-09 bg:title 60-119  fg:ok 88-89  chevron:down:text2 61-62  checkbox:open:border 63-64
-10 bg:item 60-119
-11 bg:item 60-119  fg:ok 101-102  tick-comment:square:warn 59  tick-caret:square:accent 59  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 104
-12 bg:sent-quiet 9-45  bar:accent 6  mark:disc:accent 1  expand:above:dim 60
-15 bg:draft-quiet 9-37  bg:add 67-119  bar:warn 6  bar:ok 66  mark:ring:warn 1
-16 fade:right:bg 57-59
-18 expand:below:dim 60
+03 bg:accent 110-116  fade:right:bg 57-59  bar:lane:dim 63-116
+04 tick-change:square:ok 59
+05 checkbox:open:border 63-64
+06 tick-comment:square:accent 59
+07 bg:title 60-119  fg:ok 88-89  chevron:down:text2 61-62  checkbox:open:border 63-64
+08 bg:add 9-59  bg:item 60-119  bar:ok 6  scroll:thumb:pill 59  tick-comment:square:warn 59
+09 bg:item 60-119  fg:ok 101-102  chevron:down:text2 61-62  checkbox:open:border 63-64  dot:fact:dim 104
+10 expand:above:dim 60
+11 tick-comment:square:warn 59  tick-caret:square:accent 59
+12 bg:sent-quiet 9-45  bar:accent 6  mark:disc:accent 1
+13 bg:add 67-119  bar:ok 66
+15 bg:draft-quiet 9-37  bar:warn 6  mark:ring:warn 1
+16 fade:right:bg 57-59  expand:below:dim 60
 19 fade:right:bg 57-59
 21 bg:draft 9-38  bg:curline 39-59  caret:accent 9  bar:warn 6  mark:ring:warn 1
 22 fg:accent 11-13  fg:warn 14-21  rule:warn 9

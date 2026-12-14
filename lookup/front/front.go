@@ -520,7 +520,7 @@ func (fr *Front) acquireStep(ctx context.Context, f *folder, a *asker, gen uint6
 	case r.cl != nil:
 		cl, lock := r.cl, r.lock
 		return cl, nil, nil, func() { touch(lock) }, true, nil // the slot's last question (slots.go)
-	case a != nil && a.asIs: // gone since its pre-check: an as-is question never starts or waits for one
+	case a != nil && (a.asIs || a.hover): // gone since its pre-check: an as-is question or a hover never starts or waits for one
 		return nil, nil, nil, nil, true, &lookup.NotAsIs{Why: "gopls not running"}
 	case r.stopping != nil: // the last gopls is still being reaped; its lock is held
 		wait = r.stopping

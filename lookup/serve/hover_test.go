@@ -7,6 +7,7 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/somefunprojects/kaagaz/index/lookup/lookupwire"
 	"github.com/somefunprojects/kaagaz/lookup/front"
 	"github.com/somefunprojects/kaagaz/ui"
+	"github.com/somefunprojects/kaagaz/view/filestore"
 )
 
 const hoverSrc = "package p\n\n// Hello says hi.\nfunc Hello() int { return 1 }\n\nvar X = Hello()\n"
@@ -37,7 +39,7 @@ func TestHoverAsIs(t *testing.T) {
 	if hover == nil || hoverFunc(searchOnly{l}, unsaved) != nil {
 		t.Fatal("hoverFunc: nil for the lookups, or not nil for a folder's")
 	}
-	at := ui.DefRequest{Path: "a.go", Line: 6, Col: 9, Name: "Hello"}
+	at := ui.DefRequest{Path: "a.go", Line: 6, Col: 9, Name: "Hello", Seen: filestore.Hash(sha256.Sum256([]byte(hoverSrc)))}
 	ctx := context.Background()
 	silent := func(step, want string) {
 		t.Helper()
@@ -107,9 +109,22 @@ func TestHoverAsIs(t *testing.T) {
 	bufs = nil
 	mu.Unlock()
 
-	r.put("a.go", strings.Replace(hoverSrc, "hi.", "bye.", 1))
-	silent("hovered file changed on disk since the last walk", "changed since walked")
-	clickThen("Hello says bye.")
+	hoverSrc2 := strings.Replace(hoverSrc, "hi.", "bye.", 1)
+	r.put("a.go", hoverSrc2)
+	st1 := r.ws.Stats()
+	silent("hovered file changed, tab not reloaded", "not the text shown")
+	if n := r.ws.Stats().Refreshes - st1.Refreshes; n != 0 {
+		t.Fatalf("unreloaded tab after disk change: %d walks, want 0", n)
+	}
+	at.Seen = filestore.Hash(sha256.Sum256([]byte(hoverSrc2)))
+	began := time.Now()
+	if text, why, err := hover(ctx, at); err != nil || !strings.Contains(text, "Hello says bye.") { // a reloaded stale rest walks once and sends
+		t.Fatalf("hovered file changed on disk since the last walk: %q %q %v, want the new text", text, why, err)
+	}
+	if n := r.ws.Stats().Refreshes - st1.Refreshes; n != 1 {
+		t.Fatalf("hovered file changed on disk: %d walks, want 1", n)
+	}
+	t.Logf("a stale rest (walk, send, real gopls's hover): %v", time.Since(began))
 
 	r.h.SetMode(front.ModeIndex)
 	silent("index mode", lookup.ErrIndexOnly.Error())

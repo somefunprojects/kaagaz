@@ -505,8 +505,18 @@ func TestR96AttackThreeOverlappingSamePath(t *testing.T) {
 		}
 		info := <-infos
 		s.settle()
-		if !info.Background {
-			t.Fatal("oldest control Show reported Background=false")
+		if info.Background || info.Lines != nil {
+			t.Fatalf("oldest control Show for already-in-front x.go returned Background=%v Lines=%v, want Background=false and Lines=nil (must not claim its line or background)", info.Background, info.Lines)
+		}
+		const wantNote = "not moved to line 1: screen in use"
+		if info.Note != wantNote {
+			t.Fatalf("oldest control Show for already-in-front x.go returned Note=%q, want %q", info.Note, wantNote)
+		}
+		if w.inBg != nil {
+			t.Fatalf("oldest control Show for already-in-front x.go left w.inBg=%+v, want nil", w.inBg)
+		}
+		if _, ok := w.bgByPath["x.go"]; ok {
+			t.Fatalf("oldest control Show for already-in-front x.go left bgByPath entry for x.go (bgByPath=%v)", w.bgByPath)
 		}
 		if !o2.Background() {
 			t.Fatal("middle Opening reported Background=false")

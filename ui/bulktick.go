@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/somefunprojects/kaagaz/internal/display"
+	"github.com/somefunprojects/kaagaz/review/ledger"
 	"github.com/somefunprojects/kaagaz/review/reviewdoc"
 	"github.com/somefunprojects/kaagaz/ui/reviewcomp"
 	"github.com/somefunprojects/kaagaz/view"
@@ -175,6 +176,8 @@ type tickJob struct {
 	c     tickCount
 	// step: the items of the next call (tickSlice, or a first share)
 	step int
+	// load: the load its items are of; another load landing ends it
+	load *ledger.Ledger
 }
 
 // tickSlice is how many items one call of a section's tick or untick
@@ -202,7 +205,7 @@ func (w *Workspace) tickSection(id view.ItemID, sec reviewdoc.Section) {
 	if what == "" {
 		return
 	}
-	j := &tickJob{sec: sec, what: what, items: items, step: len(items)}
+	j := &tickJob{sec: sec, what: what, items: items, step: len(items), load: rv.sess.Doc().Ledger}
 	if len(items) > tickSlice {
 		j.step = foldSlice
 	}
@@ -231,7 +234,7 @@ func (w *Workspace) stepTicks() {
 	end := min(len(j.items), j.next+max(1, j.step))
 	j.step = tickSlice
 	var err error
-	if rv.sess.Doc().Ledger != rv.load {
+	if rv.sess.Doc().Ledger != j.load { // not rv.load: poll has moved that to the new load already
 		err = errors.New("the review reloaded") // its items are of the last load
 	} else {
 		// as the document is now: a mark or an untick since is kept

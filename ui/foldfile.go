@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"maps"
 	"reflect"
@@ -178,11 +179,11 @@ func (w *Workspace) landLater(fn func(port.Host)) {
 
 // landPending lands what waited for a folded file to open (landLater),
 // once it is built and the list painted it: called after the frame's
-// paint of the panes.
+// paint of the panes; held while the close prompt is up (endModal).
 func (w *Workspace) landPending() {
 	cv := &w.rv.code
 	fn := cv.landAfter
-	if fn == nil || w.codeBuilding() || w.rv.painted && !w.reviewPainted() {
+	if fn == nil || w.modal != nil || w.codeBuilding() || w.rv.painted && !w.reviewPainted() {
 		return
 	}
 	cv.landAfter = nil
@@ -378,7 +379,11 @@ func (w *Workspace) computeChangedFolded(snap *reviewcomp.Snapshot, byName map[s
 	d := snap.Doc
 	c := &cv.changed
 	foldedAny := snap.FilesFolded() > 0 || cv.openedAny(d.Ledger)
-	shut := func(id reviewdoc.ContentID) bool { // folded here (a hidden section's too), or opened from a fold of this load
+	shut := func(id reviewdoc.ContentID) bool { // no rows of its own (hidden, folded), or opened from a fold of this load
+		changedFoldedLook()
+		if _, shown := snap.Head(id); !shown {
+			return true // its lines are in no row, so they cannot drift: its tab stands for them
+		}
 		if !foldedAny {
 			return false
 		}
@@ -436,10 +441,7 @@ func (w *Workspace) computeChangedFolded(snap *reviewcomp.Snapshot, byName map[s
 		return out, list
 	}
 	if !named {
-		if !foldedAny {
-			return save()
-		}
-		// which tab holds which file is not known: every folded item is
+		// which tab holds which file is not known: every folded or hidden item is
 		// changed (unknown is changed: a box unticked, never ticked over
 		// text that may have changed)
 		for _, it := range d.Items {
@@ -471,11 +473,9 @@ func (w *Workspace) computeChangedFolded(snap *reviewcomp.Snapshot, byName map[s
 				}
 			}
 		}
-		if !foldedAny && !snap.HasCopies() {
-			continue
-		}
 		var shutCS, copyCS []reviewdoc.ContentID
 		for _, id := range all {
+			changedFoldedLook() // its guard (NeedsTabGuard) or, shut, its fold's
 			if shut(id) {
 				if n, known := fileOf(d, names, id); known && n != name {
 					continue // another file's tab (a rename's old name); unknown stays changed
@@ -490,7 +490,7 @@ func (w *Workspace) computeChangedFolded(snap *reviewcomp.Snapshot, byName map[s
 				// items are checked at tick time (zeroTextTabChanged) so typing
 				// in an added file does not hash the buffer on every keystroke.
 				if !snap.HasCopy(id) && !cv.fold[id] {
-					if it, ok := d.Item(id); !ok || it.State != reviewdoc.Reviewed {
+					if it, ok := cmp.Or(w.rv.shown, d).Item(id); !ok || it.State != reviewdoc.Reviewed { // the shown document's tick: one made mid-build too
 						continue
 					}
 				}
@@ -546,6 +546,9 @@ func (w *Workspace) foldedUnseen(snap *reviewcomp.Snapshot, it *reviewdoc.Item) 
 	}
 	return snap.Doc != nil && w.rv.code.openedIn(it.Header.Title, snap.Doc.Ledger)
 }
+
+// changedFoldedLook, set by tests only, counts computeChangedFolded's snapshot lookups of items.
+var changedFoldedLook = func() {}
 
 // changedFoldedDecided, when set (tests only), runs in computeChangedFolded
 // after every tab was decided on and before the cache is stored.

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"testing"
 
 	"github.com/somefunprojects/kaagaz/internal/work"
@@ -220,6 +221,38 @@ func TestStickyFileHeadTickBox(t *testing.T) {
 	s.frame()
 	s.frame()
 	id, r, ok := pinOf(w)
+	if !ok || id != gh {
+		t.Fatalf("premise: gen/g.go's head pinned: %v %v", id, ok)
+	}
+	s.until("review and tabs settled", func() bool {
+		if w.Busy() || w.rv.loading || w.codeBuilding() || w.rv.shown == nil || w.ReviewComposite().Doc != w.rv.shown {
+			return false
+		}
+		for name, tb := range w.tabs {
+			if tb == nil || tb.doc == nil {
+				continue
+			}
+			text, _, mod, _, sure := tb.doc.StampSure()
+			if !sure || mod {
+				return false
+			}
+			if disk, err := os.ReadFile(w.storePath(name)); err != nil || text.Text().String() != string(disk) {
+				return false
+			}
+		}
+		if len(w.changedFoldedList()) != 0 {
+			return false
+		}
+		snap := w.ReviewComposite()
+		for _, it := range w.rv.shown.Items {
+			if it.Header.Title == "gen/g.go" && snap.Drifted(it.Content) {
+				return false
+			}
+		}
+		return true
+	})
+	gh = fileHeadID(t, w, "gen/g.go")
+	id, r, ok = pinOf(w)
 	if !ok || id != gh {
 		t.Fatalf("premise: gen/g.go's head pinned: %v %v", id, ok)
 	}

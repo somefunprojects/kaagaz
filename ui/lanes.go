@@ -122,10 +122,12 @@ func (w *Workspace) paintLanes(c port.Canvas) {
 	segs := w.laneSegs()
 	phone := r.Dx() < th.Space.Phone
 	strong, plain := th.UI(view.StepSmall, 600), th.UI(view.StepSmall, 400)
+	m := w.shaper.FontMetrics(plain)
+	lh := m.Ascent + m.Descent // a label's line, then Unit, then the bar: the three centred in the segment
 	for i, sr := range laneRects(r, len(segs), th.Space) {
 		s := segs[i]
-		bar := port.R(sr.Min.X, sr.Max.Y-th.Space.Pad-th.Space.Progress, sr.Max.X, sr.Max.Y-th.Space.Pad)
-		top, h := sr.Min.Y+th.Space.Unit, bar.Min.Y-th.Space.Unit-sr.Min.Y-th.Space.Unit
+		top, h := sr.Min.Y+float32(int(max(0, (sr.Dy()-lh-th.Space.Unit-th.Space.Progress)/2))), lh+1 // a px for the baseline's snap (labelIn)
+		bar := port.R(sr.Min.X, top+lh+th.Space.Unit, sr.Max.X, top+lh+th.Space.Unit+th.Space.Progress)
 		name, f, col := s.name, plain, th.Secondary
 		if s.cur {
 			f, col = strong, th.Text

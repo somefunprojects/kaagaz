@@ -288,6 +288,9 @@ func (w *Workspace) endModal(m *closeModal, h port.Host, o Outcome) {
 	for _, fn := range m.dones {
 		fn(o)
 	}
+	if o.Kind != OutcomeCancelled && (m.why != CloseTab || w.reviewTab() == nil) {
+		w.cancelLandWait() // the landing held by the prompt (landPending) goes with the review it closed
+	}
 	if !w.closed {
 		if h == nil {
 			h = w.hostOr()

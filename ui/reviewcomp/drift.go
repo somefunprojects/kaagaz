@@ -254,3 +254,19 @@ func (s *Snapshot) reviewedDriftedIn(ln reviewdoc.Section, all bool) (n int, ok 
 	}
 	return n, true
 }
+
+// DriftedItems is the items shown in s with a live excerpt drifted now,
+// whatever their state (an item may repeat): O(drifted excerpts).
+func (s *Snapshot) DriftedItems() (out []reviewdoc.ContentID) {
+	if d := s.drift; d != nil {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.sync()
+		for e := range d.drifted {
+			if s.stateOf(e.cid) != nil {
+				out = append(out, e.cid)
+			}
+		}
+	}
+	return out
+}

@@ -75,7 +75,7 @@ func TestDisplayKeyTrueRelease(t *testing.T) {
 			t.Fatalf("standalone window not up and focused (win %x)", win)
 		}
 		leaves = []trLeave{other}
-	case "embedded":
+	case "", "embedded": // unset: embedded, as zzSetupHost (the guest run sets no KM_HOST)
 		onMainWait(func() { win = dthWindowNew(900, 600) })
 		defer onMainWait(func() { dthWindowClose(win) })
 		host := &hostSide{focus: map[string][]bool{}}

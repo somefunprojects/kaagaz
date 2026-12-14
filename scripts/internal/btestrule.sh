@@ -18,6 +18,7 @@ btest_count() {
 	wait "$btest_list_pid" || rc=$?
 	btest_list_pid=""
 	[ "$rc" = 0 ] && btest_n=$(grep -c '^Test' "$btest_list_out") || btest_n=0
+	btest_u=$(grep '^Test' "$btest_list_out" | sort -u | wc -l) # distinct names (x and x_test may both list one)
 	rm -f "$btest_list_out"
 	return "$rc"
 }

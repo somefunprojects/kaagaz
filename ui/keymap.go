@@ -52,6 +52,7 @@ const (
 	CmdCallNext        = "review.nextInCallOrder" // the review's items in the order their code is called (callorder.go)
 	CmdCallPrevious    = "review.previousInCallOrder"
 	CmdReviewOrder     = "review.order"         // open the agent order list in a results tab (orderlist.go)
+	CmdOldFollow       = "review.oldFollow"     // on or off: the old version beside the review follows the item the keys are on (oldversion.go)
 	CmdOpenOld         = "review.openOld"       // the item's file as it was at the base, read-only, beside the review (oldversion.go)
 	CmdShowGenerated   = "review.showGenerated" // the review's generated files as rows (hidden at first)
 	CmdHideGenerated   = "review.hideGenerated" // the generated section as its row alone
@@ -206,6 +207,7 @@ var commandTable = []cmdDef{
 	{CmdCallPrevious, "Previous in Call Order", []string{"alt-shift-F6"}, []string{"alt-shift-F6"}, nil},
 	{CmdReviewOrder, "Review Order", none, none, none},
 	{CmdOpenOld, "Open Old Version", none, none, none},
+	{CmdOldFollow, "Old Version Follows Review", none, none, none},
 	{CmdShowBackground, "Show background-opened file", []string{"ctrl-alt-shift-O"}, []string{"ctrl-alt-shift-O"}, nil},
 	{CmdFollow, "Go to reference under cursor", []string{"cmd-B"}, []string{"F12", "alt-enter"}, nil},
 	{CmdFollowElsewhere, "Open reference in other pane", []string{"alt-shift-enter"}, []string{"alt-shift-enter"}, nil},
@@ -862,6 +864,7 @@ func (w *Workspace) Run(h port.Host, id string) bool {
 		return false
 	}
 	defer w.gate.Leave()
+	w.hoverEnd() // a command (a host's menu, a mode change) ends a rest
 	if w.onEmpty() && w.modal == nil && !w.emptyUp() {
 		// no file yet (NewEmpty): every command acts on a document or a
 		// pane, or opens a box over them; none acts on the placeholder (as
@@ -1048,6 +1051,8 @@ func (w *Workspace) run(h port.Host, id string) bool {
 			return false
 		}
 		return w.openOld(h)
+	case CmdOldFollow:
+		w.oldFollowToggle()
 	case CmdItemToFile, CmdItemNext, CmdItemPrevious, CmdCallNext, CmdCallPrevious:
 		if (id == CmdCallNext || id == CmdCallPrevious) && w.rv.agent != nil && w.rv.agentWalk != nil &&
 			(w.keysRole() == paneLeft && w.focusIs(kindFile) || w.focusedResults() != nil && w.focusedResults().by == byOrder) {

@@ -31,8 +31,22 @@ func TestMenuWheelLargeDoesNothing(t *testing.T) {
 		t.Fatal("premise: no menu")
 	}
 	text, caret, top := r.text(), r.caretAt(), r.w.cur.ed.ScrollY()
+	// The file's colouring is in before the snapshot: it comes off the UI
+	// goroutine, Busy does not count it, and a frame after it paints the
+	// same text in other runs.
+	for d, deadline := r.w.cur.doc, time.Now().Add(20*time.Second); ; time.Sleep(time.Millisecond) {
+		if toks := r.w.syntax.Tokens(d.Buf, d.Path); toks != nil && toks.Rev() == d.Buf.Snapshot().Rev() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("colouring never arrived")
+		}
+	}
 	r.frame()
 	painted := slices.Clone(r.c.texts)
+	if r.frame(); !slices.Equal(r.c.texts, painted) {
+		t.Fatal("premise: the frame still changes with the colouring in and no input")
+	}
 	box := r.w.lay.dropR
 	for _, at := range []struct {
 		name string

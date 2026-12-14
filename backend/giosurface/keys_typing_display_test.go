@@ -112,7 +112,7 @@ func TestDisplayTypingRow(t *testing.T) {
 		if !waitFor(5*sec, func() bool { onMainWait(func() { win = kmGioWindow() }); return win != 0 }) {
 			t.Fatal("standalone window not up")
 		}
-	case "embedded":
+	case "", "embedded": // unset: embedded, as zzSetupHost (the guest run sets no KM_HOST)
 		onMainWait(func() { win = dthWindowNew(900, 600) })
 		defer onMainWait(func() { dthWindowClose(win) })
 		host := &hostSide{focus: map[string][]bool{}}

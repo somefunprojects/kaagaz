@@ -28,28 +28,32 @@ key cmd-up
 # Changed (rev-textpane: every row of words wraps): the wrapped notes move these rows down (5 is 18, 6 is 19, 10 is 22); positional only
 # Changed (R77: the base and workspace notes are behind More): scrolled 23 (was 36), and 22 is 23; positional only
 # Changed (R77 amended: an item's why lines are behind More): scrolled 6 (was 23); positional only
-wheel 20:100 6
-expect row 18 ~ "42 // change two"
-expect row 23 ~ "func Z35() int +1"
+# Changed (2026-12-13: the shorter heads): every row here moves up 3 (18 is 15, 23 is 20, 25 is 22); positions only
+# Changed (2026-12-13): the shorter heads put row 20 on the Z35 head; the pointer moves to row 15, which stays on the Z20 lines being read; positions only
+wheel 15:100 6
+expect row 15 ~ "42 // change two"
+expect row 20 ~ "func Z35() int +1"
 agent edit "return 20 }" "return 2000 }"
 # Changed (R117 A, manager-approved 12-04): the review paints the file's diff as the agent edits, so base line 41's
 # removed row shows above line 42 at once (was: only at the reload) and the reader's rows move down one here, before
 # any reload; the reload below then moves nothing (was: 42 at row 18 after the reload)
 frame
 frame
-expect row 18 ~ "−func Z20() int { return 20 }"
-expect row 19 ~ "42 // change two"
-expect row 20 ~ "43 func Z20() int { return 2000 }"
+# Changed (2026-12-14, removed-row-bar r1): removed row minus moved one cell left into the number column; positions only
+expect row 15 ~ "− func Z20() int { return 20 }"
+expect row 16 ~ "42 // change two"
+expect row 17 ~ "43 func Z20() int { return 2000 }"
 key cmd-s
 wait modified == false
 wait idle
 wait items == 3
 frame
-expect row 18 ~ "−func Z20() int { return 20 }"
-expect row 19 ~ "42 // change two"
-expect row 20 ~ "43 func Z20() int { return 2000 }"
+# Changed (2026-12-14, removed-row-bar r1): removed row minus moved one cell left into the number column; positions only
+expect row 15 ~ "− func Z20() int { return 20 }"
+expect row 16 ~ "42 // change two"
+expect row 17 ~ "43 func Z20() int { return 2000 }"
 # Changed by the manager (frame-is: the excerpt after a reload is a fresh build's, so Z20 gains one context line; the reader's rows 18-19 still hold)
-expect row 25 ~ "func Z35() int +1"
+expect row 22 ~ "func Z35() int +1"
 expect panics == 0
 
 -- a.go --

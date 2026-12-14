@@ -547,11 +547,13 @@ func TestGripWinsOverAPendingJump(t *testing.T) {
 
 	x, _ := bigList(t, 60)
 	x.l.RevealOffset(50, offOfLine(x.l.EditorOf(50).Doc, 11)) // far down; no frame yet
-	x.l.Event(x.h, port.PointerEvent{Kind: port.PointerPress, Pos: port.Point{X: x.W - 3, Y: 30}, Clicks: 1})
+	// Positions only (2026-12-13): the shorter heads made the list shorter and
+	// its thumb taller (0-31), so the press is at 50, below the thumb, not on it.
+	x.l.Event(x.h, port.PointerEvent{Kind: port.PointerPress, Pos: port.Point{X: x.W - 3, Y: 50}, Clicks: 1})
 	c := x.frame()
 	top, bot, _ = listThumb(t, x, c)
-	if math.Abs(float64((top+bot)/2-30)) > 2 {
-		t.Errorf("list: after a reveal and a lane press the thumb is %v-%v, want centred on 30", top, bot)
+	if math.Abs(float64((top+bot)/2-50)) > 2 {
+		t.Errorf("list: after a reveal and a lane press the thumb is %v-%v, want centred on 50", top, bot)
 	}
 }
 

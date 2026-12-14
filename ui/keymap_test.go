@@ -105,7 +105,7 @@ func TestHostKeymapRebindUnbindAndErrors(t *testing.T) {
 		}
 	}
 	// changed (job B, R86): the fold toggles have no key in a preset; (tabs-d) nor has "Turn the split"
-	if u := km.Unbound(); !slices.Equal(u, []string{CmdSend, CmdFilePane, CmdSplitTurn, CmdFoldItem, CmdFoldReviewed, CmdFoldFile, CmdUnfoldFile, CmdShowGenerated, CmdHideGenerated, CmdShowTests, CmdHideTests, CmdShowBinary, CmdHideBinary, CmdOrderByCalls, CmdOrderDefault, CmdReviewOrder, CmdOpenOld, CmdAllow, CmdToggleRemoved, CmdToggleTabMarks}) {
+	if u := km.Unbound(); !slices.Equal(u, []string{CmdSend, CmdFilePane, CmdSplitTurn, CmdFoldItem, CmdFoldReviewed, CmdFoldFile, CmdUnfoldFile, CmdShowGenerated, CmdHideGenerated, CmdShowTests, CmdHideTests, CmdShowBinary, CmdHideBinary, CmdOrderByCalls, CmdOrderDefault, CmdReviewOrder, CmdOpenOld, CmdOldFollow, CmdAllow, CmdToggleRemoved, CmdToggleTabMarks}) {
 		t.Errorf("unbound %v, want batch.send (unbound), the fold toggles (none in a preset), split.turn, agent.allow and pane.file (no key since tabs-a) (its key kept by the host)", u)
 	}
 	for name, bind := range map[string]map[string][]port.Stroke{

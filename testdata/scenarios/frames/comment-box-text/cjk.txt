@@ -1,4 +1,5 @@
      ws   notes.txt                 agent: idle    ?
+
      1 first line
      2 second line
          you · draft
@@ -8,7 +9,7 @@
      4 fourth line
      5 last line
 -- legend --
-01 fg:dim 5-6  fg:dim 36-46  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 20  keycap:border 50-51
+00 fg:dim 5-6  fg:dim 36-46  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 20  keycap:border 50-51
 03 bg:draft 7-17  bg:curline 18-54  caret:accent 7  bar:warn 6  mark:ring:warn 1
 04 fg:accent 9-11  fg:warn 12-19  rule:warn 7
 05 fg:accent 10-51  rule:warn 7

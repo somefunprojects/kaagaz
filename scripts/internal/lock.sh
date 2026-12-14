@@ -34,14 +34,11 @@ lock_steal() { # lock_steal DEAD_PID
 # exported would let lock_queue or lock_unqueue remove another waiter's ticket (round 1,
 # mach/probe-rows-xs). LOCK_ARRIVAL is inherited on purpose (a place kept across a stop).
 unset LOCK_TICKET LOCK_RETICKET
-lock_queue() { # lock_queue CLASS: (re)join with this process's first arrival; false if the ticket cannot be written
+lock_now() { local a; a=$(date +%s%N); case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) a=$(date +%s)000000000 ;; esac; echo "$a"; }
+lock_queue() { # lock_queue CLASS [ARRIVAL]: (re)join with this process's first arrival, or with ARRIVAL (a promoted name's; LOCK_ARRIVAL stays); false if the ticket cannot be written
 	local q="$LOCK.q" a old=${LOCK_TICKET:-}
-	a=${LOCK_ARRIVAL:-}
-	if [ -z "$a" ]; then
-		a=$(date +%s%N)
-		case $a in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) a=$(date +%s)000000000 ;; esac
-		LOCK_ARRIVAL=$a
-	fi
+	a=${2:-${LOCK_ARRIVAL:-}}
+	[ -n "$a" ] || { a=$(lock_now); LOCK_ARRIVAL=$a; }
 	mkdir -p "$q" 2>/dev/null
 	# The new ticket goes in place before the old one goes (never a moment with none); while both
 	# names may be on disk, LOCK_RETICKET holds the new one, so lock_unqueue (a signal's EXIT trap)
@@ -67,23 +64,23 @@ lock_ticket_live() { # lock_ticket_live NAME: the pid after the last '.' is aliv
 # lock_order: the queue's ticket names in turn order (byte order of the names).
 lock_order() { ls "$LOCK.q" 2>/dev/null | LC_ALL=C grep -E '^[012][0-9]{19}\.[0-9]+$' | LC_ALL=C sort; }
 # lock_promote: our own class 1 or 2 ticket that arrived 3 h to a day ago (LOCK_PROMOTE seconds: a
-# test hook) becomes class 0 on disk, same arrival and pid (lock_queue 0: the new name is written
-# before the old goes), so it goes after the holder, among the marked ones by arrival (front, observer
+# test hook; the name's arrival), once no live ticket of its class under a day old is before it,
+# goes up one class, 2 to 1 and 1 to 0, at a fresh arrival, same pid (lock_queue C A: new name
+# first; LOCK_ARRIVAL kept): never past a waiting ticket (front, 2026-12-13: reland passed notes; observer
 # run 27: a long day's queue starved a full check). Only a waiter renames, and only its own ticket, so
 # every waiter, whatever its lock.sh, reads one order from the names. A resumed LOCK_ARRIVAL that old
-# promotes at once. Class 1 promotes too, or a notes land older than 3 h would wait behind class-2
-# tickets that came after it. An arrival over a day old is no real wait (a LOCK_ARRIVAL made up, a
+# promotes at once (to 1). An arrival over a day old is no real wait (a LOCK_ARRIVAL made up, a
 # clock set back): it keeps its class, so it never passes a marked land. One way: never undone.
 lock_promote() {
-	local f=${LOCK_TICKET##*/} n
+	local f=${LOCK_TICKET##*/} n g
 	n=$(date +%s)
-	case $f in [12][0-9]*) [ "${f:1:10}" -lt $((n - ${LOCK_PROMOTE:-10800})) ] && [ "${f:1:10}" -gt $((n - 86400)) ] && lock_queue 0 ;; esac
+	case $f in [12][0-9]*) [ "${f:1:10}" -lt $((n - ${LOCK_PROMOTE:-10800})) ] && [ "${f:1:10}" -gt $((n - 86400)) ] && for g in $(lock_order | grep "^${f:0:1}"); do [ "$g" = "$f" ] && break; [ "${g:1:10}" -le $((n - 86400)) ] || ! lock_ticket_live "$g" || break; done && [ "$g" = "$f" ] && lock_queue $((${f:0:1} - 1)) "$(lock_now)" ;; esac
 	return 0
 }
 lock_turn() { # true when no live ticket is before ours in lock_order (with no ticket: no live ticket at all)
 	local f i gone
 	if [ -n "${LOCK_TICKET:-}" ] && [ ! -e "$LOCK_TICKET" ]; then # removed by someone: back in our place
-		lock_queue "$(basename "$LOCK_TICKET" | cut -c1)" || return 1
+		f=${LOCK_TICKET##*/}; lock_queue "${f:0:1}" "${f:1:19}" || return 1 # the name's class and arrival
 	fi
 	[ -z "${LOCK_TICKET:-}" ] || lock_promote
 	# A name ahead that is not live is removed, or was gone already: renamed by a waiter promoting

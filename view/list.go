@@ -2377,8 +2377,11 @@ func (l *List) paintHead(c port.Canvas, s port.Shaper, it Item, y, W float32) (r
 			// cell on its row (a section's box once reached into its
 			// title, and a press on the name ticked the section)
 			hr := r
-			if hr.Dx() < hh {
-				hr.Max.X = hr.Min.X + hh
+			if cl.Role == CellMark && p.row == 0 {
+				hr.Min.Y = y // and the blank gap above it: gap and row are the box's height (ItemGap+ItemHead, LaneGap+LaneHead)
+			}
+			if hr.Dx() < hr.Dy() {
+				hr.Max.X = hr.Min.X + hr.Dy()
 				for _, q := range hl.pieces {
 					if q.row == p.row && q.x >= r.Max.X && q.x < hr.Max.X {
 						hr.Max.X = q.x

@@ -135,7 +135,9 @@ type ViewInfo struct {
 	// something asked later was on screen when it landed, or the person
 	// used the screen since it was asked (DECISIONS.md, "a late Show does
 	// not take the pane"). The request succeeded; the strip tells the
-	// person how to show it.
+	// person how to show it. A late file already in front is not in the
+	// background: false, Lines nil (not moved), and Note "not moved to
+	// line N: screen in use" when lines were asked.
 	Background bool `json:"background,omitempty"`
 }
 

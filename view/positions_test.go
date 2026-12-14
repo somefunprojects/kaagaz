@@ -481,6 +481,7 @@ var allowed = map[string]string{
 	"Space.LaneGap":        "theme, px: above a lane",
 	"Space.ItemHead":       "theme, px: the height of a review item's header",
 	"Space.ItemGap":        "theme, px: between two review items",
+	"Space.TabStrip":       "theme, px: the height of a side's file tab strip",
 	"Space.NoticeRow":      "theme, px: the height of a list's notice row",
 	"Space.Banner":         "theme, px: the height of a banner row",
 	"Space.ReasonRow":      "theme, px: the height of a reason",

@@ -313,3 +313,21 @@ process. It talks to gopls only through `lookup/goplsclient`.
   each of those places). Allocations flat in Go files (3 at 2 files and at 20k; before, 147 at
   20k); time still reads every Go-relevant entry, twice a hover (6.5 to 9 ms, 2 to 50k files).
   TestZZHover2CostScalesWithTreeSize passes and is no longer skipped (front's ruling, 2026-12-13).
+- **HoverSend and HoverReady: a stale hover sends only into a loaded gopls** (t3/hover-hash-send,
+  host lead 2026-12-13): HoverReady reads the worktree's folder (its status, live client, load not
+  yet swept), not the handle's last status, so an editor opened after the load is ready at once.
+  It says "" when loaded and answered in with no overlay open, else the as-is word: "gopls
+  loading" (starting, loading, load not swept), "gopls not running" (no folder, stopped, idle,
+  cap, memory, failed, elsewhere, a closed or dead front: a ready status with no live client),
+  ErrIndexOnly's text (mode not gopls), "unsaved buffer" (any overlay open: refused before a walk).
+  Locks: Front.mu alone to find the folder; then f.mu, and under it Front.mu (status), let go,
+  then r.mu (live). f.mu comes first as in send (f.mu, r.mu, Front.mu); r.mu and Front.mu are never
+  held together here; nothing that holds Front.mu takes f.mu. So HoverReady can wait behind a send
+  in progress, which holds f.mu across its writes to gopls (a folder add, a file-change batch,
+  overlay opens), not across gopls's answers: the caller's duty is to ask a hover off the UI
+  goroutine (the popup must). A panic inside it is caught and counts as ready (known limit).
+  HoverSend is Hover's body without asIs; the asker's
+  `hover` flag makes acquireStep refuse "gopls not running" instead of starting or joining a
+  start, and send refuse "unsaved buffer" while any overlay is open and "gopls loading" when the
+  folder is not loaded on this gopls or its load is not swept (both under `f.mu`, before any
+  write). After the call it checks what a click checks (Others), not the as-is re-check.

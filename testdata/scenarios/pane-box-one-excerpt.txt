@@ -33,25 +33,26 @@ wait idle
 key cmd-up
 # Changed (R77: the base and workspace notes are behind More): scrolled 5 (was 18), and 24 is 25; positional only
 # Changed (R77 amended: an item's why lines are behind More): 23 is 14, 25 is 16, 36 is 19, 37 is 20; positional only
+# Changed (2026-12-13: the shorter heads): the review now fits without scrolling; 14 is 12, 16 is 13, 19 is 16, 20 is 17; positions only
 wheel 20:100 5
 
 # the line twice, the mark once
-expect row 14 ~ "     7 func Two() int {"
-expect row 19 ~ "     7 func Two() int {"
-expect legend 14 !~ "mark:ring:warn 76"
-expect legend 19 ~ "mark:ring:warn 76"
+expect row 12 ~ "     7 func Two() int {"
+expect row 16 ~ "     7 func Two() int {"
+expect legend 12 !~ "mark:ring:warn 76"
+expect legend 16 ~ "mark:ring:warn 76"
 mark code-click "on two"
 expect box "on two" == open
-expect row 14 ~ "     7 func Two() int {"
-expect row 16 ~ "func Two() int +1"
-expect row 19 ~ "     7 func Two() int {"
-expect row 20 ~ "you · draft"
+expect row 12 ~ "     7 func Two() int {"
+expect row 13 ~ "func Two() int +1"
+expect row 16 ~ "     7 func Two() int {"
+expect row 17 ~ "you · draft"
 # Changed (comment +: the review has the gutter's comment button): the pointer left on the mark's line shows its +, which shares the cell (R47.7), the mark its left half; positional only
-expect legend 19 ~ "mark:ring:warn 75"
+expect legend 16 ~ "mark:ring:warn 75"
 mark code-click "on two"
 expect box "on two" == closed
-expect row 20 !~ "you · draft"
-expect row 19 ~ "     7 func Two() int {"
+expect row 17 !~ "you · draft"
+expect row 16 ~ "     7 func Two() int {"
 
 expect panics == 0
 

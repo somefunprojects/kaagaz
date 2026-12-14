@@ -20,12 +20,13 @@ package testrig
 // shows "you · draft" on row 6 and its text on row 7 from column 9, so
 // 7:16 is on the "o" of "world" and the caret goes before it.
 // Multibuffer (size 120 22, excerpts a.go 3-5 and b.go 3-6, no edge rows
-// since piece 9): line 4 of b.go is row 12, its box's head row 13 and text row
-// 14 from column 69, so 14:76 is on the "o" of "world"; row 6 is line 3 of
+// since piece 9): line 4 of b.go is row 11, its box's head row 12 and text row
+// 13 from column 69, so 13:76 is on the "o" of "world"; row 5 is line 3 of
 // a.go (fix-expand: rows moved by the edge rows, nothing else; note 14
 // step 1: b.go's rows up one by the shorter gap above a file's head; note
 // 14 step 3: rows moved by the 40 px header, nothing else; piece 9: edge
-// rows removed, b.go's rows up three, nothing else).
+// rows removed, b.go's rows up three, nothing else; review heads: every row up
+// one by the shorter heads, nothing else).
 
 import (
 	"strings"
@@ -104,12 +105,12 @@ redact "c_[0-9a-f]{8}"
 loop a.go
 mb-open a.go:3-5 b.go:3-6
 wait mb ~ "func B"
-move 12:75
+move 11:75
 mb-button click
 expect composer == 4
 type "hello world"
 `
-	parkClickMB = `click 6:80
+	parkClickMB = `click 5:80
 expect composing == false
 expect comment "hello world" state == open
 `
@@ -187,11 +188,11 @@ func TestZZDraftReopen(t *testing.T) {
 
 		// ---- a multibuffer excerpt: the same gestures
 		{"MBButtonAfterClickOut", draftMBHead + parkClickMB +
-			"move 12:75\nmb-button click\n" + inTheDraftMB + draftReopenMB},
+			"move 11:75\nmb-button click\n" + inTheDraftMB + draftReopenMB},
 		{"MBCmdKAfterClickOut", draftMBHead + parkClickMB +
 			"mb-goto \"func B\"\nkey cmd-k\n" + inTheDraftMB + draftReopenMB},
 		{"MBButtonAfterEsc", draftMBHead + parkEscMB +
-			"move 12:75\nmb-button click\n" + inTheDraftMB + draftReopenMB},
+			"move 11:75\nmb-button click\n" + inTheDraftMB + draftReopenMB},
 		{"MBCmdKAfterEsc", draftMBHead + parkEscMB +
 			"mb-goto \"func B\"\nkey cmd-k\n" + inTheDraftMB + draftReopenMB},
 		// the mark of a parked draft in an excerpt opens it to go on typing,
@@ -200,7 +201,7 @@ func TestZZDraftReopen(t *testing.T) {
 			"mb-mark click \"hello world\"\n" + inTheDraftMB + draftReopenMB},
 		// a draft's box shown in an excerpt: a click on "world" edits it there
 		{"MBClickOpenDraftBoxAtColumn", draftMBHead + "key enter\nexpect composing == false\n" +
-			"mb-mark click \"hello world\"\nexpect box \"hello world\" == open\nexpect mb ~ \"hello world\"\nclick 14:76\n" + atTheClickMB + draftReopenMB},
+			"mb-mark click \"hello world\"\nexpect box \"hello world\" == open\nexpect mb ~ \"hello world\"\nclick 13:76\n" + atTheClickMB + draftReopenMB},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

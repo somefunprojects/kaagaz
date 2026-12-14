@@ -32,15 +32,16 @@ key cmd-up
 # Changed (note 14 step 4): the 40 px lane strip above the list moves the review's rows down two (21 is 23, 22 is 24); positional only
 # Changed (R77: the base and workspace notes are behind More): scrolled 5 (was 18); positional only
 # Changed (R77 amended: an item's why lines are behind More): 36 is 19, 37 is 20; positional only
+# Changed (2026-12-13: the shorter heads): the review now fits without scrolling; 19 is 16, 20 is 17; positions only
 wheel 20:100 5
 
-expect row 19 ~ "     7 func Two() int {"
+expect row 16 ~ "     7 func Two() int {"
 # Changed (manager, note 14 step 2): the draft mark is a named control now, not a box of fills
-expect legend 19 ~ "mark:ring:warn 76"
+expect legend 16 ~ "mark:ring:warn 76"
 mark code-click "on two"
 expect box "on two" == open
-expect row 19 ~ "     7 func Two() int {"
-expect row 20 ~ "you · draft"
+expect row 16 ~ "     7 func Two() int {"
+expect row 17 ~ "you · draft"
 
 expect panics == 0
 

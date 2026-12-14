@@ -78,7 +78,10 @@ a `Client` on one side and `Serve` on the other; nothing in the protocol names a
    shown, no `focus` event is published, and the strip tells the person how to show it
    (ctrl-alt-shift-O). A caller must not retry it to force the pane; one that wants the
    person to look says so in its own words. Otherwise it is shown (`Background` false,
-   absent on the wire). Every `Show` of a file ends with one answer: shown, background, or
+   absent on the wire). A late `Show` of the file already in front (t3/kept-not-background,
+   2026-12-13) is not in the background: `Background` false, `Lines` nil, `Note` "not moved
+   to line N: screen in use" when lines were asked (then, with unsaved edits, "; " and the
+   unsaved-lines note in editor's words: round 1's fix), no `focus` event; for a late open of the file in front, embed's Event.Lines is what was asked and the wire's ViewInfo.Lines is where the view is (nil: not moved). Every `Show` of a file ends with one answer: shown, background, or
    failed (the read failed, cancelled, the editor closed, the caller's own deadline:
    `busy`); never "superseded", never "wait and retry".
 5. **Requests run concurrently; one writer goroutine behind one bounded queue** (front ruling

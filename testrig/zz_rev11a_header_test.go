@@ -14,13 +14,14 @@ func TestZZRev11aHeader(t *testing.T) {
 		// file (file.reload)") is one counter with no shorter form, so in
 		// a 1280 px window (file pane 640 px) it collapses to "+2", with no
 		// dot and no word of the conflict.
+		// (row 0: the header is 32 px since 2026-12-13; positions only)
 		{"ConflictHiddenAsPlusN", `size 160 20
 loop a.go
 type "mine "
 disk rm a.go
 wait status ~ "CHANGED ON DISK"
 wait idle
-expect row 1 ~ "CHANGED ON DISK"
+expect row 0 ~ "CHANGED ON DISK"
 -- a.go --
 package a
 
@@ -84,7 +85,7 @@ func Helper() {}
 		// reads as "evilog.log" (any name the agent writes). Every message
 		// naming a path escapes it (display.SafeLine); the header does not
 		// (ui/frame.go paintHeaders: splitPath(w.cur.path) unescaped).
-		{"BidiNameRaw", "size 140 20\nloop evil\u202egol.go\nexpect row 1 !~ \"\\u202e\"\n-- evil\u202egol.go --\npackage a\n"},
+		{"BidiNameRaw", "size 140 20\nloop evil\u202egol.go\nexpect row 0 !~ \"\\u202e\"\n-- evil\u202egol.go --\npackage a\n"},
 		// SMALL: in a conflict the key line shows cmd-S twice, "keep
 		// yours" and then "save", for one key.
 		{"ConflictSaveTwice", `size 300 20

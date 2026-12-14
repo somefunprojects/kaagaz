@@ -3,6 +3,174 @@
 Written 2026-11-19 for ruling R18: the first end-to-end loop in one window. `ui/` imports no UI
 toolkit; it is a `port.Client` made of `view.Editor`s and draws its own chrome through `port`.
 
+## Hover on rest (B1: no paint; hoverpop.go, 2026-12-13)
+
+The pointer still on a name in a clean Go file tab asks gopls's hover once and keeps the text as
+"the hover shown" (`hoverShown()`) only while it is still true of the name under the pointer in the
+text the tab shows. Nothing is painted yet: B2 paints it. Rulings: RULINGS 2026-12-13 "hover order"
+and "the popup's duties". The service is lookup/serve's `hoverFunc` (land A), handed over by
+`Control.SetHover` in `Late`'s bind (nil when the lookups cannot hover: a nil func is checked too).
+
+- **Fields.** `Workspace.hoverFn` (atomic: the hover, any goroutine) and `Workspace.hov`, one
+  `hoverRest`, UI goroutine only: `gen` (moves on when an ask in flight ends: its late answer is
+  dropped), `timer` (the one timer for the workspace's life: `time.AfterFunc` at the first arm, then
+  `Reset`), `armed` (the dwell runs), `due` (when the armed rest's dwell ends), `cancel` (the ask in flight), `key` (the hover func itself, tab,
+  editor, pane, revision, span, seen hash, format: the token the rest is on) and `text` (the
+  answer, made safe). The func is in the key (round 1): a `SetHover` swap or a rebind no longer
+  holds, so the old provider's answer is dropped and the next rest asks the new one.
+- **Dwell: 500 ms** (`hoverDwell`), the front's rest time. Any move resets it and sets `due`.
+- **A deadline, not a count** (round 1; it replaced `stale`, a count of fires already under way,
+  which one lost post left off by one for good). A fire's post means only "look now"
+  (`hoverRested`): nothing armed, nothing; before `due` (an older arm's fire), the one timer is
+  `Reset` for what is left; at or past `due`, ask. So never early, never twice, and a rest that
+  stays asks exactly once (`TestHoverStaleFireInterleavings`, 14 orders against a model). A post
+  lost (a panic earlier in its drain) leaves the rest armed and asking nothing: it costs that one
+  rest, and the next move, on the same token or another, arms anew (`TestHoverLostPostCostsOneRest`).
+  `hoverEnd` just stops the timer; a fire already under way finds nothing armed or a later `due`.
+- **The rest's clock** (`hoverNow`) is the timer's own `Now()` when it has one (the tests' timer,
+  which says when time has passed), else the wall clock. `due` is set and compared by the same
+  source: the source follows the timer's type, and `hov.timer` is set once and never replaced. In
+  the product it is nil until the first arm, then `time.AfterFunc`'s `*time.Timer`; neither has
+  `Now`, so both read the wall clock. A test puts its timer in before any arm.
+- **When it asks** (`hoverKeyAt`, the same test at the move, the dwell's end, the answer and every
+  frame): hover on; the window focused; the pointer in it, no button, no modifier (cmd-hover and
+  cmd-click are untouched); no close prompt, menu, dropdown, input slot or comment box up; a file
+  pane (never the review or a multibuffer); a `.go` tab that is not an outside file; a name by
+  cmd-hover's resolver (`nameIn`), in code by **current cached syntax tokens only** (stale tokens: no
+  rest; nothing is tokenized here), not a keyword; the tab clean (`StampSure`: sure, on disk, not
+  modified, its revision the view's), hashed (`SeenAs`), no save in flight or in doubt. At the dwell's
+  end also: no open `.go` document unsaved, in doubt or saving (`CloseState().Pending()`, round 1:
+  an undo back to clean in another file leaves it in doubt; ui's own `.go` test; an unsaved
+  go.mod/go.work is not counted and the service refuses it, silence the same), the snapshot's
+  revision the key's, checked before `OffsetToPoint` reads it, and the column known in disk bytes
+  (`diskCol`, the BOM's 3 on line 1). The request carries the SeenAs hash and that format.
+- **The ask** runs on `w.loader` (cmd-click's): Close does not wait for it, its context is a child
+  of `w.life` (Close's `endLife` ends it), its answer comes back by `w.post`, and nothing is added to
+  `w.checks`, so `Busy` never counts it (a close must not wait 30 s for a cancelled hover). The
+  answer's post is deferred: a panic in the hover func (the loader catches it) still posts, as
+  silence, so the ask's context is always cancelled (round 1).
+- **What ends it** (`hoverEnd`: timer stopped, ask cancelled, gen moved, key and text cleared; it
+  never waits and asks no frame): every event but a move on the same token or a key release (the
+  deferred hook in `Event`, on every way out of it); `touch()` (keys, presses, scrolls, typed text,
+  IME composition and selection, menu commands); `Run` (a host's command, a mode change); `Close`;
+  and `hoverCheck` after each frame's layout when the key no longer holds (an agent's edit, a merge,
+  a reload, a tab switch or close, the prompt opening). The answer is kept only if its gen is the
+  one in flight and the key still holds; its cancel is called either way.
+- **Refusals are silence.** A refusal word, an error or an empty text keeps the key with no text:
+  nothing on the strip, nothing logged, no second ask while the pointer stays on that token; leaving
+  it and resting again asks again.
+- **The text** passes `display.Safe`, without gopls's doc-link target lines: a whole line
+  `[label]: file://target` with no space, tab or bracket in label or target. Prose that only
+  contains `]: file://` is kept (round 1). Whitespace only, CRLF too, is no text. Kept whole: B2
+  cuts it.
+- **P1, P2, P3.** No timer and no post for a rest on no name; hoverpop.go calls no Invalidate (B2: but hoverEnd, when a drawn box comes off)
+  (`TestHoverP1*`). One timer object for any number of moves (`TestHoverP2OneTimerFor1000Moves`).
+  The check while shown is hoverKeyAt: the layout's lookups, nameAt's refWindow, the span's cached
+  tokens and a few document locks, nothing proportional to the file; a minute at rest after the
+  answer asks no frame, no ask and no arm (`TestHoverP3AMinuteAtRestAsksNothing`, frames attributed
+  by stack).
+- **What B2 must do.** Read `hoverShown()` when painting (it checks the key again). B1 asks no frame
+  when the text arrives or goes: B2 must ask the frame itself on both (in `hoverAnswered` when text
+  is kept, in `hoverEnd` when kept text goes). Done in B2 (below): the arrival needs none of its
+  own (its post's frame paints it); `hoverEnd` asks one when text goes.
+- **Limits.** No rest before the tab's first syntax scan lands, and none in files over the scanner's
+  1 MiB (`syntax.MaxBytes`: no tokens). The name is the one a glyph under the pointer is part of
+  ("Pointer on no character" below): the character just after a name (a space, a `(`) is none, both
+  halves (`TestHoverSpaceAfterAName`). IME `SetSelection`/`SetMarkedRange` end a rest
+  (they are inputs, `touch`); Gio sends them when the caret or the text in view moves, which a
+  still rest does not do, but this was not watched on a window.
+
+## Hover on rest, B2: the paint (paintHover, hoverLines; 2026-12-14)
+
+- **Where.** `paintHover` runs in `frame` right after `paintHeaders`: after both panes are laid
+  out and painted (text, sticky band, scrollbar, change lanes), before the tabs, the tray, the
+  strip, the change-mark label, quick open, the symbol box, the menu or dropdown and the close
+  prompt. So it is over its own pane's text and under every popup; with any of them, an input slot
+  or the comment box up the key does not hold and nothing is painted.
+- **Its check is the frame's.** It paints only `hoverShown()`, which tests the key again
+  (`hoverHolds`) on this frame's layout, after both panes, in the same Frame; `hoverCheck` after
+  the frame then ends the rest if that test failed, as before. A popup opened, an agent's edit or
+  focus lost with the text still held paints nothing in that very frame
+  (`TestHoverPaintChecksInTheFrame`).
+- **Place, computed each frame.** The box's bottom is the top of the row the name's first
+  character is painted on and the text's left is that character's x (`Editor.CharInView`, new,
+  read-only, round 2): the character's own row whatever the caret's wrap affinity. `RowInView`
+  and `CaretGeom` follow the caret's affinity (a click past a wrapped row's end shows the caret at
+  that row's end), which put the box above the wrong row (round 1 BIG). Folds and removed-line
+  blocks above are in the layout. Clipped to the body of `key.side`'s pane; never the tabs or
+  breadcrumbs (not the body). No room above inside the body, or no glyph of the first line fits
+  across (`view.Fit`, as `labelIn` cuts): nothing, never flipped below, never an empty box.
+- **Never over a sticky row** (hover look, 2026-12-14). With a band this frame painted
+  (`Editor.StickyBand`, read in the paint: the panes are painted first), the box shows only the
+  whole lines that fit between the band's bottom and the name's row; not one fits: nothing painted
+  for that frame, the hover kept as it is, nothing asked. Only the first lines are painted and the
+  width is of those; the lines dropped get no "…" (the mark is only `hoverLines`' cut of the text).
+  Computed each paint from the band and the row; nothing stored.
+- **Inside the text area** (hover look). Clamped to `Editor.TextSpan` (new, read-only): from the
+  gutter's right edge to the view's right edge less the scrollbar's zone when the editor has a lane.
+  So never over the line numbers or the lane at any width; a pane narrower than the box makes the
+  box as wide as the text area, its lines cut by `labelIn` as before, and nothing when no glyph fits
+  in it. A name at the text's left edge has its text a pad right of the name. Computed each paint
+  from the layout; nothing stored.
+- **Look.** The menu's colours (ControlBorder edge, Floating fill, Text), the code face and its
+  row height, `BoxPad` inside; `labelIn` cuts a line too wide for the box (or the body) with an
+  ellipsis.
+- **Text, shaped once when kept** (round 2; `hov.text` changed meaning: it is now the text as the
+  box shows it, lines joined by newlines). `hoverAnswered` makes CRLF one newline before
+  `hoverText` escapes anything (`hoverText` itself still escapes a lone CR: an older test pins
+  it), then `hoverLines`: fence marker lines dropped (a line that starts with three backticks
+  once trimmed), blank lines at either end dropped, a CR before a line end dropped, a tab as four
+  spaces, at most 6 lines, the 6th marked with an ellipsis when a line with text follows. Each
+  line is read to 401 bytes, then past them only across blanks (spaces, tabs, CR) to 64 KiB, the
+  size of a whole answer (`goplsclient.HoverCap`), and nothing after the 7th line with text, so
+  the work is bounded by what is shown, not by what gopls sent. A line is cut only when text, not
+  blanks, is lost (blanks past 64 KiB count as text): trailing blanks never make a mark, and a long
+  blank line is an empty row. A line's cut and its mark are made in one place (`hoverCut`): at
+  most 397 bytes plus the ellipsis, inside `labelIn`'s 400-byte cap, so the painter never strips
+  it; ellipses left at the cut are dropped first, so a marked line ends in exactly one (a 6th line
+  already cut is not marked twice), while a line not cut is shown as sent, its own "…" too. The
+  mark stays whenever more follows, even after a full stop; a line ending a sentence with nothing
+  after it has none (front, 2026-12-14). Nothing left: "" stored,
+  as a refusal (silence, the key kept). A blank line inside is an empty row. No markdown,
+  colours, wrap, scroll, selection or links.
+- **Frames.** The answer comes by `w.post`, which wakes the window, and is taken in that frame's
+  jobs, before the paint: that frame paints it. `hov.drawn` (round 2) says the last frame painted
+  the box: set by `paintHover` when it draws, cleared at the start of each `paintHover` and in
+  `hoverEnd`. `hoverEnd` asks a frame (`w.host.Invalidate`) only when `drawn` and the window may
+  still paint: not closed and no close decided (`w.gate.Decided()`, R98). So the box comes off
+  after a move off the name, which asks no frame of its own; a text kept but not painted (no room,
+  too narrow) and a close ask none. A rest with the box up asks none (`TestHoverPaintFrames`). No
+  allocation while nothing is shown (`TestHoverPaintIdleAllocs`); while shown, the stored lines
+  are walked with `strings.SplitSeq` (not measured).
+- **Passive.** It records no hit, sets no shape and takes no key: a press, wheel or key on its
+  place does what it does without it (`TestHoverPaintPassive`).
+
+## Pointer on no character (front, form A, 2026-12-13)
+
+cmd-click (`defPress`), cmd-hover and the hover on rest (`nameIn`) and the menu's symbol rows,
+Rename's too (`menuPress`'s `past`), act on a name only with the pointer inside the glyph box of
+one of its characters on the row under the pointer: `nameUnder`, by `view.Editor.CharAt` (the
+painter's own row parts, by cluster box; it replaced `PastLineEnd`). So blank space right of a
+line's or a wrapped row's end, a continuation row's indent, beside an outdented heading and off RTL
+glyphs is no name, nor is the character after a name (`(`, the `.` of `a.b`, a space), though a
+press there puts the caret at the name's end. A cmd-click on no name says what one on punctuation
+or a keyword says ("No symbol at cursor to find the definition of"); cmd-hover and the rest stay
+silent. Carets, selections, drags and drops are unchanged (`OffsetAt`); the Rename key still acts
+at the caret where the row is not offered. A cmd-click asks about the pressed character itself
+(`nameUnder`'s offset), so it resolves exactly the name cmd-hover's `nameIn` resolves at that point:
+both read `nameAt` at that offset, a long name cut by `refWindow` included (round 1).
+
+Limits (written, front 2026-12-13):
+- With soft wrap, a press made after text changed above it and before the next frame can be judged
+  one character off: refused on a name's last half-letter, or taken for the name from the blank
+  beside it; the next press is right. (The layout as last synced. Reopen form: when Aim had to move
+  the point, refuse the symbol lookups for that press.)
+- Inside a selection the menu's symbol rows are about the selection's head, wherever in it you
+  press. (Reopen form: the rows follow the pointer in a selection too; it needs the front's word on
+  what Rename means with a selection.)
+- A prose markdown table cell resolves no name.
+- The answer is by the layout as last synced.
+
 ## A folded file is its head row (piece 10, 2026-12-02)
 
 Replaces R114's fallback (Fold File folded every item). `codeView.foldFiles` (by title, session
@@ -3843,7 +4011,15 @@ timer, no turns: no request waits for another, none is superseded.
 - **The decision** (`arrive` → `toBackground`): at the landing, a request is a tab only when
   `p.n < w.onScreen` or `w.used != p.used` (a lookup: `lookAway`, R72) or the close prompt is
   up; else shown. A tab-only landing whose file is already on screen (an older request for the
-  file a newer one showed) changes nothing: the newest request's lines stand. A file not on disk
+  file a newer one showed) changes nothing: the newest request's lines stand.
+  Kept (t3/kept-not-background, 2026-12-13): "on screen" is `inFront`, the file's tab is the tab
+  its side shows on a side the window shows (one pane: the side with the keys), checked after
+  the landing's own `openTabAt`, so NewEmpty's first file shown by that open counts. Then
+  `toBackground` returns (late, front=true), nothing goes to the background, nothing is said;
+  `Opening.Kept` reports it and `Opening.Background` keeps meaning late (the tour's late line
+  reads it). A file behind the review, results or Keys tab in one pane is not in front: it takes
+  the background path. Before, `w.cur.path == name` stood for this, and a host was told
+  Background with a ctrl-alt-shift-O that did nothing. A file not on disk
   is never a tab by landing (be-flake ruling 1): only a shown one is; a tab-only landing of one
   is let go, and an `Opening.Show` of it fails ("not on disk").
 - **Removed** (state and goroutines): `places` (replaced by `pending`), the `turns` channel,
@@ -4073,6 +4249,31 @@ Retired, superseded by R95 (functions deleted, never edited):
 - **Doubt**: a key-up can be lost (port.KeyRelease): a press, focus change or another key ends a
   stale record, so at worst one press of that key is not taken.
 - Resolved (Cut B, 2026-11-25): `OpenCloseModal` and `chooseClose` call `syncFocus` (`active := w.winFocused && w.modal == nil && !w.dropdown.isMenu()`), so opening the close modal or right-click menu ends any active IME composition cleanly as typed (keeping the comment box or input slot open behind the close modal) and cancelling restores focus without leaving `Composing()` stuck. `CmdCommentEdit` and `CmdCommentBox` check `codeMoved`/`SeenAsIs` (with `w.again` retry), and active IME composition owns plain keys (and `ctrl-N`/`ctrl-P` in pickers) in both the comment box and all input slots (R91). In `ui/zz_hyd_held_ime_test.go` (landed on `editor` before Cut B), `TestZZHydHeldEnterWithIMECompositionInBox`'s premise was updated from plain `KeyEnter` to `cmd-Enter` (`Mods: port.ModCmd`, as its comment already named) because plain `KeyEnter` during composition now belongs to the IME (`ui/zz_hunt_a1_ime_comment_test.go`); all held-key and late-commit assertions are unchanged.
+
+## An input on the close prompt changes nothing behind it (t3/prompt-takes-all, front 2026-12-13: R95 over R72)
+
+- What the prompt takes stops there: `Event` runs a press's `clearHere`/`cancelLandWait`,
+  `gitHeard` and `undo.Act` only when `behind`; `heard` returns at once otherwise (no touch, no
+  `keys`, no `movedOn`: a pending lookup is not dropped, the walk's highlight does not lapse);
+  typed text and the input method count no key (`ReplaceText`), and `touch` counts nothing while
+  it is up. The pointer's place and focus still pass. The event that answers it (esc, the Cancel
+  click's release) is the prompt's alone too.
+- The held key that answered it is the prompt's until let go, though the prompt is gone:
+  `modalRepeat` asks, before `heard` and Event's gates run, the question `heldKeyEvent` asks
+  before it swallows a repeat (keyDown, modalHeld, the same physical key). It only reads that
+  record: no piece adds to or changes ui's held-key state (front, 2026-12-13). After the key's
+  release, or another key, a key counts as before.
+- A walk's waiting landing (`landAfter`) is held while it is up (`landPending` returns; it asks no
+  frame) and lands at the first frame after Cancel. It is dropped (`endModal`, after its requests
+  are told) when the answer is not Cancel and the close is a whole one (quit, window, a host's
+  close or sleep) or left the review with no tab; a prompt for another tab only leaves it to land
+  once the prompt is gone. A Save all that leaves files keeps the prompt and the hold. Not inside
+  `cancelLandWait`: a host that clears or replaces the order under the prompt still cancels the
+  wait (`setAgentOrder`).
+- A lookup's answer that arrives under the prompt is unchanged: it lands as a tab in the
+  background, "ready" (`arrive` → `late`: the prompt is up).
+- Found, not changed: the cmd-hover underline was already refused under it (`overOverlay`); its
+  opening and its Cancel drop an undo's highlight (syncFocus → FocusEvent → UndoSlot.Act; older).
 
 ## Go to symbol (file + workspace, daily-goto-symbol, 2026-11-25)
 
@@ -4590,6 +4791,27 @@ per-file state. Skipped by name: the five TestZZCR8* tests in ui/zz_cr8_savebefo
 - Known limit (manager, 2026-12-05): each page ask is its own build. When a load stays coarse through all three tries (a loaded machine for 1+4+16 s, or a diff that never finishes), a later page can be another version and the read fails "changed": an error, never mixed pages; `--all` then repeats the tries per page. The three tries share the ask's own deadline.
 - Known limit: a host hide (`SetFrameLive(false)`) between `serveReviewText`'s `HasFile() &&
   canFrame()` check and `c.do` makes that in-flight ask wait for its context.
+- **The one-shot looks once (2026-12-13).** After its last load (not after a coarse load read
+  again) the one-shot runs the tree look (`reviewMoved`, or `Config.ReviewMoved` for a host) on
+  the load's own goroutine, so Close cancels it (`w.life`) and waits for it (`w.bg`). A change
+  found heads the claim's lines with `claim.WithdrawnReload`; any other answer after a load with a
+  change set whose look did not run to its end clean (an error, out of time, a panic, the 60 s
+  of `reviewTextOnceLimit`, which only tests shorten, gone in the load) with `claim.NotCheckedReload` (round 1: only a look that returned clears it). A panic in the look reports as the
+  review layer does (`layerPanicked("review", "review text look")`, outside Strict): the host's
+  OnServiceDown once, or with none the strip note and the panic count; never OnPanic. The answer
+  says NOT CHECKED and the editor goes on. Changed 2026-12-13 by the front's ruling after embed's
+  TestEveryGoroutineHandlerReports refused the nil handler (the first form logged only);
+  `runtime.Goexit` in the look is not a panic and reports nothing. It touches none of the pane's look state. The reload key's name is
+  read with `keyNameIn` and the atomic capture flag: `keyName` is UI-goroutine only.
+- Known limits: a write after the look read its path, or after the look returned, shows at the
+  next ask; a load that used most of the shared 60 s leaves the look little time and answers NOT
+  CHECKED over an unchanged tree; a stat-dirty file is hashed by an `io.Copy` with no context
+  (`changeset/fromgit.go`), so a huge touched file or a stuck disk holds the look, and Close.
+- The head is a line of page 1 (the base row's place), and each page ask is its own load and look.
+  A later page asked with page 1's version is refused by `CheckVersion` when its look's head moved
+  the hash; one asked with no version while its own one-shot has a head (`reviewTextIn.headed`) is
+  refused `CodeBadRequest` with words to ask page 1 again or send page 1's version (front, round
+  2): never a bare page after a look that did not run clean.
 - General load errors in `Control.Show(AsText)` (both one-shot and live-tab) return `*wire.Error`
   (`CodeInternal`) so `kgz` exits non-zero, while `Workspace.ReviewText()` keeps `"Could not load
   review:"` for pane callers, and `off`/`baseGone` keep returning `v.Text` with `err == nil`.
@@ -4663,6 +4885,62 @@ Snapshot.Drifted for shown lines, and changedFolded for the items of a file fold
 fold (foldedUnseen; cv.opened stamps an open until the next load), whose own lines cannot drift. A
 file changed on disk with no open tab is ticked on the loaded bytes and lapses at the reload
 (accepted). changedFolded refuses, never grants.
+An item with no head in the painted snapshot (`Snapshot.Head` false) is compared with its open tab
+the same way (t3/hidden-tick-nohead): no head means no rows of its own in the snapshot judged (a
+hidden section's item, a folded file's item; a reviewed-collapsed Placeholder too, not reachable
+from ui), so its lines cannot drift and the tab stands for them. With nothing hidden every item
+has a head. Nothing is stored: the snapshot's own segments say it, so a patch or a mid-build hide
+cannot leave it stale (a stored `hides` flag copied through splice went stale, 0eec8b21a).
+Stricter than a shown item: any change in the hidden file's tab counts, not only in its lines.
+The promise holds once a load's snapshot is painted; mid-build the tick refusal holds too. The
+head's counts and Summary (progressNow) subtract one set, `lapsedShown`: the items the SHOWN
+document holds ticked whose live excerpt drifted in the painted snapshot (at their own lines:
+the drift set keeps every live excerpt, whatever its state) or whose file's open tab is not what
+the load read (changedFolded: the whole file, for an item with no rows of its own), each once.
+The painted document's state is never read, so a tick or an untick whose patch was refused
+mid-build counts as the person left it, and the count is never negative (t3/done-same-doc; its
+first form counted ticks the painted document lacked and judged the rest by the painted state).
+While the painted document is of another load (a sliced reload's build: the old load painted,
+the new one shown) the same set is counted, against the shown document (t3/head-one-doc-reload,
+2026-12-13): the painted snapshot's drifted ids and its changedFolded ids that the shown document
+holds ticked, no special case. Until then the head stood down there and subtracted the painted
+document's own ReviewedDrifted from the shown document's counts, so lapses the reload had
+already taken were counted twice ("-2 reviewed · 22 open" of 20). Both sources stay in:
+changedFolded also marks visible rows (a file opened from a fold, a zero-text item, a copy, a
+tab whose format moved), and a first form that left it out for those frames said Done over a
+row painted "changed since loaded" (round 1's BIG; the front: a wrong number traded for a false
+Done). Known limit, the safe side: changedFolded judges a whole tab by the painted load's text,
+so for the frames of that build an untouched ticked item of a folded or hidden file whose tab
+already holds the new bytes can read lapsed, then right when the build ends. The head stands
+down to the painted snapshot's ReviewedDrifted only with no painted document or a nil ledger
+(before the first snapshot). Section and file boxes are still judged by the painted document: a late
+mark, never a false tick.
+`kgz review text` says the same set (t3/text-lapsed-shown, 2026-12-14): while the review pane is
+shown, frames are live and a file tab is open, no line of it says reviewed where the pane says
+lapsed, or the reverse. `reviewTextIn` takes `lapsedShown` on the UI goroutine with the rest of
+its input (sorted, part of `same`, so a changed set is a new build and a later page of the old
+one is refused); both build paths read one derived copy of the rows (`reviewdoc.LapsedNow`): the
+item prints "[!]", "changed since loaded" under its title, and its section line counts it out.
+The shown document is not changed and nothing is stored. `Workspace.ReviewText` and `ReviewItems`
+(the probes' and the demo's reads) keep the document's own text as loaded. Known limit: with no
+file tab open the ask takes the one-shot path (`serveReviewText`'s `HasFile` gate) and answers
+for what is saved on disk, so an unsaved edit made in the review pane is not in it (round 1's
+BIG, pinned skipped: `TestZZTls1CloseLastFileEditInReviewPaneKgzSaysReviewed`). `LapsedNow` is
+written for the rows ui lays out (no Placeholder, a section in one run, an item shown once).
+The one-shot text (no pane shown, frames not live, or no file tab open) is read from disk and
+cannot say per item what unsaved text touched (a whole-file compare would lapse an item for an
+edit elsewhere in its file). It says so once, as a second head line under WITHDRAWN or NOT
+CHECKED when one is there (t3/oneshot-tabs-head, 2026-12-14): "UNSAVED (edits in a.go, b.go are
+not in this answer): reflects what is saved on disk", the first five names then "and N more".
+The set is `UnsavedNow` (every open document whose text is not saved or whose save is in
+flight, read from the documents under `mu`, any goroutine), taken last, as the answer is made:
+an edit typed during the load is named, and a save landing in that instant can leave a file
+named though the load read it (the safe side). It names an edit typed in the review pane with
+no file tab open too. Item lines and section counts are the disk's and do not change; with
+nothing unsaved the text is byte for byte what it was. A later page asked with no version is
+refused under any head, as before; when UNSAVED is the only head the refusal says so ("open
+files hold unsaved edits that are not in this answer (page 1 names them): …") instead of the
+look's sentence, which would be false (round 1's SMALL).
 
 ## Call-order layout: a switch relayouts (Host lead 2026-12-09, LEAD-RULINGS)
 Order Review by Calls / Order Review by Rank relay the session's current document in memory
@@ -4708,3 +4986,26 @@ during a coarse one read again, leaves the order as poll does. `sessCalls` moves
   file re-created after the look that found it deleted, while the next look is held, can still take
   a tick on its deletion item; when that look lands the tick shows "1 lapsed". [rare] known bug: the
   window is one held look, and it corrects itself without a false tick standing.
+- **Old Version Follows Review** (t3/old-follows-review, 2026-12-14; the smallest of four sized
+  forms of a side-by-side view, notes/streams/review-split-diff-sizing.md): a palette command with
+  no key, off at start, not stored. While on and the keys are in the review, each frame
+  (`oldFollowStep`, after the frame's jobs) places the old version of the item the keys are on in
+  the other side, as Open Old Version does, without taking the keys: it goes through `openEntries`
+  with `rv.oldQuiet` set, which skips `leave` and the focus change and nothing else; the old tab's
+  own caret goes to the place (as Open Old Version puts it), the review's caret and keys do not
+  move, and a tab carried out of the review's side does not take the keys with it. The step stands
+  down, and catches up after, while the review does not have the keys alone (a modal, the keys
+  held off, a menu or the crumbs' list open) and while one pane shows (`oldOnePane`: `LayoutFile`,
+  or two sides in a window too narrow for both; one side alone in a wide window is not that, the
+  old version opens the second): beside the review is the point, and a tab placed unseen lost its place at the
+  person's next act; turned on there, the strip says "on (needs two panes)". Known limit: an undo that jumps to another file's item with following on
+  loses its post-undo highlight (placing the next old tab goes through `setCur`, which cancels
+  it); the undo itself is done. Known limit: the step reads the last frame's layout, so a change
+  of item in the very frame the window narrows to one pane places one tab unseen, which then
+  opens at its top, not at the change. An item with no old
+  version (added, binary, too large) leaves the other side as it is and says why in Open Old
+  Version's words. A tab the step made for one file is dropped when it places another's; a tab the
+  person opened by Open Old Version (before, or over one the step made) is never dropped. With the
+  toggle off nothing here runs: the review pane is byte for byte what it was. Not done on purpose:
+  rows of the two sides are not aligned, the sides do not scroll together, the wheel is not
+  followed (only the keys' item), and the toggle is not remembered.
