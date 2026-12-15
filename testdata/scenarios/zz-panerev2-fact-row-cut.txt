@@ -15,7 +15,7 @@ disk write affine_matrix_transformation_helpers_for_the_geometry_package.go @new
 key ctrl-alt-l
 wait idle
 wait items == 3
-expect code ~ "item: (open) whole file"
+expect code ~ "item: (open) file added"
 expect code ~ "note: new file, 3 lines"
 # the fact row as the frame has it: all of it is on the screen
 expect frame ~ "new file, 3 lines"

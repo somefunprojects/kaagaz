@@ -1,0 +1,25 @@
+# Shell tests scripts/scans does not run, on purpose: the only exception list of scripts/unrun_test.sh
+# (every other *_test.sh must be run by a step of scripts/scans). One exact path per line; the # line
+# above a path says why (a written limit, a failing-by-design reviewer test).
+# round 3 removed the early SIGTERM handling these test (scans: "Skipped by name")
+scripts/zz_rev_early_sigterm_test.sh
+scripts/zz_rev2_early_reaped_pgid_test.sh
+# a branch can edit LAND-FIRST: written limit, NEXT land-queue fairness
+scripts/zz_rev2_fairq_landfirst_tamper_test.sh
+# a lock waiter killed inside its window: written limit, NEXT land-runs-in-git
+scripts/zz_rev2_landgit_waiter_kill_window_test.sh
+# a stopped chain's attribution: written limit, NEXT "check fast fails fast"
+scripts/zz_rev3_failfast_chain_attribution_test.sh
+# editor's main-checkout land run from an old worktree: written limit
+scripts/zz_rev_qtrio_mainland_oldwt_test.sh
+# linux-sweep round 3, named limits (fetchcap and knownmask run)
+scripts/zz_nightlyrev3_stalelock_test.sh
+scripts/zz_nightlyrev3_autoskip_test.sh
+scripts/zz_nightlyrev3_nestedmod_test.sh
+# multi_stash_drop, stash_branch: the stash hook's stated limit (AGENTS.md)
+scripts/zz_rulesrev_hooks_test.sh
+# period_base_land; mechanical_charclass_*, subtest_escaped_quote_mismatch: moot under the full-path rule (NEXT rules-to-checks row)
+scripts/zz_rulesrev_testedits_test.sh
+scripts/zz_rulesrev2_testedits_test.sh
+# needs two live lands of one branch, which mach/gate-dup leaves only to the concurrent-start race
+scripts/zz_rev_withdraw_stale_pipe_test.sh

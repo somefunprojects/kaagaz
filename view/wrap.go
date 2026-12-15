@@ -1473,6 +1473,7 @@ func (e *Editor) jumpTo(from, to int) {
 	for _, moving := range []bool{false, true} { // on screen as it is; else fit and place in the view a scroll may find
 		y, H, res := e.usableView(false, moving) // fit, centre and place in the one view (sticky.go)
 		top, bot := e.jumpSpan(from, to, e.sel.Main().Head, H)
+		y = e.scrollYU() + res // again, in the same view: laying out the screen above (jumpSpan) moves the rows' tops
 		ny := JumpScroll(e.heights(), y, H, top, bot)
 		if ny == y {
 			return

@@ -1,6 +1,6 @@
      ws   geometry.go  ●                 Ln 13, Col 1   agent: idle    ?      Review                 0 reviewed · 3 open · 1 lapsed   By rank     ?
 
-     1   // Package geometry is a small sample for the kaagaz demo loop: ed   Code
+     1   // Package geometry is a small sample for the kaagaz demo loop: ed   Code 0 of 3
      2   // comment on it, send the comments to the stand-in agent, review
      3   package geometry                                                         geometry.go modified +4 −1
      4
@@ -40,7 +40,7 @@
    ctrl-alt-E mark   cmd-alt-[ fold   cmd-alt-shift-[ fold all  cmd-alt-G  in the file  alt-F5 / alt-shift-F5 items   cmd-S save   cmd-alt-\ file
 -- legend --
 00 fg:dim 5-6  fg:dim 41-52  fg:dim 56-66  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 70-71  dot:disc:warn 99  keycap:border 134-141  keycap:border 145-146
-02 fade:right:bg 72-74
+02 fg:dim 83-88  fade:right:bg 72-74
 03 fade:right:bg 72-74  bar:lane:dim 78-146
 04 bg:title 75-149  fg:ok 103-104  fg:bad 106-107  chevron:down:text2 76-77  checkbox:open:border 78-79
 05 bg:item 75-149  tick-change:square:ok 74

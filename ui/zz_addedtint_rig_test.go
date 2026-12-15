@@ -324,6 +324,24 @@ func newTintRigFiles(t *testing.T, base, now map[string]string, items int) *tint
 	return r
 }
 
+// again reports whether a test builds its rig again: here file's diff must
+// still be under way off the UI goroutine, and it can have ended (it starts
+// at a frame and races the test), when nothing proves what the test means
+// to prove. It is under way when a job is held (TintsBusy: no frame has
+// taken it in yet) or when the test saw it unknown. At most 5 tries, then
+// "premise:".
+func (r *tintRig) again(file string, tries *int, unknown bool) bool {
+	r.t.Helper()
+	if unknown || r.w.rv.code.src.TintsBusy() {
+		return false
+	}
+	if *tries++; *tries < 5 {
+		return true
+	}
+	r.t.Fatalf("premise: %s's diff settled before the build: no job held after %d tries (tinted=%v, building=%v)", file, *tries, r.w.rv.code.tinted, r.w.codeBuilding())
+	return false
+}
+
 func (r *tintRig) frame() {
 	r.c.reset()
 	r.w.Frame(r.h, port.FrameInfo{Now: time.Now(), Size: r.size, Scale: 2}, r.c, testShaper{W: 8})

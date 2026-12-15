@@ -2309,7 +2309,9 @@ func (w *Workspace) itemToFile(h port.Host) {
 // first excerpt, with the item's head at the top of the pane. A folded
 // item has no excerpt to hold the caret: the step stops at its head with
 // the caret in no item, aimed at it (lastFold), so the item key opens it
-// and the next step goes on from it (R69).
+// and the next step goes on from it (R69). An item with no text at all (a
+// new file's "whole file" row) is stopped at the same way, so the mark key
+// reaches it (2026-12-14).
 func (w *Workspace) itemStep(h port.Host, fwd bool) {
 	cv := &w.rv.code
 	l, snap, heads := w.reviewCode(), cv.src.Current(), w.codeHeads()
@@ -2369,7 +2371,9 @@ func (w *Workspace) itemStep(h port.Host, fwd bool) {
 			skipped(target)
 			return
 		}
-		if target != nil && cv.fold[target.Content] {
+		if target != nil && (cv.fold[target.Content] || target.Unmarkable == "" && !hasText(snap, target)) {
+			// a folded item, or one with no text to hold the caret (a new
+			// file's "whole file" row): the step stops at its head
 			w.landHead(h, target.Content)
 			l.ScrollToItem(heads[k])
 			w.wakeUp()
@@ -2382,6 +2386,16 @@ func (w *Workspace) itemStep(h port.Host, fwd bool) {
 		return
 	}
 	w.say("No more review items")
+}
+
+// hasText reports whether item it has a text item in snap, built or not.
+func hasText(snap *reviewcomp.Snapshot, it *reviewdoc.Item) bool {
+	for i := 0; i < snap.Len(); i++ {
+		if x := snap.Item(i); x.Kind == view.TextWindow && x.Text != nil && snap.ItemOf(x.ID) == it {
+			return true
+		}
+	}
+	return false
 }
 
 // itemHints is the keys that move between items and to the file (R66).

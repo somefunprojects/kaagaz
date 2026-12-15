@@ -59,7 +59,7 @@ func typesFirstIn(sec []*Item) {
 	var tys []*Item
 	rest := make([]*Item, 0, len(sec))
 	for _, it := range sec {
-		if isType(it) {
+		if isType(it) && it.OldPath != "" { // a new file's rows stay together
 			tys = append(tys, it)
 		} else {
 			rest = append(rest, it)

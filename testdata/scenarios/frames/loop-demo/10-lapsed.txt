@@ -1,6 +1,6 @@
  geometry.go  ●   NOTES.md  ×                                  Review             2 reviewed · 2 open · 2 lapsed    ?
 
-     ws   geometry.go  ●   func (Rect) Area       +2    ?      Code
+     ws   geometry.go  ●   func (Rect) Area       +2    ?      Code 2 of 4
      9   type Point struct{ X, Y float64 }
     10                                                             geometry.go modified +4 −2
     11   // Rect is an axis-aligned rectangle.
@@ -36,7 +36,7 @@
    ctrl-minus back   cmd-K comment on selection   cmd-alt-R review       Demo agent edited lines — review marks reset
 -- legend --
 00 fg:dim 28  under:accent 0-16  dot:disc:warn 80  keycap:border 115-116
-02 fg:dim 5-6  fg:dim 27-42  fg:dim 50-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56
+02 fg:dim 5-6  fg:dim 27-42  fg:dim 50-51  fg:dim 68-73  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56
 03 bar:lane:dim 63-116
 04 bg:title 60-119  fg:ok 88-89  fg:bad 91-92  chevron:down:text2 61-62  checkbox:open:border 63-64
 05 bg:item 60-119

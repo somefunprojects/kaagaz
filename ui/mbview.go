@@ -818,9 +818,9 @@ func (w *Workspace) mbEnterAt(h port.Host, p *mbPane, id view.ItemID, atFirst bo
 		w.showEntered(h, p, t, was)
 		switch {
 		case sel != nil && t.doc == doc: // the excerpt's document: its offsets are the tab's
-			t.ed.SelectFrom(h, *sel, false) // its direction kept
+			t.ed.SelectFrom(h, *sel, true) // its direction kept; shown by the one rule of a jump
 		case t.doc == doc:
-			t.ed.SelectRange(h, at, at)
+			t.ed.Jump(h, at, at)
 		default: // a copy: the same text, or carried into the tab's
 			from := at
 			if sel != nil {
@@ -828,7 +828,7 @@ func (w *Workspace) mbEnterAt(h port.Host, p *mbPane, id view.ItemID, atFirst bo
 			}
 			was, now := shown.Text().String(), t.doc.Buf.Snapshot().Text().String()
 			a := mbuf.Carry(was, now, from)
-			t.ed.SelectRange(h, a, a)
+			t.ed.Jump(h, a, a)
 		}
 		w.say("%s in its tab · %s goes back", shortPath(t.path), w.keyName(CmdNavBack))
 	})

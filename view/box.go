@@ -242,6 +242,20 @@ func (e *Editor) showBox() bool {
 		return min(ny, top-hs.RowHeight(line)), y, res
 	}
 	ny, y, res := place(false) // on screen as it is
+	if ny != y && (e.wrapW > 0 || e.proseOn()) {
+		// It scrolls, and wrapped rows are counted short until measured: the view's worth of rows
+		// above the box is measured (as scrollBy measures the rows it goes to) and the box placed again.
+		off := e.text.LineEnd(line)
+		if tb, _ := e.tree.Block(e.boxID[key]); tb.Side == rowtree.Above {
+			off = e.text.LineStart(line)
+		}
+		e.measureUp(off, ToUnits(float64(e.viewH())))
+		if top, bot, line, ok = e.boxSpan(key); !ok {
+			return false
+		}
+		hs = e.heights()
+		ny, y, res = place(false)
+	}
 	if ny == y {
 		return false
 	}

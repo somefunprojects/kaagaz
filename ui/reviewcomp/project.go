@@ -2735,6 +2735,9 @@ func (b *builder) item(r int, it *reviewdoc.Item) {
 	}
 	if place == "" {
 		place = "whole file"
+		if it.AddedGo() {
+			place = "file added" // an added Go file's creation: first under its head (reviewdoc byFiles)
+		}
 	}
 	// a binary item's head is its one row of facts (R81a): an item of one
 	// excerpt, as the change set makes them

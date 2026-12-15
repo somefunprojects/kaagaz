@@ -1,6 +1,6 @@
      ws   geometry.go      Ln 1, Col 1   agent: idle    ?      Review             2 reviewed · 3 open · 2 lapsed    ?
 
-     1   // Package geometry is a small sample for the kaaga   Code
+     1   // Package geometry is a small sample for the kaaga   Code 2 of 5
      2   // comment on it, send the comments to the stand-in   Changes since commit bd0e858158a5                More
      3   package geometry
      4                                                             Code 2 of 5 reviewed
@@ -36,7 +36,7 @@
    cmd-K comment on this line   cmd-alt-R review   ctrl-alt-enter send 1 to agent  ctrl-alt-J  next comment
 -- legend --
 00 fg:dim 5-6  fg:dim 27-37  fg:dim 41-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56  dot:disc:warn 80  keycap:border 115-116
-02 bg:curline 9-59  caret:accent 9  fade:right:bg 57-59  tick-caret:square:accent 59
+02 bg:curline 9-59  fg:dim 68-73  caret:accent 9  fade:right:bg 57-59  tick-caret:square:accent 59
 03 bg:accent 110-116  fade:right:bg 57-59  bar:lane:dim 63-116
 04 tick-change:square:ok 59
 05 checkbox:open:border 63-64

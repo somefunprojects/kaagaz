@@ -709,7 +709,8 @@ can damage a document to show it, in the checker).
   last among suspicions). A vague task floods Decisions with that one reason.
 - **Doubt:** `About` is set by the rule that makes the reason; the checker orders by the
   field as shown and cannot tell a rule that labels itself wrongly.
-- **Doubt:** a new file is three items, all "never added to git". Noisy, honest.
+- **Doubt (closed 2026-12-14, "An added Go file has one head, its creation row first" below):** a new
+  file was three items, all "never added to git". Noisy, honest.
 - **Doubt:** a generator input in another directory makes a regenerated file "hand-edited";
   since R114 that is only a word on it, in the Generated section.
 - **Doubt:** an exported var's value change is not an API change; an exported const's is.
@@ -1331,3 +1332,33 @@ assumed the lapsed row was last). No coverage change is needed: ignored paths we
   Session.Relayout lays the current document out in a lens from its own items and marks (rebuilt:
   nothing derived, no store read, so it cannot fail; a mark made meanwhile is in it) and keeps the
   lens for later builds: a layout switch loads nothing (ui/layout.go; Host lead 2026-12-09).
+
+## An added Go file has one head, its creation row first (front, 2026-12-14, t3/new-file-one-head)
+
+- From the owner's-seat walk: one added Go file stood in two places (its types pulled to the
+  section's front under a second head) with a "package" row, an "import" row and a textless
+  "whole file · changed" row. Ruled by the front, the second form:
+  - the creation (the `KindAdd` change) keeps its own textless row, headed "file added" by the
+    pane (note "new file, N lines"), and in the call-order layout it is the FIRST row under its
+    file's head (`byFiles`): a person reads "this file is new" before its functions. The file's
+    own place among the files is unchanged;
+    One rule says which row that is, for the words and the order both (`Item.AddedGo`): an added
+    regular file named `.go`. A copy, a link or a submodule named `x.go`, and an added file of
+    another kind keep "whole file" and their place (Neon r1, two SMALL);
+  - an added file's package clause and imports are ONE ordinary row (gounits gives a piece that
+    holds an import the `package` key too);
+  - an added file's type-only items are not pulled to the front of their section
+    (`typesFirstIn`: `it.OldPath == ""`), so the file has one head with its rows together. This
+    amends types-first for added files only; a changed file's types lead as before.
+- Zero lines in the marks path is the condition of this form (the front). The first form
+  (t3/new-file-one-row, PARKED the same day after two rounds, each with a BIG) joined the creation
+  INTO the package row. That made a third kind of place, a creation with lines, and the marks
+  machinery (`Place.near`, `placeIndex`, `markBucket`, each split by "has lines") is built on two:
+  stored ticks were stranded as lapsed marks no tick could clear, first one way, then the other.
+  Here every row is a kind of place that existed before: the creation a meta place, the joined
+  package row a hunk place.
+- Accepted: a tick stored before on an added file's old package row or import row lapses once
+  (the joined row's content is both), shown as lapsed on rows of that file and cleared by ticking
+  them; the totals drop by one for an added file that has imports (kgz's counts with them).
+- Not changed: an added file that is not Go (its "whole file" row and line rows as before); a file
+  gounits does not split; under By rank a file's rows are not kept together, added or not.

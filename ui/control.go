@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/somefunprojects/kaagaz/comments"
 	"github.com/somefunprojects/kaagaz/internal/diskguard"
@@ -605,6 +606,13 @@ func (c *Control) Files(ctx context.Context, r wire.FilesRequest) ([]wire.FileRe
 	if err := filesShape(r); err != nil {
 		return nil, err
 	}
+	// R105: as embed's SaveAll and DiscardAll, after input under way (a
+	// rename or replace across files holding the gate, R98) is taken in
+	if err := c.w.InputEnded(ctx); errors.Is(err, errClosed) {
+		return nil, wire.Errorf(wire.CodeClosed, "nothing done: the editor window closed")
+	} else if err != nil {
+		return nil, wire.Errorf(wire.CodeBusy, "nothing done: %v", err)
+	}
 	var docs []*view.Document
 	for _, f := range c.w.CloseStates() {
 		if !f.Clean() {
@@ -635,6 +643,44 @@ func (c *Control) Files(ctx context.Context, r wire.FilesRequest) ([]wire.FileRe
 		out[i] = wire.FileResult{Path: x.Path, Outcome: x.Outcome.String(), Why: x.Why}
 	}
 	return out, nil
+}
+
+// inputWait bounds InputEnded, as embed's inputWait bounds its SaveAll's.
+const inputWait = 2 * time.Second
+
+// InputEnded waits for input under way to be taken in, holding no lock
+// (R101), within ctx and inputWait, as embed's SaveAll does (R105): above
+// all a multi-file apply (rename, replace across files) holding the close
+// gate (R98), so a save or discard of every file not clean after it sees
+// the whole change or none of it. Past the bound it names the holds;
+// errClosed once a close decided or Close began, after any wake. Off the
+// UI goroutine; it blocks.
+func (w *Workspace) InputEnded(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, inputWait)
+	defer cancel()
+	for {
+		_, ok, moved := w.gate.LookOrWait()
+		if ok {
+			w.gate.Unlook()
+		}
+		switch closed := w.gate.Decided() || w.isClosed(); {
+		case closed:
+			return errClosed
+		case ok:
+			return nil
+		}
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			if w.gate.Decided() || w.isClosed() {
+				return errClosed
+			}
+			if hs := w.gate.Holding(); len(hs) > 0 {
+				return fmt.Errorf("still %s", strings.Join(hs, ", "))
+			}
+			return fmt.Errorf("input under way did not end in time (%w)", ctx.Err())
+		}
+	}
 }
 
 // Comment implements wire.Editor: a draft comment on the lines, as if the

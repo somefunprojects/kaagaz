@@ -72,12 +72,19 @@ func TestZZNewFileCountFoldedAndOpen(t *testing.T) {
 		}
 		return rows
 	}
-	// head is the file's whole-file row (the row after its file head) and
-	// the three rows after that
+	// head is the file's creation/whole-file row (the row after its file head)
+	// and the three rows after that. An added Go file's creation row is headed
+	// "file added" (front, 2026-12-14); every other file keeps "whole file" or "binary".
 	head := func(rows []string, path string) (string, string) {
 		for i := range len(rows) - 1 {
-			if f := strings.Fields(rows[i]); f[0] == path && (strings.Contains(rows[i+1], "whole file") || strings.Contains(rows[i+1], "binary")) {
-				return rows[i+1], strings.Join(rows[i+2:min(i+5, len(rows))], "\n")
+			if f := strings.Fields(rows[i]); f[0] == path {
+				ok := strings.Contains(rows[i+1], "whole file") || strings.Contains(rows[i+1], "binary")
+				if path == "four.go" {
+					ok = strings.Contains(rows[i+1], "file added")
+				}
+				if ok {
+					return rows[i+1], strings.Join(rows[i+2:min(i+5, len(rows))], "\n")
+				}
 			}
 		}
 		return "", ""

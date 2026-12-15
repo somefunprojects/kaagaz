@@ -2254,7 +2254,8 @@ the first row in view (its head, or above it; the first lane while above them al
 A lane's numbers are of this moment: an item changed under its mark counts lapsed, not reviewed
 (`Snapshot.laneNow`). Lapsed means `State == Lapsed` in the lane head and in a placeholder alike
 (`reviewdoc` counted items with any lapsed mark there, reviewed ones too). A press goes to that lane's
-head. Under `Space.Phone`: the current lane's name, and the others' number left. It is navigation
+head. Under `Space.Phone` (640; deleted 2026-12-14): the current lane's name, and the others' number left (changed 2026-12-14,
+"A narrow lane keeps its word" below: every lane keeps its name). It is navigation
 only.
 
 - Reviewer test edits, positional only: `zz_panerev3_wrap_test.go` `paneH` adds `Space.LaneStrip`
@@ -5009,3 +5010,27 @@ during a coarse one read again, leaves the order as poll does. `sessCalls` moves
   toggle off nothing here runs: the review pane is byte for byte what it was. Not done on purpose:
   rows of the two sides are not aligned, the sides do not scroll together, the wheel is not
   followed (only the keys' item), and the toggle is not remembered.
+
+## The item step stops at an item with no text (2026-12-14, t3/step-reaches-textless)
+
+A change that adds a file has a "whole file · changed" row with no text item. `itemStep` used to
+stop only where a caret can go or at a folded head, so Next and Previous item passed that row:
+tick, next, tick ended one row short for each added file, with "No more review items" and the
+files' boxes empty (the owner's seat walk: 42 of 45). The step now stops at the head of an item
+that has no text item in the snapshot (`hasText`), as at a folded one: the caret in no item, the
+aim on that head (`landHead`), so the mark key ticks it and the next step goes on from it. An item
+whose text is not built yet is not such an item and is passed as before. A row that cannot be
+ticked (repository internals, a nested repository not examined, anything `Unmarkable`) is passed as
+before too: the stop is for the mark key (reviewer's round 1). Tests: `itemstep_textless_test.go`,
+`zz_srt1_unmarkable_step_test.go`.
+## A narrow lane keeps its word (front, 2026-12-14, t3/lane-tabs-keep-word)
+
+- Under `Space.Phone` the lane strip used to show the current lane's name with no count and
+  every other lane as a bare number of open items: one pane read "Code" and "34", and nothing
+  said what the 34 was (owner's-seat walk, 12-14). Now every lane keeps its word at every
+  width; a lane drops its count only when word and count do not both fit
+  its segment (measured in the fonts they are painted in). The bar under the word still says
+  how far. No middle form (the front's word): no shortened count, no number-only lane.
+  The fit rule holds at every width, not only under `Space.Phone` (the front, after round 1): at
+  640 and wider with many lanes a count that did not fit was cut mid-number ("1067 of 1…"); it
+  now drops. `Space.Phone`, left with no reader, is deleted.

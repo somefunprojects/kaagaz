@@ -652,6 +652,9 @@ func splitFileWith(f *changeset.FileChange, an *Analyses) *changeset.FileChange 
 			nc := c
 			nc.Hunks = []diffcore.Hunk{p}
 			nf.Changes = append(nf.Changes, nc)
+			if f.Status == changeset.Added && slices.ContainsFunc(ks[j], func(k string) bool { return k == "import" || strings.HasPrefix(k, "import#") }) {
+				ks[j] = append(slices.Clone(ks[j]), "package") // an added file's package clause and imports are one unit
+			}
 			keys = append(keys, ks[j])
 		}
 	}

@@ -79,6 +79,7 @@ func tfHolds(t *testing.T, d *Doc) {
 			return slices.DeleteFunc(slices.Clone(items), func(it *Item) bool { return it.Section() != s })
 		}
 		got, by := in(d.Items), in(want)
+		isType := func(it *Item) bool { return isType(it) && it.OldPath != "" } // an added file's types stay in the file (front, 2026-12-14)
 		n := slices.IndexFunc(got, func(it *Item) bool { return !isType(it) })
 		if n < 0 {
 			n = len(got)
@@ -389,4 +390,27 @@ func TestTypesFirstSameFileUser(t *testing.T) {
 	}
 	rows := tfOpen(t, tfVer(1, files), tfVer(2, files))
 	tfBefore(t, rows, "p/a.go:type T", "p/a.go:func Main")
+}
+
+// An added file's types stay in the file (front, 2026-12-14, amending
+// types-first for added files): its rows are one run under one head.
+func TestTypesFirstLeavesAnAddedFilesTypesInTheFile(t *testing.T) {
+	base, target := tfCase("var x T; _ = x", "func Other() {}", "type T struct{ n int }")
+	if rows := tfOpen(t, base, target); rows[0] != "p/z.go:type T" {
+		t.Fatalf("premise: a changed file's type comes first: %q", rows)
+	}
+	delete(base, "p/z.go")
+	rows := tfOpen(t, base, target)
+	first, last, n := -1, -1, 0
+	for i, r := range rows {
+		if strings.HasPrefix(r, "p/z.go:") {
+			if first < 0 {
+				first = i
+			}
+			last, n = i, n+1
+		}
+	}
+	if n == 0 || last-first+1 != n || !slices.Contains(rows, "p/z.go:type T") {
+		t.Fatalf("the added file's rows are not one run with its type: %q", rows)
+	}
 }

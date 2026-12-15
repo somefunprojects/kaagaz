@@ -8,6 +8,10 @@ re-derives them (see review/reviewdoc/DECISIONS.md, "M3").
    declaration's doc comment (its *region*). Lines before the first declaration are the
    `package` unit. Keys: `func Name`, `func (T) Name` (receiver base type), `type A`,
    `var a,b`, `const X`, `import`; repeats get `#2`.
+   In an ADDED file every piece that holds an import carries the `package` key too, so the
+   package clause and the imports are one unit (front, 2026-12-14; review/reviewdoc/DECISIONS.md,
+   "An added Go file has one head, its creation row first"); the creation itself (the `KindAdd`
+   change) stays a unit of its own. A changed file's `package` and `import` units stay apart.
 2. **Split, not rewrite.** `Split` copies the change set (struct copy keeps its manifests) and
    cuts each `KindHunk` of a parseable Go file where its old and new lines change declaration;
    pieces are paired in order by key (a key only on one side becomes a deletion or insertion

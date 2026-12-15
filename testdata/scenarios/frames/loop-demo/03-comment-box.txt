@@ -1,6 +1,6 @@
      geometry.go    func (Rect…  agent: idle   saved    ?      Review             0 reviewed · 1 open   By rank     ?
 
-     1   // Package geometry is a small sample for the kaaga   Code
+     1   // Package geometry is a small sample for the kaaga   Code 0 of 1
      2   // comment on it, send the comments to the stand-in   Changes since commit bd0e858158a5                More
      3   package geometry
      4                                                             Code 0 of 1 reviewed
@@ -36,7 +36,7 @@
    enter add comment   cmd-enter add and send   shift-enter new line  esc  keep as draft
 -- legend --
 00 fg:dim 20-30  fg:dim 33-43  fg:dim 47-51  fg:dim 82-100  chevron:left:text2 3  chevron:right:border 17  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
-02 fade:right:bg 57-59
+02 fg:dim 68-73  fade:right:bg 57-59
 03 bg:accent 110-116  fade:right:bg 57-59  bar:lane:dim 63-116
 05 tick-change:square:ok 59  checkbox:open:border 63-64
 07 bg:title 60-119  fg:ok 88-89  chevron:down:text2 61-62  checkbox:open:border 63-64

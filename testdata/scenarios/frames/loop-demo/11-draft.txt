@@ -1,6 +1,6 @@
  geometry.go  ×   NOTES.md  ×                                  Review             2 reviewed · 3 open · 2 lapsed    ?
 
-     ws   geometry.go            agent: idle   saved    ?      Code
+     ws   geometry.go            agent: idle   saved    ?      Code 2 of 5
     13
     14   // Dx returns the width of r.                             geometry.go modified +5 −2
     15   func (r Rect) Dx() float64 { return r.Max.X - r.Min
@@ -36,7 +36,7 @@
    ctrl-minus back   cmd-K comment on this line                   Comment added (1 in drafts, ctrl-alt-enter to send)
 -- legend --
 00 fg:dim 14  fg:dim 28  under:accent 0-16  dot:disc:warn 80  keycap:border 115-116
-02 fg:dim 5-6  fg:dim 33-43  fg:dim 47-51  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56
+02 fg:dim 5-6  fg:dim 33-43  fg:dim 47-51  fg:dim 68-73  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 55-56
 03 bar:lane:dim 63-116
 04 bg:title 60-119  fg:ok 88-89  fg:bad 91-92  chevron:down:text2 61-62  checkbox:open:border 63-64
 05 bg:item 60-119  fade:right:bg 57-59  tick-change:square:ok 59  chevron:right:text2 62

@@ -3,6 +3,9 @@ package reviewdoc
 import (
 	"cmp"
 	"slices"
+	"strings"
+
+	"github.com/somefunprojects/kaagaz/review/changeset"
 )
 
 // ByCalls is a Lens (Options.Lens, with LensReadsNoMarks) that lays each
@@ -35,6 +38,9 @@ func byFiles(ranked []*Item) []*Item {
 		if p, ok := first[it.Header.Title]; !ok || at[it] < p {
 			first[it.Header.Title] = at[it]
 		}
+		if it.AddedGo() {
+			at[it] = -1 // "file added" leads its file's rows (front, 2026-12-14); the file's place is as it was
+		}
 	}
 	out := slices.Clone(ranked)
 	slices.SortStableFunc(out, func(a, b *Item) int {
@@ -55,4 +61,11 @@ func (d *Doc) Ranked() []*Item {
 	out := slices.Clone(d.Items)
 	rank(out) // total (its last key is the ledger's order): Items' order does not matter
 	return out
+}
+
+// AddedGo reports whether it is an added Go file's creation row: the textless row headed "file added".
+// A link or a submodule named x.go is not one, and neither is a copy.
+func (it *Item) AddedGo() bool {
+	return it.OldPath == "" && strings.HasSuffix(it.NewPath, ".go") && len(it.Excerpts) == 1 && it.Excerpts[0].Kind == changeset.KindAdd &&
+		(it.Excerpts[0].NewMode == changeset.ModeFile || it.Excerpts[0].NewMode == changeset.ModeExec)
 }

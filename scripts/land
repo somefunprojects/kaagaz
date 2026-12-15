@@ -46,7 +46,7 @@
 # That is housekeeping: a failure of it prints a warning and never changes land's exit status.
 # A nowcheck WARNING means: ping the front once (notes/NOW.md is stale; it never blocks a landing).
 # After the landing it also prints a WARNING, never a failure, when the full test tier has not
-# passed in over 2 days or 15 landings (scripts/fulltier records it; scripts/internal/fullwarn.sh).
+# passed in over 2 days or 40 landings (scripts/fulltier records it; scripts/internal/fullwarn.sh).
 set -u
 self=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/$(basename -- "$0") # this script, for the detached run below
 # Keep caller-supplied commit identity for land's own git commit/rebase (used by throwaway
@@ -788,6 +788,7 @@ while :; do
 		echo "land: $what FAILED; editor untouched; log: $keep" >&2
 		(sightings "$keep" 2>/dev/null) >&2 || echo "land: warning: the sightings lines were not all printed" >&2
 		grep -A8 -E 'what failed|^scans: .* FAIL|^stopped after first failure' "$keep" | cut -c1-300 >&2
+		[ $kind != check ] || [ ! -f scripts/internal/ownred.sh ] || ( . scripts/internal/ownred.sh; ownred_lines "$base" "$checked" "$keep" ) >&2 2>/dev/null || :
 		[ $kind = check ] && echo "land: before it queues, a branch should pass scripts/btest on the packages it touches" >&2
 		exit 1
 	fi

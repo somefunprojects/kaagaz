@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/somefunprojects/kaagaz/port"
 	"github.com/somefunprojects/kaagaz/review/claim"
@@ -14,9 +13,9 @@ import (
 // segment per lane of the review (its sections since ruling R114: Code,
 // Tests, Generated; an empty one has none), in the order of the page, each with its
 // name, its count as text and a bar of its progress; the lane the reader is
-// in is named strong, and a press on a segment goes to its lane. Under
-// Space.Phone wide the reader's lane is named and the others say how many
-// items are left. While the last load has failed, or the tree changed
+// in is named strong, and a press on a segment goes to its lane. At
+// any width a lane drops its count when name and count do not both fit its
+// segment (the count is never cut mid-number); it is never a bare number. While the last load has failed, or the tree changed
 // since loaded (R77), there are no lanes: an amber sentence
 // for each has the strip's place, in view wherever the list is scrolled.
 //
@@ -120,7 +119,6 @@ func (w *Workspace) paintLanes(c port.Canvas) {
 		return
 	}
 	segs := w.laneSegs()
-	phone := r.Dx() < th.Space.Phone
 	strong, plain := th.UI(view.StepSmall, 600), th.UI(view.StepSmall, 400)
 	m := w.shaper.FontMetrics(plain)
 	lh := m.Ascent + m.Descent // a label's line, then Unit, then the bar: the three centred in the segment
@@ -133,10 +131,8 @@ func (w *Workspace) paintLanes(c port.Canvas) {
 			f, col = strong, th.Text
 		}
 		count := fmt.Sprintf("%d of %d", s.done, s.total)
-		if phone && !s.cur {
-			name, count = strconv.Itoa(s.total-s.done), ""
-		} else if phone {
-			count = ""
+		if w.cache.Get(w.shaper, name, f).Width+th.Space.Gap+w.cache.Get(w.shaper, count, plain).Width > sr.Dx() {
+			count = "" // no room for both: the word stays, the bar still says how far
 		}
 		nw := w.labelIn(c, name, f, sr.Min.X, top, h, sr.Dx(), col)
 		if count != "" {

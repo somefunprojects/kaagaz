@@ -10,13 +10,13 @@
 # A PASS with known reds skipped (scripts/fulltier-known.txt) is a PASS here; the warning names them.
 # in $KAAGAZ_FULLTIER_DIR (default ~/Library/Caches/kaagaz/fulltier), outside every working tree.
 # "Stale" is either: the last PASS is more than FULLWARN_MAX_DAYS (2) days old, or more than
-# FULLWARN_MAX_LANDINGS (15) landings back on BRANCH_REF (a landing is a commit whose subject
+# FULLWARN_MAX_LANDINGS (40; about a day and a half of landings at 2026-12-14's pace) landings back on BRANCH_REF (a landing is a commit whose subject
 # starts "CHECK ", the count scripts/nowcheck uses). A sha that is no longer an ancestor of
 # BRANCH_REF cannot be counted; the date test alone applies. Dates are read with BSD date
 # (this machine is a Mac; nothing else lands here).
 fullwarn_line() {
 	local ref=$1 now=${2:-$(date +%s)} dir res line sha when epoch age_days back="" why="" d k
-	local max_days=${FULLWARN_MAX_DAYS:-2} max_land=${FULLWARN_MAX_LANDINGS:-15}
+	local max_days=${FULLWARN_MAX_DAYS:-2} max_land=${FULLWARN_MAX_LANDINGS:-40}
 	dir=${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}
 	res=$dir/results
 	line=$(grep '^FULL PASS ' "$res" 2>/dev/null | tail -n 1)

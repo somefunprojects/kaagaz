@@ -206,7 +206,6 @@ type Space struct {
 	LaneStrip float32 // the review's lane strip: 32
 	Progress  float32 // a lane's progress bar in the strip: 4
 	Fact      float32 // the dot of a plain fact (a reason that is neither suspicion nor proof): 4
-	Phone     float32 // the width under which the lane strip names the current lane only: 640
 	Check     float32 // a checkbox, a mark: 16
 	Mark      float32 // a mark (yours round, the agent's square), a disclosure chevron: 8
 	Lane      float32 // the scrollbar's lane at a pane's right edge: 12
@@ -231,7 +230,7 @@ func defaultSpace(d Density, size float32) Space {
 	s := Space{Leading: 1.5, PaneHeader: 32, KeyStrip: 26, StatusStrip: 24, TrayHeader: 24, TrayRow: 22,
 		Divider: 1, Bar: 3, Pad: 10, BoxInset: 6, BoxPad: 6, BoxHeader: 20, BoxGap: 4, ComposeHead: 22, ComposePad: 6, MarkerCol: 10, Fade: 24,
 		Side: 20, Unit: 4, Gap: 8, LaneHead: 26, LaneGap: 10, ItemHead: 23, ItemGap: 10, NoticeRow: 22, TabStrip: 32, Banner: 40, ReasonRow: 18,
-		LaneStrip: 32, Progress: 4, Fact: 4, Phone: 640,
+		LaneStrip: 32, Progress: 4, Fact: 4,
 		Check: 16, Mark: 8, Lane: 12, KeyCap: 18, HeaderGap: 20, Button: 26, ButtonPad: 12, Radius: 6, at: spaceAt{size, d}}
 	if d == DensityCompact {
 		s.Leading = 1.35
@@ -258,7 +257,7 @@ func (s Space) FoldTarget() float32 { return max(20, s.Side) }
 // scaled are note 14 §2's lengths, scaled with the code face.
 func (s *Space) scaled() []*float32 {
 	return []*float32{&s.Side, &s.Unit, &s.Gap, &s.LaneHead, &s.LaneGap, &s.ItemHead, &s.ItemGap, &s.NoticeRow, &s.TabStrip, &s.Banner, &s.ReasonRow,
-		&s.LaneStrip, &s.Progress, &s.Fact, &s.Phone, &s.PaneHeader, &s.KeyStrip, &s.Check, &s.Mark, &s.Lane, &s.KeyCap, &s.HeaderGap, &s.Button, &s.ButtonPad, &s.Radius, &s.MarkerCol, &s.Fade,
+		&s.LaneStrip, &s.Progress, &s.Fact, &s.PaneHeader, &s.KeyStrip, &s.Check, &s.Mark, &s.Lane, &s.KeyCap, &s.HeaderGap, &s.Button, &s.ButtonPad, &s.Radius, &s.MarkerCol, &s.Fade,
 		&s.StatusStrip, &s.TrayHeader, &s.TrayRow, &s.Bar, &s.Pad, &s.BoxInset, &s.BoxPad, &s.BoxHeader, &s.BoxGap, &s.ComposeHead, &s.ComposePad}
 }
 

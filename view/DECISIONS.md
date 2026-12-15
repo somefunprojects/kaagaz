@@ -1778,6 +1778,16 @@ the List (wrap is on); `Seen` (I32); row blocks are not selectable.
   label; the workspace keeps them only for open boxes and lets go of them two frames after.
 - **`RevealBox`** scrolls a box into view but never past the last row of its line; it is not
   used when a box is merely opened (R33: the line pointed at does not move).
+  When the box is not in view and rows wrap, `showBox` measures the view's worth of rows above it
+  and places it again (2026-12-14, t3/box-reveal-settles; from the line's start for a box above
+  its line, whose own rows are under it). A box already in view is not measured for: nothing
+  moves, the scrollbar included, and a key typed into a box in view lays nothing out (round 2).
+  Wrapped rows are counted short until measured, so a box far
+  below rows not laid out yet was placed short and ended under the view (a comment box on a line of
+  a long Markdown file opened off screen). `measureUp` from the box's line is what a scroll by hand
+  does for the rows it goes to (`scrollBy`). The ask still ends in the frame that knows the box's
+  place. A first form kept the ask alive until the box was found in view; round 1 showed it never
+  ends for a box that cannot be in view and then undoes the person's scrolls; dropped.
 - `positions_test.go` allow-list: `Box.At` is a byte of the frame's snapshot, read in that
   frame only.
 

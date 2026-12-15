@@ -488,7 +488,6 @@ var allowed = map[string]string{
 	"Space.LaneStrip":      "theme, px: the review's lane strip",
 	"Space.Progress":       "theme, px: a lane's progress bar",
 	"Space.Fact":           "theme, px: a plain fact's dot",
-	"Space.Phone":          "theme, px: the width under which the lane strip is one lane",
 	"Space.Check":          "theme, px: the size of a checkbox",
 	"Space.Mark":           "theme, px: the size of a mark and a chevron",
 	"Space.Lane":           "theme, px: the width of the scrollbar's lane",

@@ -1,6 +1,6 @@
      ws   geometry.go  ●                          +2    ?      Review             4 reviewed · 0 open   By rank     ?
 
-    33   // NOTE(agent): say which unit the distance is in     Code
+    33   // NOTE(agent): say which unit the distance is in     Code 4 of 4
     34   func Dist(p, q Point) float64 {
     35       return math.Hypot(q.X-p.X, q.Y-p.Y)                   geometry.go modified +4 −2
     36   }
@@ -36,7 +36,7 @@
    ctrl-alt-E mark   cmd-alt-] open   cmd-alt-shift-] open all  alt-F5 / alt-shift-F5  items  cmd-S save
 -- legend --
 00 fg:dim 5-6  fg:dim 50-51  fg:dim 82-100  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 25  keycap:border 55-56  keycap:border 104-111  keycap:border 115-116
-02 bg:add 9-59  bar:ok 6
+02 bg:add 9-59  fg:dim 68-73  bar:ok 6
 03 bg:done-quiet 9-39  bar:dim 6  mark:check:dim 1  chevron:down:dim 7-8  bar:lane:dim 63-116
 04 bg:title 60-119  fg:ok 88-89  fg:bad 91-92  tick-change:square:ok 59  chevron:down:text2 61-62  checkbox:done:dim 63-64
 05 bg:item 60-119

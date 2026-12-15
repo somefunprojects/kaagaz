@@ -188,6 +188,10 @@ func TestZZTint4SettledFileBlocksUnknownPatchMidBuild(t *testing.T) {
 		base[tintPath(i)] = tintFile(i, false)
 		now[tintPath(i)] = tintFile(i, true)
 	}
+	step, tries := codeStep, 0
+	defer func() { codeStep = step }()
+again: // a try whose a/a.go diff ended before the build is built again
+	codeStep = step
 	r := newTintRigFiles(t, base, now, 12)
 	r.toTop()
 	ta, tb := r.w.tabs["a/a.go"], r.w.tabs["b/b.go"]
@@ -215,12 +219,17 @@ func TestZZTint4SettledFileBlocksUnknownPatchMidBuild(t *testing.T) {
 	r.frame() // patchTinted turns a/a.go into "loading…" and starts its job
 
 	// Start a slow multi-frame build before a/a.go's background diff settles.
-	defer func(n int) { codeStep = n }(codeStep)
 	codeStep = 64
 	r.w.rv.long = !r.w.rv.long
 	r.w.refreshCode()
 	if !r.w.codeBuilding() {
 		t.Fatal("premise: no build under way")
+	}
+	// Premise: a/a.go's diff still under way as the build starts, so it
+	// settles under the build. Ended before, it settles unrefused and never
+	// reaches cv.tinted.
+	if r.again("a/a.go", &tries, false) {
+		goto again
 	}
 
 	// Wait until a/a.go's diff lands and patchTinted puts a/a.go into cv.tinted

@@ -1,6 +1,6 @@
      ws   geometry.go              Ln 8, Col 1  agent: idle   saved    ?      Review                            0 reviewed · 1 open   By rank     ?
 
-     1   // Package geometry is a small sample for the kaagaz demo loop: ed   Code
+     1   // Package geometry is a small sample for the kaagaz demo loop: ed   Code 0 of 1
      2   // comment on it, send the comments to the stand-in agent, review    Changes since commit ************                               More
      3   package geometry
      4                                                                            Code 0 of 1 reviewed
@@ -40,7 +40,7 @@
    cmd-K comment on this line   cmd-alt-R review   cmd-S save
 -- legend --
 00 fg:dim 5-6  fg:dim 35-45  fg:dim 48-58  fg:dim 62-66  fg:dim 112-130  chevron:left:border 3  chevron:right:dim 8  chevron:right:border 22  keycap:border 70-71  keycap:border 134-141  keycap:border 145-146
-02 fade:right:bg 72-74
+02 fg:dim 83-88  fade:right:bg 72-74
 03 bg:accent 140-146  fade:right:bg 72-74  bar:lane:dim 78-146
 05 tick-change:square:ok 74  checkbox:open:border 78-79
 06 tick-caret:square:accent 74

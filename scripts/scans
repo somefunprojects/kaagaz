@@ -25,6 +25,9 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 2 # this script's dire
 cd "$here/.." || exit 2
 . "$here/internal/gitenv.sh" || exit 2
 shopt -s nullglob # a family of tests with no member here runs nothing and names no literal pattern
+dry=${SCANS_DRYRUN:-}; unset SCANS_DRYRUN # scripts/unrun_test.sh: each step's arguments to this file, nothing run
+# A dry run never passes, whatever exit it takes: one inherited by a real check is a red, not a green.
+[ -z "$dry" ] || { echo "scans: dry run (SCANS_DRYRUN): nothing ran" >&2; trap 'exit 3' EXIT; }
 only=""; seen=""; [ "${1:-}" != --only ] || { [ $# = 2 ] && [ -n "$2" ] && only=$2 || { echo "usage: scripts/scans [--only a,b,c]" >&2; exit 2; }; }
 # What a public tree leaves out (scripts/internal/absent.sh: the private scripts, and the one list
 # of reviewer tests that need them). A copy of this script in a test's throwaway repository may come
@@ -75,6 +78,10 @@ step() { # step NAME CMD...
 	local name=$1 out src
 	[ -z "$only" ] || case ",$only," in *",$name,"*) seen="$seen$name," ;; *) return 0 ;; esac
 	shift
+	if [ -n "$dry" ]; then # a function step that runs tests itself says them in dry mode
+		case $1 in landgitrev) "$@" >/dev/null 2>&1 ;; *) printf '%s\n' "$@" >>"$dry" ;; esac
+		return 0
+	fi
 	if out=$("$@" 2>&1); then
 		printf 'scans: %-9s ok (%s)\n' "$name" "$(printf '%s\n' "$out" | tail -1 | cut -c1-150)"
 		# what the step skipped (lines "absent: ..." from scripts/internal/absent.sh), to stderr, each once
@@ -161,7 +168,7 @@ if [ -z "$only" ] && [ $noeditor = 0 ]; then
 	elif [ -z "$last" ] || { [ "$last" != "$today" ] && [[ $hh != 0[0-3] ]]; }; then why="daily stamp due (last: ${last:-never})"
 	elif ! git diff --quiet editor -- scripts/ .gitattributes notes/linux-known-reds.txt 2>/dev/null || [ -n "$(git ls-files -o --exclude-standard -- scripts/ .gitattributes notes/linux-known-reds.txt 2>/dev/null)" ]; then why="changes under scripts/, .gitattributes or notes/linux-known-reds.txt"
 		# Data lists alone (front, 2026-12-14): their self-tests build their own copies, so only the real list's readers run (by --only).
-		dl=,; while IFS= read -r -d '' f; do case $f in scripts/check.ruled-skips | scripts/check.weights | scripts/check.clockbaseline | scripts/check.dropcheck-tests | scripts/check.quarantine | scripts/fulltier-known.txt) ;; scripts/check.nocache) [ ! -e scripts/zz_rev_nocache_oracle_realrepos_test.sh ] || dl="$dl"nocache_oracle_realrepos, ;; notes/linux-known-reds.txt) dl="$dl"linuxsweep, ;; scripts/guards.txt) dl="$dl"guards, ;; scripts/check.serial) dl="$dl"serialcachelists, ;; *) dl="" && break ;; esac; done < <(git diff --no-renames --name-only -z editor -- scripts/ .gitattributes notes/linux-known-reds.txt 2>/dev/null; git ls-files -o -z --exclude-standard -- scripts/ .gitattributes notes/linux-known-reds.txt 2>/dev/null)
+		dl=,; while IFS= read -r -d '' f; do case $f in scripts/check.ruled-skips | scripts/scans.notrun | scripts/check.weights | scripts/check.clockbaseline | scripts/check.dropcheck-tests | scripts/check.quarantine | scripts/fulltier-known.txt) ;; scripts/check.nocache) [ ! -e scripts/zz_rev_nocache_oracle_realrepos_test.sh ] || dl="$dl"nocache_oracle_realrepos, ;; notes/linux-known-reds.txt) dl="$dl"linuxsweep, ;; scripts/guards.txt) dl="$dl"guards, ;; scripts/check.serial) dl="$dl"serialcachelists, ;; *) dl="" && break ;; esac; done < <(git diff --no-renames --name-only -z editor -- scripts/ .gitattributes notes/linux-known-reds.txt 2>/dev/null; git ls-files -o -z --exclude-standard -- scripts/ .gitattributes notes/linux-known-reds.txt 2>/dev/null)
 		[ -z "$dl" ] || { dl=${dl#,}; dl=${dl%,}; echo "scans: data lists only: the real lists' readers run, not the self-tests (${dl:-none})" >&2; [ -n "$dl" ] || exit $rc; only=$dl; }; fi
 	if [ -z "$why" ]; then echo "scans: shell self-tests skipped (no change under scripts/, .gitattributes, notes/linux-known-reds.txt; all ran ${last:-never})" >&2; exit $rc; fi
 	[ -n "$only" ] || echo "scans: running all shell self-tests ($why)" >&2
@@ -257,7 +264,7 @@ landgitrev() {
 		case $t in */zz_rev2_landgit_waiter_kill_window_test.sh) continue ;; esac
 		has "$t"
 		case $? in 0) ;; 1) continue ;; *) echo "$t: not runnable, though editor has it"; return 1 ;; esac
-		"$t" </dev/null || { echo "$t FAILED"; return 1; }
+		if [ -n "$dry" ]; then printf '%s\n' "$t" >>"$dry"; else "$t" </dev/null || { echo "$t FAILED"; return 1; }; fi
 		n=$((n + 1))
 	done
 	if [ $n = 0 ]; then
@@ -371,6 +378,8 @@ for t in scripts/zz_rev_guestskip_*_test.sh scripts/zz_rev3_guestskip_*_test.sh;
 has scripts/linux_sweep_test.sh && step linuxsweep scripts/linux_sweep_test.sh
 has scripts/linux_sweep_race_test.sh && step linuxsweeprace scripts/linux_sweep_race_test.sh
 has scripts/linux_sweep_keepreds_test.sh && step linuxsweepkeepreds scripts/linux_sweep_keepreds_test.sh
+has scripts/linux_sweep_lockwait_test.sh && step linuxsweeplockwait scripts/linux_sweep_lockwait_test.sh
+for t in scripts/zz_rev*_sweeplw_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed "s/zz_rev[0-9]*_//")" "$t"; done
 for t in scripts/zz_rev*_keepreds_*_test.sh; do # reviewer tests of linux-sweep's kept red logs
 	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_keepreds_/keepreds-/')" "$t"
 done
@@ -383,8 +392,8 @@ done
 for t in scripts/zz_nightlyrev2_*_test.sh; do # round-2 reviewer tests of linux-sweep
 	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_nightlyrev2_/sweeprev2-/')" "$t"
 done
-for t in fetchcap knownmask; do # round-3 reviewer tests fixed in round 4 (stalelock, autoskip, nestedmod: named limits)
-	has "scripts/zz_nightlyrev3_${t}_test.sh" && step "sweeprev3-$t" "scripts/zz_nightlyrev3_${t}_test.sh"
+for t in scripts/zz_nightlyrev3_fetchcap_test.sh scripts/zz_nightlyrev3_knownmask_test.sh; do # round-3 reviewer tests fixed in round 4 (the rest: scripts/scans.notrun)
+	has "$t" && step "sweeprev3-$(basename "$t" _test.sh | sed 's/zz_nightlyrev3_//')" "$t"
 done
 for t in scripts/zz_nightlyrev4_*_test.sh; do # round-4 reviewer tests (known list never masks)
 	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_nightlyrev4_/sweeprev4-/')" "$t"
@@ -409,12 +418,15 @@ fi
 for t in scripts/zz_rev2_nxfam_dup_test.sh scripts/zz_rev2_nxfam_fronttoken_test.sh scripts/zz_rev2_nxfam_glob_test.sh scripts/zz_rev2_nxfam_trailjunk_test.sh scripts/zz_rev_ntimes_distinct_rows_test.sh scripts/zz_rev_ntimes_last_copy_lacks_test.sh scripts/githooks_editor_guard_test.sh scripts/zz_rev2_guard_newline_path_test.sh scripts/zz_rev_editor_guard_paths_test.sh; do
 	has "$t" && step "$(basename "$t" _test.sh)" "$t" </dev/null
 done
+has scripts/unrun_test.sh && step unrun scripts/unrun_test.sh </dev/null # every shell test is run here or named in scripts/scans.notrun (a dry run of this file, ~4 s)
+has scripts/unrun_rig_test.sh && step unrunrig scripts/unrun_rig_test.sh </dev/null
+for t in scripts/zz_rev*_unrun_*_test.sh; do # reviewer tests of unrun
+	has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_unrun_/unrun-/')" "$t" </dev/null
+done
+has scripts/ownred_test.sh && step ownred scripts/ownred_test.sh </dev/null # land's line on a red of the branch's own test
+for t in scripts/zz_rev*_ownred_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed 's/zz_rev[0-9]*_ownred_/ownred-/')" "$t" </dev/null; done
 has scripts/zz_rev_serialcache_lists_test.sh && step serialcachelists scripts/zz_rev_serialcache_lists_test.sh </dev/null
-# Not run, by name (written limits): zz_rulesrev_hooks (multi_stash_drop, stash_branch: the stash
-# hook's stated limit, AGENTS.md), zz_rulesrev_testedits and zz_rulesrev2_testedits (period_base_land,
-# mechanical_charclass_*, subtest_escaped_quote_mismatch: moot under the full-path rule; NEXT
-# rules-to-checks row), zz_rev_withdraw_stale_pipe (needs two live lands of one branch, which
-# mach/gate-dup refuses but for the concurrent-start race, a written limit).
+# Not run, by name: scripts/scans.notrun (scripts/unrun_test.sh holds every other test to a step here).
 [ -z "$only" ] || while IFS= read -r s; do case ",$seen" in *",$s,"*) ;; *) [[ $s =~ ^[A-Za-z0-9_-]+$ ]] && grep -v '^[[:space:]]*#' "$here/scans" | grep -qE "(^|[[:space:]])step[[:space:]]+$s([[:space:]]|$)" || { echo "scans: unknown step: $s" >&2; exit 2; }; esac; done < <(printf '%s\n' "$only" | tr , '\n')
-[ $rc = 0 ] && [ -z "$only" ] && [ -z "$abskip" ] && [ -n "$stamp" ] && [ $noeditor = 1 ] && git merge-base --is-ancestor editor HEAD 2>/dev/null && stmp=$(mktemp "$stamp.tmp.XXXXXX" 2>/dev/null) && { printf '%s\n' "$today" >"$stmp" && mv -f "$stmp" "$stamp" || rm -f "$stmp"; }
+[ $rc = 0 ] && [ -z "$dry" ] && [ -z "$only" ] && [ -z "$abskip" ] && [ -n "$stamp" ] && [ $noeditor = 1 ] && git merge-base --is-ancestor editor HEAD 2>/dev/null && stmp=$(mktemp "$stamp.tmp.XXXXXX" 2>/dev/null) && { printf '%s\n' "$today" >"$stmp" && mv -f "$stmp" "$stamp" || rm -f "$stmp"; }
 exit $rc

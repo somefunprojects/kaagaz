@@ -24,6 +24,20 @@ scripts/zz_nightlyrev2_overlap_test.sh
 # runs scripts/linux-sweep
 scripts/zz_nightlyrev2_termreport_test.sh
 # runs scripts/linux-sweep
+scripts/zz_rev2_sweeplw_dryrun_race_lockwait_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev2_sweeplw_wallcap_toctou_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev_sweeplw_dryrun_capmsg_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev_sweeplw_gotest_lockwait_broken_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev_sweeplw_main_elapsed_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev_sweeplw_race_lockwait_broken_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev_sweeplw_race_timeout_test.sh
+# runs scripts/linux-sweep
 scripts/zz_nightlyrev3_autoskip_test.sh
 # runs scripts/linux-sweep
 scripts/zz_nightlyrev3_fetchcap_test.sh

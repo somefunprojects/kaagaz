@@ -13,7 +13,7 @@ eval "$(git show editor:scripts/land 2>/dev/null | sed -n '/^notesonly()/,/^}/p'
 nb() { local c; declare -F notesonly >/dev/null && [ -n "$(git rev-list --no-merges editor..HEAD)" ] || return 1; for c in $(git rev-list --no-merges editor..HEAD); do notesonly "$c^" "$c" || return 1; done; } # each commit land's rebase replays
 if nb; then echo "prequeue: guards skipped (notes only: the land's check runs no Go test)"
 elif [ -e scripts/guards ]; then run guards scripts/guards; else echo "prequeue: guards skipped (not on this branch)"; fi
-run scans scripts/scans --only nocache,dropcheck,clockscan,absent
+run scans scripts/scans --only nocache,dropcheck,clockscan,absent,unrun
 chkfmt() { local f; f=$(git -c core.quotepath=false diff --name-only --diff-filter=d -z "$mb" HEAD -- '*.go' ':!refs' ':!*/testdata/*' ':!testdata/*' ':!*/vendor/*' ':!vendor/*' | xargs -0 gofmt -l 2>&1) && [ -z "$f" ] || { printf '%s\n' "$f"; return 1; }; }
 run gofmt chkfmt
 run testedits python3 scripts/testedits "$mb" HEAD

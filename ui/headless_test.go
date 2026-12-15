@@ -94,18 +94,25 @@ func (s *surface) frame() {
 
 func (s *surface) driver() *Driver { return &Driver{W: s.w, H: s.h} }
 
-// settle runs frames until nothing is in flight.
+// settle runs frames until nothing is in flight: the last two frames, and at
+// least four in all, end with the workspace not busy.
 func (s *surface) settle() {
 	s.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
+	quiet := 0
 	for i := 0; ; i++ {
 		s.frame()
-		if !s.w.Busy() && i > 1 {
-			s.frame()
+		quiet++
+		if s.w.Busy() {
+			quiet = 0
+		}
+		if quiet >= 2 && i > 2 {
 			return
 		}
 		if time.Now().After(deadline) {
-			s.t.Fatalf("the workspace did not come to rest: %+v, %q", s.w.Summary(), s.w.Message())
+			w := s.w
+			s.t.Fatalf("the workspace did not come to rest: blame %v (running %v), marks %v, review loading %v, git %v, %+v, %q",
+				w.blameBusy(), w.blame.running, w.MarksSettling(), w.rv.loading, w.rv.git.running, w.Summary(), w.Message())
 		}
 		time.Sleep(2 * time.Millisecond)
 	}

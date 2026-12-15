@@ -209,7 +209,7 @@ func runClient(args []string, env clientEnv) int {
 	// said as such even when no editor runs.
 	var call func(ctx context.Context, c *wire.Client) error
 	var tourLocalPs wire.TourProblems
-	timeout := 15 * time.Second
+	timeout := 17 * time.Second // 15 s, and the 2 s save-all and discard-all may wait for input under way (ui.InputEnded)
 	switch cmd {
 	case "search", "refs", "def":
 		var err error
