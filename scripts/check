@@ -489,10 +489,10 @@ fi
 serialre="" userial=()
 for i in "${!mdirs[@]}"; do userial[$i]=""; done
 if [ -n "$listed" ] && [ -f scripts/check.serial ]; then
-	serialre=$(awk '!/^#/ && NF >= 2 {print $2}' scripts/check.serial | sort -u | paste -sd'|' -)
+	serialre=$(LC_ALL=C awk '!/^#/ && NF >= 2 {print $2}' scripts/check.serial | LC_ALL=C sort -u | paste -sd'|' -)
 	nserial=0
 	if [ -n "$serialre" ]; then
-		for d in $(testfiles | xargs -0 grep -lE "^func ($serialre)\(" 2>/dev/null | xargs -n1 dirname 2>/dev/null | sort -u); do
+		for d in $(testfiles | xargs -0 grep -lE "^func ($serialre)\(" 2>/dev/null | xargs -n1 dirname 2>/dev/null | LC_ALL=C sort -u); do
 			j=$(modof "$d")
 			printf '%s\n' "${ulisted[$j]}" | grep -qxF "$(ipof "$j" "$d")" || continue
 			userial[$j]="${userial[$j]:+${userial[$j]} }$(relof "$j" "$d")"
@@ -508,7 +508,7 @@ fi
 # line is removed by the commit that fixes the cause (front, 2026-11-24).
 quarre=""
 if [ -f scripts/check.quarantine ]; then
-	quarre=$(awk '!/^#/ && NF >= 2 {print $2}' scripts/check.quarantine | sort -u | paste -sd'|' -)
+	quarre=$(LC_ALL=C awk '!/^#/ && NF >= 2 {print $2}' scripts/check.quarantine | LC_ALL=C sort -u | paste -sd'|' -)
 fi
 [ "$tier" = full ] && [ $part = 0 ] && [[ ${CHECK_KNOWN_SKIP:-} =~ ^Test[A-Za-z0-9_]*(\|Test[A-Za-z0-9_]*)*$ ]] && quarre=${quarre:+$quarre|}$CHECK_KNOWN_SKIP # scripts/fulltier's known reds: exact names one package defines
 # Packages that read what Go's test cache does not track (scripts/check.nocache: files outside
@@ -551,7 +551,10 @@ vets() {
 	local i
 	for i in "${!mdirs[@]}"; do
 		if anyfail; then notdone "go vet from ${mdirs[$i]} on"; : >"$sd/notdone-vet"; return; fi
-		(cd "${mdirs[$i]}" && GOFLAGS="${GOFLAGS//-trimpath/}" go vet ./...) >"$sd/vet-$i" 2>&1 || echo 1 >"$sd/vetfailed-$i"
+		if ! (cd "${mdirs[$i]}" && go vet ./...) >"$sd/vet-$i" 2>&1; then
+			(cd "${mdirs[$i]}" && GOFLAGS="${GOFLAGS//-trimpath/}" go vet ./...) >"$sd/vet-$i" 2>&1 || : # rerun first: fail-fast reads vetfailed
+			echo 1 >"$sd/vetfailed-$i"
+		fi
 	done
 }
 
@@ -599,17 +602,19 @@ shard() {
 	local -a sf sk
 	shardvars "$1"
 	mkdir -p "$sd/lists-$n" # its own directory: no glob shared with another package
-	names=$(cd "${mdirs[$j]}" && go test -short -list . "$rel" 2>/dev/null | grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$')
+	names=$(cd "${mdirs[$j]}" && go test -short -list . "$rel" 2>/dev/null | LC_ALL=C grep -E '^(Test|Example|Fuzz)[[:alnum:]_]*$')
 	if [ -z "$names" ]; then
 		enq 999999 "shard $1 whole"
 		return
 	fi
+	[ -z "$skipre" ] || names=$(printf '%s\n' "$names" | LC_ALL=C grep -vxE "$skipre" || true)
+	[ -n "$names" ] || return
 	# longest first onto the lightest shard; a test with no weight weighs 1 s
 	# and is counted (unweighted-K), so a stale scripts/check.weights shows
-	printf '%s\n' "$names" | awk -v p="$p" -v wf=scripts/check.weights -v uw="$sd/unweighted-$n" '
+	printf '%s\n' "$names" | LC_ALL=C awk -v p="$p" -v wf=scripts/check.weights -v uw="$sd/unweighted-$n" '
 		BEGIN { while ((getline l < wf) > 0) { split(l, f, " "); if (f[1] == p) w[f[2]] = f[3] } }
 		{ if ($0 in w) print w[$0], $0; else { print 1, $0; nw++ } }
-		END { print p, nw + 0 > uw }' | sort -rn -k1,1 | awk -v n="$(shardsof "$p")" -v d="$sd/lists-$n" '
+		END { print p, nw + 0 > uw }' | LC_ALL=C sort -rn -k1,1 | LC_ALL=C awk -v n="$(shardsof "$p")" -v d="$sd/lists-$n" '
 		{ b = 0; for (i = 1; i < n; i++) if (load[i] < load[b]) b = i
 		  load[b] += $1; print $2 > (d "/" b) }
 		END { for (b in load) print load[b] > (d "/w" b) }'

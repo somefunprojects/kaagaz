@@ -59,6 +59,10 @@ and "the popup's duties". The service is lookup/serve's `hoverFunc` (land A), ha
 - **Refusals are silence.** A refusal word, an error or an empty text keeps the key with no text:
   nothing on the strip, nothing logged, no second ask while the pointer stays on that token; leaving
   it and resting again asks again.
+- **"gopls loading" asks once more at the load's sweep** (host, 2026-12-15): `Control.HoverAgain`
+  (bound by serve.Late to the handle's `SetLoaded`) asks the rest again if its answer was that word,
+  or after its answer if the sweep came while it was in flight, and only if the key still holds.
+  At most one more ask per rest, never for another refusal; a load swept while no rest waits asks nothing.
 - **The text** passes `display.Safe`, without gopls's doc-link target lines: a whole line
   `[label]: file://target` with no space, tab or bracket in label or target. Prose that only
   contains `]: file://` is kept (round 1). Whitespace only, CRLF too, is no text. Kept whole: B2
@@ -243,6 +247,45 @@ generated starts hidden (`ui/hidesections.go`). Two decisions from the manager's
   and the files shown per section (`kept`). The call order is indexed per hide class
   (`callOrder.next`, `prev`, `rowPre`), so a step and its "N hidden items skipped" are lookups.
   A ghost of a hidden section is hidden with it. A placeholder of a hidden section is hidden.
+- **No patch while a build makes other rows** (2026-12-15). A hide, an unhide, an unsaved edit of
+  a hidden file or the long form toggled begins a build with another `Hide`, `Unsaved` or
+  `ClaimMore` than the composite painted. A mark meanwhile is not patched into the painted
+  composite (`patchCode` refuses while `cv.shown` and `codeOptions()` differ in those three, the
+  options a `Patch`'s rows read: `hiderOf`, and `ClaimMore` for the notes behind More and the
+  hunk heads; `Claim` and `BaseGone` are the banner's, which a `Patch` never remakes). Patched with
+  the building's, it dropped the section's files' rows under its open row, or made one item in the
+  long form under the short banner, until the build ended. The build's end shows the mark; till
+  then a person's next tick says "mark again after" (`reading()`). The head (`progressNow`) reads
+  the ticks of the shown document and the drift of the painted snapshot, so Done in the window is
+  the landed build's (`TestDoneWindowHideRefusedTickAgreesWithLanded`).
+  Extended (t3/patch-painted-truth): every patch of the painted composite (`patchCode` building
+  or not, `patchLanded`'s landed reads, `remakeFile`'s fold) refuses while `paintedAs` is false,
+  and a whole build follows (a read landed with the review covered waits until it is shown); the
+  banner's OK (`ActDismiss`) begins its build as `beginCode` does, recording what it is built with,
+  so `cv.shown` is never another composite's options.
+
+## A started build is recorded in one step (t3/record-started-build, 2026-12-15)
+
+Dismiss and beginCode record a started build through one step (`recordBuild`): the doc, options,
+long, words, hide, unsaved. Four pieces in a row had each mended one more hand-copied field on
+ActDismiss's line, one of them bringing a regression; now the two cannot record differently. The
+callers pass what differs: the doc built (the painted one for Dismiss, the shown one for
+beginCode), the options and the words (Dismiss takes both before the notice is cleared). What
+stays outside the step, each caller's own:
+- The Source call: Dismiss clears the notice and drops any build under way, a newer one too, then
+  builds the painted document; beginCode only begins one. The clear is what OK is for.
+- beginCode's early returns, its patch path and its never-drop guard: OK must build even when
+  nothing else changed (the notice goes) and must drop the newer build; a reload must not.
+- `keepFolds`: beginCode prunes the folds by the document it builds; Dismiss rebuilds an older one
+  and would drop the folds of a newer document's items.
+- holdAim and dropAim: beginCode sets holdAim (the caret's row, held at the build's end) for a new
+  document; Dismiss sets neither. Known, left: Dismiss drops a beginCode build under way without
+  clearing the holdAim that build set, so its own build's end holds that row (true on editor
+  before this piece; round 1 SMALL, not cured here).
+- `o.Reader`: beginCode keeps the reader's place over a reload, a new document's rows; Dismiss's
+  are the same document's, and round 1 read where Reader is used: not needed there.
+- `wakeUp` against `stepCode`: beginCode leaves the build to the frames; Dismiss does its first
+  slice in the press, as any press's work.
 
 ## R115: a tick is a tick (2026-12-01)
 
@@ -1006,7 +1049,14 @@ text as N" groups or the "mark all N" button are history: that code is deleted.
    (a panic in Send becomes an error, read as UNCERTAIN: the agent may or may not have it), the
    Book as Sink, and OnChange. A loader that panics still hands back a result (an error), so the
    pane never waits for it. Tests run with `Strict`, where a panic propagates on every goroutine;
-   `kgz -demo` fails if one was caught.
+   `kgz -demo` fails if one was caught. A goroutine counted in a WaitGroup (`w.bg`, `w.loaders`,
+   SaveDocs) starts through `safego.GoDone`: Done runs after the panic's report (and when the
+   report re-panics, Strict), so Close's `w.bg.Wait` returns only after the report of every
+   `w.bg` goroutine (spawn, spawnLayer, spawnUnlessClosed, and runCheck, which defers its own Catch
+   after its Done) ended. Goroutines Close cancels but does not wait for
+   (`w.loaders`, tint, the wait line, bounded calls, timers) can still report after Close. The
+   cost: an OnPanic or OnServiceDown that waits for the UI goroutine, or calls Close, hangs Close
+   (both docs say so).
 9. **State on disk**: comments in the Book's per-user sidecar, marks in a `reviewdoc.FileStore`,
    both under a state directory outside the working tree. Restart finds drafts, batches and marks.
    `kgz FILE` keeps one state directory per repository (`<config>/kaagaz/loop/<name>-<hash of the
@@ -5034,3 +5084,36 @@ before too: the stop is for the mark key (reviewer's round 1). Tests: `itemstep_
   The fit rule holds at every width, not only under `Space.Phone` (the front, after round 1): at
   640 and wider with many lanes a count that did not fit was cut mid-number ("1067 of 1…"); it
   now drops. `Space.Phone`, left with no reader, is deleted.
+
+## A search's results say "changed since search" (2026-12-15, t3/results-changed-sign)
+
+A search results tab (`by == bySearch`, the search box's Show) adds " · changed since search" to its
+header (`mbTitleOf`) while a file it holds is on disk not as it was when its excerpts were made:
+its document's `SeenHash` moved from the one recorded, or a disk change waits or is being brought in
+(`StampSure`'s sure is false: raw `SaveDiskChanged` (written and not yet merged, deleted, not a
+file, asked about) even where `Status` says `SaveFailed`, or a merge or reload in flight). Asked as
+the header is built in each frame that paints the tab, so a hidden tab shown again says it in its
+first frame. Not sticky: bytes changed back to the searched ones clear it. Unsaved edits change no
+hash: no sign; a save does.
+
+- **Seen at every width** (`mbCounterOf`): the counter is `Warn` with a dot (a notice: search again)
+  and shorter forms "changed since search", "changed": narrowed, the counts go first, then the
+  name; with no room for its words the key line carries it, as a file's warning, and only for a
+  results tab shown on the screen now (its side's body visible): a hidden side's tab never puts
+  "changed" under another tab. Not seen: a window
+  whose key line has no room for "changed" whole (about 135 px), and while a passing note has the
+  key line (its few seconds), as for every carried warning. Also not seen (front 2026-12-16,
+  accepted): a window so short (about 150 px wide, 110-160 px tall, or the find bar open there) that
+  the header is painted with no room for the sign while the side's body is under `minPane`, so the
+  key line does not carry it either. With two changed results tabs on two sides and no header room
+  on either (about 270-310 px), the key line says "changed" twice (the second may be cut to "chan…").
+- **When the hash is recorded** (`searchMoved`): only from a settled document (sure), at the fill
+  for a file already open, when its read lands (the rebuild callback), or at any poll after, shown
+  or not. A search run while a file's disk change waits (a cut's settle wait, a read's) records the
+  hash the merge lands with, not the one before it: the sign shows until then (the excerpts are the
+  live buffer, which is not yet the disk) and goes when it lands. Missed: a write between the
+  search's read and the document's read or settling (so a file deleted while the tab's first read of
+  it is in flight: the document opens as not on disk with no hash, and no sign shows); and, with no frames at all (none painted, no
+  poll), a second write landed before the first poll after the settle.
+- **Not seen**: a new file with new hits (no document held), the read-only copies past the
+  `MaxFiles` cap.

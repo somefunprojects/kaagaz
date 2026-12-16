@@ -50,6 +50,17 @@ func TestZZGWSleepAndCloseWhileLookupWaits(t *testing.T) {
 			r.open("a.go", Lines{})
 			waitFor(t, "workspace ready", func() bool { return r.ed.cl.ws.Load() != nil && r.m.last() != nil })
 
+			// Serve binds its lookups on its own goroutine (serve.Late, then
+			// bindLookups: SetDef and the answer-first SetDefFast). Swapped in
+			// before that, the test's lookup is replaced; swapped in after with
+			// the answer-first one left, a definition never calls it. So wait
+			// for the bind (attach comes after it), then swap, and turn
+			// answer-first off: the click reaches the lookup below.
+			waitFor(t, "lookups bound", func() bool {
+				r.ed.lk.mu.Lock()
+				defer r.ed.lk.mu.Unlock()
+				return r.ed.lk.h != nil
+			})
 			ws := r.ed.cl.ws.Load()
 			waitCtxCh := make(chan context.Context, 1)
 			doneCh := make(chan struct{})
@@ -59,6 +70,7 @@ func TestZZGWSleepAndCloseWhileLookupWaits(t *testing.T) {
 				close(doneCh)
 				return wire.LookupResult{}, ctx.Err()
 			})
+			ws.SetDefFast(nil)
 
 			sf := r.m.last()
 			sf.on(func(_ port.Client, h port.Host) {

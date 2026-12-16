@@ -151,8 +151,8 @@ func TestTourMarkStopDeletedKeepsSentenceOverGone(t *testing.T) {
 	old, _ := os.ReadFile(c)
 	// promise 4: stop 2's lines deleted
 	writeTourFile(t, c, strings.Replace(string(old), "c line 6\nc line 7\n", "", 1))
-	d := x.waitMB(t, "text deleted")
-	i, j := strings.Index(d, row2), strings.Index(d, "text deleted")
+	d := x.waitMB(t, "changed · was:")
+	i, j := strings.Index(d, row2), strings.Index(d, "changed · was:")
 	if i < 0 || j < i || strings.Index(d, row3) < j {
 		t.Fatalf("stop 2's sentence is not over its gone row, in its place:\n%s", d)
 	}

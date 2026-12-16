@@ -179,6 +179,8 @@ has scripts/claim_test.sh && step claim scripts/claim_test.sh
 has scripts/nextrows_test.sh && step nextrows scripts/nextrows_test.sh
 has scripts/nextrows_stale_test.sh && step nextstale scripts/nextrows_stale_test.sh
 has scripts/nextrows_copies_test.sh && step nextcopies scripts/nextrows_copies_test.sh
+has scripts/nextrows_dupbranch_test.sh && step nextdupbranch scripts/nextrows_dupbranch_test.sh
+for t in scripts/zz_rev*_nrdup_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed "s/zz_rev[0-9]*_//")" "$t"; done
 has scripts/nextrows_ntimes_test.sh && step nextntimes scripts/nextrows_ntimes_test.sh
 has scripts/nextrows_awkcrash_test.sh && step nextawkcrash scripts/nextrows_awkcrash_test.sh
 for t in scripts/zz_rev*_scdup_*_test.sh; do # reviewer tests of nextrows' stale-copy refusal
@@ -288,9 +290,11 @@ step landgitrev landgitrev
 clean=(env -u CHECK_LOCKED -u CHECK_NOLOCK -u CHECK_LOCK_BAIL -u KAAGAZ_CHECK_LOCK -u KAAGAZ_LAND_LOG -u KAAGAZ_LAND_RUNS
 	-u KAAGAZ_LAND_TREE -u LAND_DETACHED -u LAND_FOREGROUND -u LAND_LOCK_POLL -u LOCK -u LOCK_ARRIVAL -u LOCK_TICKET -u LOCK_PROMOTE -u KAAGAZ_LANDLOG_PUSH)
 if [ $noeditor = 1 ] ||
-	! git diff --quiet editor -- scripts/land scripts/internal/ scripts/land_pinned_test.sh "scripts/zz_rev_mech_pinned*" scripts/land_notes_test.sh scripts/land_fairqueue_test.sh "scripts/land_logpush*" "scripts/land_pusheditor*" "scripts/land_publicurl*" "scripts/zz_rev*_landlog_*" scripts/githooks/pre-push scripts/nextrows "scripts/land_oldcopy*" "scripts/land_firstwait*" "scripts/land_reland*" "scripts/zz_rev*_reland_*" scripts/tidy "scripts/runlog_takers*" "scripts/zz_rev*_qtrio_*" "scripts/lock_promote*" "scripts/zz_rev*_promote_*" \
+	! git diff --quiet editor -- scripts/land scripts/internal/ scripts/land_pinned_test.sh "scripts/zz_rev_mech_pinned*" scripts/land_notes_test.sh scripts/land_fairqueue_test.sh "scripts/land_logpush*" "scripts/land_pusheditor*" "scripts/land_publicurl*" "scripts/zz_rev*_landlog_*" scripts/githooks/pre-push scripts/nextrows "scripts/land_oldcopy*" "scripts/land_onecheckout*" "scripts/zz_rev*_onecheck_*" "scripts/land_firstwait*" "scripts/land_reland*" "scripts/zz_rev*_reland_*" scripts/tidy "scripts/runlog_takers*" "scripts/zz_rev*_qtrio_*" "scripts/lock_promote*" "scripts/zz_rev*_promote_*" \
 		scripts/check scripts/bprobe scripts/fulltier scripts/review-speed scripts/landrate "scripts/zz_rev*_fairq_*" "scripts/runlog_lockers*" "scripts/fulltier_yield*" "scripts/zz_rev*_ftyield_*" scripts/btest "scripts/fulltier_hold*"; then
 	has scripts/land_pinned_test.sh && step landpin "${clean[@]}" scripts/land_pinned_test.sh
+	has scripts/land_onecheckout_test.sh && step landonecheckout "${clean[@]}" scripts/land_onecheckout_test.sh
+	for t in scripts/zz_rev*_onecheck_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed 's/^zz_rev[0-9]*_onecheck_/onecheck-/')" "${clean[@]}" "$t" </dev/null; done
 	has scripts/land_notes_test.sh && step landnotes "${clean[@]}" scripts/land_notes_test.sh
 	has scripts/land_fairqueue_test.sh && step landqueue "${clean[@]}" scripts/land_fairqueue_test.sh
 	has scripts/land_logpush_test.sh && step landlog "${clean[@]}" scripts/land_logpush_test.sh
@@ -373,6 +377,7 @@ for t in scripts/zz_rev*_guards_*_test.sh; do has "$t" && step "$(basename "$t" 
 has scripts/zz_rev_nsbl_btest_term_pid_test.sh && step btestterm scripts/zz_rev_nsbl_btest_term_pid_test.sh
 has scripts/check_full_serial_test.sh && step fullserial scripts/check_full_serial_test.sh
 has scripts/check_serial_cache_test.sh && step serialcache scripts/check_serial_cache_test.sh
+has scripts/check_cachekeys_test.sh && step cachekeys scripts/check_cachekeys_test.sh
 has scripts/check_guest_skip_test.sh && step guestskip scripts/check_guest_skip_test.sh
 for t in scripts/zz_rev_guestskip_*_test.sh scripts/zz_rev3_guestskip_*_test.sh; do has "$t" && step "$(basename "$t" _test.sh | sed "s/zz_rev3*_//")" "$t"; done
 has scripts/linux_sweep_test.sh && step linuxsweep scripts/linux_sweep_test.sh

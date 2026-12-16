@@ -210,8 +210,8 @@ type stateOf struct {
 type live struct {
 	Excerpt
 	ranges []Lines
-	// quote: per focus, its first line when it was bound (what "text
-	// deleted" says it was)
+	// quote: per focus, its first line when it was bound (what "changed
+	// · was:" says it was)
 	quote []string
 	// run is the live excerpts of consecutive code entries on this one's
 	// document, at is this one's place in it, and hider the folded head
@@ -523,7 +523,7 @@ func (lv *live) deleted(snap *buffer.Snapshot) (string, int) {
 		// what the old and new texts share at their ends) left no text of
 		// it either: the focus shrank to that break, and says so too.
 		if f.Deleted || (q != "" && f.End-f.Start <= 2 && strings.Trim(text.Slice(f.Start, f.End).String(), "\r\n") == "") {
-			return "text deleted · was: " + q, text.OffsetToPoint(f.Start).Line
+			return "changed · was: " + q, text.OffsetToPoint(f.Start).Line
 		}
 	}
 	return "", 0

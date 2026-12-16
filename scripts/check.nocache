@@ -40,6 +40,7 @@ ok embed/reviewload_test.go        git on a temp root (localRoot)
 ok embed/serve_dt_focus_test.go    git on a temp root (localRoot)
 ok embed/serve_test.go             git on a temp root (localRoot)
 ok embed/zz_h4_lookups_test.go     git on a temp root (localRoot)
+ok embed/zz_rev_open_starts_guards_test.go  git on a temp root (localRoot)
 ok embed/zz_rev_hiddenrev_behind_test.go  git on a temp root (localRoot)
 ok review/ledger/ledger_test.go    LookPath("git") only to skip; its repos are temp dirs
 ok review/reviewdoc/real_split_test.go  skips under -short

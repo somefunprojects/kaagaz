@@ -64,7 +64,7 @@ func (w *Workspace) foldFile(fold bool, title string) bool {
 func (w *Workspace) remakeFile(title string) {
 	cv := &w.rv.code
 	patched := false
-	if cur := cv.src.Current(); cur.Doc != nil && w.reviewTab() != nil {
+	if cur := cv.src.Current(); cur.Doc != nil && w.reviewTab() != nil && cv.paintedAs(w.codeOptions()) {
 		if left := codeStep - cv.spent; left > 0 {
 			was := cv.src.PatchBudget
 			cv.src.PatchBudget = left

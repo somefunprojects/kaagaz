@@ -208,7 +208,7 @@ setup 6-conflict
 	[ $rc -eq 1 ] && [ "$(outcome)" = conflict ] && [ "$(checks)" = 0 ] || bad "exit $rc, outcome $(outcome): $out"
 	[ "$(ed)" = "$e0" ] && [ "$(feat)" = "$f0" ] || bad "editor or the branch moved"
 	[ -z "$(git -C "$W" status --porcelain)" ] && [ "$(cat "$W/c.txt")" = F ] || bad "worktree changed: $(git -C "$W" status --porcelain)"
-	[ -f "$LT/.git" ] && [ ! -e "$M-land-tree" ] || bad "KAAGAZ_LAND_TREE not used"
+	[ ! -e "$LT" ] && [ ! -e "$M-land-tree" ] || bad "a land tree was made (or moved) for a conflicting rebase"
 	for d in "$W" "$LT"; do [ ! -e "$(git -C "$d" rev-parse --git-path rebase-merge)" ] || bad "a rebase is left in $d"; done
 ) || bad "case crashed"
 

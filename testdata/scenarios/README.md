@@ -156,7 +156,7 @@ Loop probes of the multibuffer and of open files: `mb` (its rows as text, as `co
 none is open), `mb-caret` (where its caret is, `PATH:LINE`, line from 1 of the file, or `none`), `mb-stat made|editors|items|live|copies|files` (item editors made so far, the
 work a budget counts; editors kept; items; live and copied excerpts; files held live), `mb-states`
 (each excerpt's state in order: `live`, `deleted` (its text is gone; the item says "text
-deleted"), `copy`, `loading`, `gone`), an excerpt's note rows in `mb` as `  · text` ("shown above", "text deleted · was: ..."), `doc
+deleted"), `copy`, `loading`, `gone`), an excerpt's note rows in `mb` as `  · text` ("shown above", "changed · was: ..."), `doc
 FILE` (the text of the workspace's open document of FILE, `<closed>`), `file-state FILE` (`tab
 N`, `held N` or `closed 0`: the person's tab, held by N multibuffers only, or closed),
 `same-doc FILE` (every excerpt of FILE edits the document the workspace has open for it).

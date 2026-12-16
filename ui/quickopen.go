@@ -410,6 +410,7 @@ func (w *Workspace) openFolderRow(h port.Host, p string) bool {
 
 // openListed opens p, a name under the root, as crumbs open a file.
 func (w *Workspace) openListed(h port.Host, p string) {
+	w.opened(p)
 	w.openFile(h, w.storePath(p), display.SafeLine(p), true)
 }
 

@@ -202,10 +202,12 @@ func TestZZXfamr9CoarseLoadFailedRetryAdoptsWithoutFoldSetFalseTicks(t *testing.
 //     omitting L2 (cur.Doc).
 //  4. Click "OK" (ActDismiss) on the painted banner: Source.Dismiss drops
 //     doc3's build and rebuilds cur.Doc (doc2, L2) with current options
-//     (m00.go UNFOLDED!), leaving cv.doc == doc3 == w.rv.shown so beginCode
-//     returns false and w.codeBuilding() becomes false with cur.Doc == doc2.
-//  5. markItem sees !codeBuilding(), reading() == false, openedIn(L2) == false,
-//     Drifted == false, and FALSE-TICKS m00.go over unsaved edits.
+//     (m00.go UNFOLDED!). As written, it asserted the fault cured by
+//     t3/dismiss-keeps-newer-doc: cv.doc left at doc3, so doc2 stayed
+//     painted for good. Restated: that build's end builds doc3, which
+//     settles painted with m00.go unfolded.
+//  5. markItem on the settled composite must not tick m00.go over its
+//     unsaved edits (the false tick this test was written to catch).
 func TestZZXfamr9DismissBannerDuringSlicedBuildUnfoldsPaintedDocFalseTicks(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "ws")
@@ -316,7 +318,9 @@ func TestZZXfamr9DismissBannerDuringSlicedBuildUnfoldsPaintedDocFalseTicks(t *te
 	}
 
 	// Click "OK" (ActDismiss) on the painted doc2 banner: Dismiss drops doc3's
-	// build and rebuilds doc2 with m00.go UNFOLDED.
+	// build and rebuilds doc2 with m00.go UNFOLDED; that build's end builds
+	// doc3, the newer (t3/dismiss-keeps-newer-doc: before it, doc2 stayed
+	// painted for good).
 	codeStep = oldStep
 	w.codeAction(s.h, bannerID, reviewcomp.ActDismiss)
 	s.until("Dismiss finished rebuilding doc2", func() bool {
@@ -324,20 +328,21 @@ func TestZZXfamr9DismissBannerDuringSlicedBuildUnfoldsPaintedDocFalseTicks(t *te
 	})
 	s.frame()
 
+	// Restated premise: the newer doc3 settles painted, m00.go unfolded in it.
 	cur := w.ReviewComposite()
-	if cur.Doc != doc2 {
-		t.Fatalf("premise: expected Dismiss to leave painted composite at doc2, got doc3=%v", cur.Doc == doc3)
+	if cur.Doc != doc3 {
+		t.Fatalf("premise: expected the newer doc3 to settle painted after OK, got doc2=%v", cur.Doc == doc2)
 	}
-	it2 := xfamr7ItemOf(t, doc2, "m00.go")
-	if _, folded := cur.FoldedHead(it2.Content); folded {
-		t.Fatal("premise: Dismiss did not rebuild doc2 with m00.go unfolded")
+	it3 = xfamr7ItemOf(t, doc3, "m00.go")
+	if _, folded := cur.FoldedHead(it3.Content); folded {
+		t.Fatal("premise: m00.go folded in the doc3 composite after its unfold")
 	}
 
-	// Tick m00.go on the unfolded painted doc2 composite.
-	w.markItem(it2)
+	// Tick m00.go on the unfolded painted doc3 composite.
+	w.markItem(it3)
 	s.frame()
-	if ticked(w, it2.Content) {
-		t.Fatalf("FALSE TICK: markItem ticked m00.go over unsaved edits after ActDismiss unfolded painted doc2 (openedIn(L2)=%v, openedIn(L3)=%v, msg=%q)",
+	if ticked(w, it3.Content) {
+		t.Fatalf("FALSE TICK: markItem ticked m00.go over unsaved edits after ActDismiss settled on unfolded doc3 (openedIn(L2)=%v, openedIn(L3)=%v, msg=%q)",
 			w.rv.code.openedIn("m00.go", doc2.Ledger), w.rv.code.openedIn("m00.go", doc3.Ledger), w.Message())
 	}
 }

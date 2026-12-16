@@ -637,6 +637,7 @@ func (w *Workspace) defLanded(h port.Host, name string, from paneID, back navPla
 				return
 			}
 			w.departed(back)
+			w.opened(t.path)
 			w.nav.quiet++ // recorded: the show and the jump are one
 			defer func() { w.nav.quiet-- }()
 			w.jumpLands(h) // in this file too: a drag would stretch from the click to the name

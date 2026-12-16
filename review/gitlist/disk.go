@@ -117,10 +117,9 @@ func (l *Lister) onDiskNames(ctx context.Context, paths []string, nfc bool) (map
 	var wg sync.WaitGroup
 	for range min(statWorkers, len(paths)) {
 		wg.Add(1)
-		safego.Go("gitlist lstat", func(_ string, r any, _ []byte) {
+		safego.GoDone(&wg, "gitlist lstat", func(_ string, r any, _ []byte) {
 			failed.CompareAndSwap(nil, error(&Error{Kind: Failed, Call: "lstat", Exit: -1, Stderr: "internal error: " + anyString(r)}))
 		}, func() {
-			defer wg.Done()
 			for ctx.Err() == nil {
 				i := int(next.Add(1) - 1)
 				if i >= len(paths) {

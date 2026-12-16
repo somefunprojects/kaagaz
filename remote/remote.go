@@ -158,7 +158,8 @@ type ClientOptions struct {
 	OnLookupStatus func(string)
 	// OnPanic is told of a panic on one of the link's goroutines, after
 	// the link has ended as a lost connection that does not come back
-	// (StateGone, with the reason; R100). Optional.
+	// (StateGone, with the reason; R100). Optional. Close may wait for it:
+	// it must not call Close.
 	OnPanic func(what string, r any, stack []byte)
 }
 
@@ -298,13 +299,10 @@ func NewClient(ctx context.Context, opts ClientOptions) (*Client, error) {
 	c.store = &remoteStore{c: c}
 
 	c.wg.Add(1)
-	safego.Go("remote client connect loop", func(what string, r any, stack []byte) {
+	safego.GoDone(&c.wg, "remote client connect loop", func(what string, r any, stack []byte) {
 		c.finishInit()
-		c.linkPanicked(what, r, stack) // the loop's deferred wg.Done has run already (it was Done twice before: a second panic)
-	}, func() {
-		defer c.wg.Done()
-		c.connectLoop()
-	})
+		c.linkPanicked(what, r, stack)
+	}, c.connectLoop)
 	return c, nil
 }
 

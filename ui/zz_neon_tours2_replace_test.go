@@ -29,14 +29,14 @@ func TestZZNeonTours2ReplaceAfterDeleteRebindsAndHashes(t *testing.T) {
 	// Delete stop 1's lines on disk; lines 2-3 are now c line 4 and c line 5.
 	after := strings.Replace(string(old), "c line 2\nc line 3\n", "", 1)
 	writeTourFile(t, c, after)
-	x.waitMB(t, "text deleted")
+	x.waitMB(t, "changed · was:")
 
 	// Hand over a new tour with the same title pointing at the new pkg/c.go:2-3.
 	if _, err := x.show(t, tourOf(t, x, tourText)); err != nil {
 		t.Fatal(err)
 	}
 	d := x.waitMB(t, "d line 4")
-	if strings.Contains(d, "text deleted") {
+	if strings.Contains(d, "changed · was:") {
 		t.Fatalf("replaced tour reused the previous tour's deleted excerpt instead of rebinding pkg/c.go:2-3:\n%s", d)
 	}
 	if !strings.Contains(d, "c line 4") || !strings.Contains(d, "c line 5") {

@@ -379,8 +379,7 @@ func (e *Editor) reopen(tabs []ui.TabState, active int) {
 	sem := make(chan struct{}, 8)
 	for _, i := range rest {
 		wg.Add(1)
-		safego.Go("embed: reopening a tab", e.panicked, func() {
-			defer wg.Done()
+		safego.GoDone(&wg, "embed: reopening a tab", e.panicked, func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			if why := e.gone(tabs[i].Path); why != "" {

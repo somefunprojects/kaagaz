@@ -115,7 +115,11 @@ func TestDoneSameDocNoDoubleCount(t *testing.T) {
 }
 
 // Hide, not show, mid-build: Generated shown and its g.go ticked during
-// the hide's build, then the tab changes: not Done, g.go's items lapsed.
+// the hide's build, then the tab changes: Done and the lapsed count
+// mid-build are the landed build's (one document says both), and an edit
+// in g0's own lines is never Done. (Restated: it wanted 2 lapsed over a
+// line-1 edit, true only while a faulty patch hid gen/g.go in the painted
+// composite; R121 lapses a shown item by its own lines.)
 func TestDoneSameDocHideMidBuild(t *testing.T) {
 	l, s := hstRig(t)
 	w := l.W
@@ -140,9 +144,19 @@ func TestDoneSameDocHideMidBuild(t *testing.T) {
 		t.Fatal("premise: the hide's build already landed")
 	}
 	dsEdit(t, w)
-	if p := w.progressNow(); p.Done() || p.LapsedItems != 2 {
-		t.Errorf("hide mid-build, unsaved edit in ticked gen/g.go: Done=%v LapsedItems=%d, want not Done and 2 (painted doc is shown: %v)",
-			p.Done(), p.LapsedItems, w.ReviewComposite().Doc == w.rv.shown)
+	dwEditBody(t, w)
+	mid := w.progressNow()
+	if mid.Done() || mid.LapsedItems != 1 {
+		t.Errorf("hide mid-build, unsaved edit in ticked g0's lines: Done=%v LapsedItems=%d, want not Done and 1 (painted doc is shown: %v)",
+			mid.Done(), mid.LapsedItems, w.ReviewComposite().Doc == w.rv.shown)
+	}
+	codeStep = prev
+	s.until("the hide's build landed", func() bool { return !w.codeBuilding() && w.ReviewComposite().Doc == w.rv.shown })
+	for range 3 {
+		s.frame()
+	}
+	if landed := w.progressNow(); landed.Done() != mid.Done() || landed.LapsedItems != mid.LapsedItems || landed.Reviewed != mid.Reviewed {
+		t.Errorf("mid-build %+v, landed %+v: Done and the counts differ between the window and the landed build", mid, landed)
 	}
 }
 

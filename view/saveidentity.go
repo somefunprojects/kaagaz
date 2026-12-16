@@ -626,6 +626,12 @@ func (d *Document) placeForLook(ctx context.Context, seq *uint64) (a filestore.A
 	// something committed since the look began (rule S). Returns (ok, stale):
 	// ok false means stop; stale true means lookOwed was set.
 	lookClearAway := func(cond func() bool) (ok, stale bool) {
+		var wake func() // the clear is the dots' change: its own frame (a later look may not see it)
+		defer func() {
+			if wake != nil {
+				wake() // d.mu released (deferred after the unlock)
+			}
+		}()
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.closed {
@@ -638,6 +644,7 @@ func (d *Document) placeForLook(ctx context.Context, seq *uint64) (a filestore.A
 		if d.away != filestore.Same && (cond == nil || cond()) {
 			d.clearAwayLocked()
 			d.lookWroteLocked(seq)
+			wake = d.wake
 		}
 		return true, false
 	}

@@ -14,7 +14,7 @@ import (
 )
 
 // R100, review round 2: a panic on any goroutine an embedded editor runs is
-// reported to a host, not only logged. Every safego.Go, Run and Catch in a
+// reported to a host, not only logged. Every safego.Go, GoDone, Run and Catch in a
 // package embed links names a handler that reports: the owner's (a
 // document's, a view's, wire's Options.OnPanic...) or safego.Unowned for
 // shared code (embed hands that to every live editor). nil (log only) and
@@ -55,13 +55,16 @@ func TestEveryGoroutineHandlerReports(t *testing.T) {
 				if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "safego" {
 					return true
 				}
+				hi := 1 // the handler's argument
 				switch sel.Sel.Name {
 				case "Go", "Run", "Catch":
+				case "GoDone": // (wg, what, onPanic, fn)
+					hi = 2
 				default:
 					return true
 				}
 				calls++
-				h := c.Args[1]
+				h := c.Args[hi]
 				where := rel + ":" + strconv.Itoa(fset.Position(c.Pos()).Line)
 				switch h := h.(type) {
 				case *ast.Ident:

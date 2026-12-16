@@ -39,10 +39,7 @@ func (w *Workspace) panicked(what string, r any, stack []byte) {
 // it is that layer's (layerPanicked), never a stop of the editor.
 func (w *Workspace) spawnLayer(service, what string, fn func()) {
 	w.bg.Add(1)
-	safego.Go(what, func(what string, r any, stack []byte) { w.layerPanicked(service, what, r, stack) }, func() {
-		defer w.bg.Done()
-		fn()
-	})
+	safego.GoDone(&w.bg, what, func(what string, r any, stack []byte) { w.layerPanicked(service, what, r, stack) }, fn)
 }
 
 // layerPanicked reports a panic in a smart layer: the host's
@@ -99,10 +96,7 @@ func (w *Workspace) notePanic(what string, r any, stack []byte) {
 // that Close waits for it.
 func (w *Workspace) spawn(what string, fn func()) {
 	w.bg.Add(1)
-	safego.Go(what, w.panicked, func() {
-		defer w.bg.Done()
-		fn()
-	})
+	safego.GoDone(&w.bg, what, w.panicked, fn)
 }
 
 // shield runs fn and turns a panic in it into an error.

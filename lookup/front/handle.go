@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/somefunprojects/kaagaz/index/lookup"
@@ -69,9 +70,17 @@ type Handle struct {
 	stopGen  uint64 // raised by StopNow: a question begun before it is cut
 	modeGen  uint64 // raised by every mode change
 	last     Status
+	modeStop bool // last is the "stopped" of a return to ModeGopls (ModeStopped)
 	q        []Status
 	sending  bool
-	lost     []string // files whose text another editor's close took out of gopls (Lost)
+	lost     []string               // files whose text another editor's close took out of gopls (Lost)
+	loaded   atomic.Pointer[func()] // told when its worktree's load is swept (SetLoaded)
+}
+
+// SetLoaded gives h fn, run on its own goroutine each time the live gopls's load of h's worktree is swept (recheck) while h feeds; nil: none.
+func (h *Handle) SetLoaded(fn func()) {
+	defer safego.Catch("lookup/front: Handle.SetLoaded", h.caught(nil))
+	h.loaded.Store(&fn)
 }
 
 var (
@@ -206,7 +215,7 @@ func (h *Handle) SetMode(m Mode) {
 		var f *folder
 		withLock(&h.fr.mu, func() { f = h.fr.folders[h.root] })
 		if f == nil {
-			h.push(StatusStopped, false)
+			h.pushAs(StatusStopped, false, true)
 			return
 		}
 		withLock(&f.r.mu, func() { // statuses change under it: none passes this one
@@ -218,10 +227,19 @@ func (h *Handle) SetMode(m Mode) {
 				}
 				h.push(s, false) // a running gopls holds the worktree (another editor's)
 			} else {
-				h.push(StatusStopped, false)
+				h.pushAs(StatusStopped, false, true)
 			}
 		})
 	}
+}
+
+// ModeStopped: the status is the "stopped" a return to ModeGopls left, not
+// StopNow's or another's (any later status clears it).
+func (h *Handle) ModeStopped() bool {
+	defer safego.Catch("lookup/front: Handle.ModeStopped", h.caught(nil))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.modeStop
 }
 
 // gate refuses a question of h begun at stop generation gen once the mode
@@ -244,7 +262,7 @@ func (h *Handle) gate(gen uint64) error {
 // it holds; a start under way is cut). The next question starts it again.
 func (h *Handle) StopNow() {
 	defer safego.Catch("lookup/front: Handle.StopNow", h.caught(nil))
-	withLock(&h.mu, func() { h.stopGen++ })
+	withLock(&h.mu, func() { h.stopGen, h.modeStop = h.stopGen+1, false })
 	var f *folder
 	withLock(&h.fr.mu, func() { f = h.fr.folders[h.root] })
 	if f != nil {
@@ -482,9 +500,14 @@ func (fr *Front) setStatusLocked(f *folder, s Status) {
 
 // push queues s unless it is the last one sent, or comes from a folder
 // while the mode keeps gopls off; one goroutine sends.
-func (h *Handle) push(s Status, folder bool) {
+func (h *Handle) push(s Status, folder bool) { h.pushAs(s, folder, false) }
+
+// pushAs is push; modeBack marks SetMode's "stopped" (ModeStopped), which
+// every later push clears, a repeated "stopped" too.
+func (h *Handle) pushAs(s Status, folder, modeBack bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.modeStop = modeBack
 	if h.released || s == h.last || folder && h.mode != ModeGopls {
 		return
 	}

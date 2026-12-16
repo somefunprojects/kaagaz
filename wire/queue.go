@@ -101,9 +101,10 @@ func (q *evq) done() <-chan struct{} { return q.gone }
 // start runs the delivery loop on a guarded goroutine. after, if set, runs
 // once the loop ends.
 func (q *evq) start(what string, fn func(Event), after func()) {
-	safego.Go(what, func(what string, r any, stack []byte) {
+	logged := func(what string, r any, stack []byte) {
 		display.Logf("wire: %s panicked: %v\n%s", what, r, stack)
-	}, func() {
+	}
+	safego.Go(what, logged, func() {
 		defer func() {
 			q.mu.Lock()
 			q.stopped = true
@@ -114,6 +115,7 @@ func (q *evq) start(what string, fn func(Event), after func()) {
 				after()
 			}
 		}()
+		defer safego.Catch(what, logged) // the loop's panic is logged before after (LIFO)
 		for {
 			q.mu.Lock()
 			for len(q.q) == 0 && !q.stopped && !q.ended {

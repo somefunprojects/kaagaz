@@ -13,12 +13,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/somefunprojects/kaagaz/index"
@@ -48,6 +50,9 @@ type Options struct {
 	// WalkFirst: cmd-click's definition walks the tree before asking, as
 	// before answer-first (off: answered from the last walk, confirmed after).
 	WalkFirst bool
+	// NoStartOnOpen: a person's own open of a Go file does not start
+	// gopls (openFunc); the zero value starts it.
+	NoStartOnOpen bool
 }
 
 // Lookups starts the lookup service of the worktree holding root; owner is
@@ -618,7 +623,11 @@ func Late(root, owner string, unsaved func() []ui.Unsaved, o Options) (l wire.Lo
 			if f, ok := lk.(lookupwire.Fast); ok && !o.WalkFirst {
 				ctl.SetDefFast(defFastFunc(f, life)) // answer first, confirm after (LookDef)
 			}
+			if !o.NoStartOnOpen {
+				ctl.SetOpened(openFunc(lk, h, root, life)) // a person's own open of a .go file starts gopls
+			}
 			ctl.SetHover(hoverFunc(lk, unsaved)) // a rest's hover (ui/hoverpop.go); nil when lk cannot hover
+			h.SetLoaded(ctl.HoverAgain)          // a rest answered "gopls loading" asks once more
 		}
 		ctl.SetSearch(lk.Search) // cmd-shift-F asks what dt search asks, in-process
 		ctl.SetPaths(paths)      // quick open lists the index's files, in-process
@@ -636,6 +645,7 @@ func Late(root, owner string, unsaved func() []ui.Unsaved, o Options) (l wire.Lo
 			ctl.SetDef(nil)
 			ctl.SetDefFast(nil)
 			ctl.SetHover(nil)
+			ctl.SetOpened(nil)
 			ctl.SetDoing(nil)
 			ctl.SetSearch(nil)
 			ctl.SetPaths(nil)
@@ -713,13 +723,8 @@ func defFastFunc(l lookupwire.Fast, life context.Context) ui.DefFastFunc {
 	})
 	return func(ctx context.Context, r ui.DefRequest) (wire.LookupResult, ui.Confirm, error) {
 		v, conf, err := l.AtFast(ctx, r.Path, r.Line, r.Col, r.Name)
-		if err == nil && strings.HasPrefix(v.Fallback, lookup.ByName) && at != nil && warming.CompareAndSwap(false, true) {
-			safego.Go("lookup/serve: warm gopls", safego.Unowned, func() {
-				defer warming.Store(false)
-				wctx, cancel := context.WithTimeout(life, wire.DefaultBudget)
-				defer cancel()
-				_, _ = at.DefAt(wctx, r.Path, r.Line, r.Col, r.Name)
-			})
+		if err == nil && strings.HasPrefix(v.Fallback, lookup.ByName) && at != nil {
+			warm(&warming, life, func(ctx context.Context) { _, _ = at.DefAt(ctx, r.Path, r.Line, r.Col, r.Name) })
 		}
 		if conf == nil {
 			return v, nil, err
@@ -731,6 +736,51 @@ func defFastFunc(l lookupwire.Fast, life context.Context) ui.DefFastFunc {
 			return conf(ctx)
 		}, err
 	}
+}
+
+// warm runs fn in the background, one at a time per busy (the click's and
+// the open's are apart), within the budget and life; no Busy.
+func warm(busy *atomic.Bool, life context.Context, fn func(ctx context.Context)) {
+	if busy.CompareAndSwap(false, true) {
+		safego.Go("lookup/serve: warm gopls", safego.Unowned, func() {
+			defer busy.Store(false)
+			ctx, cancel := context.WithTimeout(life, wire.DefaultBudget)
+			defer cancel()
+			if ctx.Err() == nil { // the editor closed meanwhile: nothing runs (R100)
+				fn(ctx)
+			}
+		})
+	}
+}
+
+// openFunc is a person's own open of a .go file (ui SetOpened; R124): the
+// click's own definition at 1:1, answer dropped, starts gopls; gopls
+// answers there with no place, or "no package metadata", and either is
+// ready. The stat runs off the UI goroutine, before the slot is taken.
+func openFunc(l lookupwire.Lookups, h *front.Handle, root string, life context.Context) func(abs string) {
+	var warming atomic.Bool
+	return func(abs string) {
+		rel, err := filepath.Rel(root, abs)
+		if st := h.Status(); life.Err() != nil || err != nil || !filepath.IsLocal(rel) || h.Mode() != front.ModeGopls || st != "" && st != front.StatusIdle && !h.ModeStopped() {
+			return
+		}
+		safego.Go("lookup/serve: an open's file", safego.Unowned, func() {
+			if life.Err() == nil && inside(root, abs) {
+				warm(&warming, life, func(ctx context.Context) { _, _ = l.DefAt(ctx, filepath.ToSlash(rel), 1, 1, "") })
+			}
+		})
+	}
+}
+
+// inside: abs is a regular file whose real path is under root's: no link
+// out, no ".." through a link, no folder named x.go. It reads the disk.
+func inside(root, abs string) bool {
+	r, err1 := filepath.EvalSymlinks(root)
+	p, err2 := filepath.EvalSymlinks(abs)
+	rel, err3 := filepath.Rel(r, p)
+	fi, err4 := os.Stat(p)
+	f, err5 := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0) // unreadable: gopls would stay loading (no fifo wait)
+	return errors.Join(err1, err2, err3, err4, err5, f.Close()) == nil && filepath.IsLocal(rel) && fi.Mode().IsRegular()
 }
 
 // rooted answers for an editor whose root is the directory sub of the

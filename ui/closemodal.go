@@ -390,8 +390,7 @@ func (w *Workspace) SaveDocs(ctx context.Context, docs []*view.Document) []FileR
 	var wg sync.WaitGroup
 	for i, d := range docs {
 		wg.Add(1)
-		safego.Go("save document", w.panicked, func() {
-			defer wg.Done()
+		safego.GoDone(&wg, "save document", w.panicked, func() {
 			res[i] = w.saveDoc(ctx, w.docName(d), d, w.saveWait())
 		})
 	}

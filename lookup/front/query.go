@@ -78,14 +78,18 @@ func (fr *Front) queryNow(ctx context.Context, at lookup.Loc, snap *workspace.Sn
 		var failed time.Time
 		var starting bool
 		withLock(&f.mu, func() { held = f.live() })
-		withLock(&f.r.mu, func() { running, failed, starting = f.r.cl, f.r.failedAt, f.r.up != nil })
+		var crashed bool
+		withLock(&f.r.mu, func() {
+			running, failed, starting = f.r.cl, f.r.failedAt, f.r.up != nil
+			crashed = time.Since(f.r.crashedAt) < f.r.crashWait()
+		})
 		withLock(&fr.mu, func() { st = f.status })
 		switch {
 		case running == nil && fr.heldElsewhere(ctx, f.r.common): // walk first: the index answers, as a start would find
 			return lookup.Answer{}, lookup.ErrElsewhere
 		case running == nil && starting: // a start under way (a warm's): it runs, loading
 			return lookup.Answer{}, &lookup.NotAsIs{Why: "gopls loading"}
-		case running == nil && time.Since(failed) < failBackoff: // as acquire would say
+		case running == nil && (time.Since(failed) < failBackoff || crashed): // as acquire would say
 			return lookup.Answer{}, &lookup.NotAsIs{Why: "gopls crashed"}
 		case running == nil:
 			return lookup.Answer{}, &lookup.NotAsIs{Why: "gopls not running"}
@@ -337,8 +341,31 @@ func (fr *Front) recheckCtx(ctx context.Context, f *folder, cl *goplsclient.Clie
 	for i, p := range again {
 		ms[i] = mark{cl: cl, path: p, blob: ld.table[p]}
 	}
-	f.queue(ms)                    // before the load is cleared: asIs applies them
-	f.load.CompareAndSwap(ld, nil) // first, so asIs sees them once it sees no load
+	f.queue(ms)                                        // before the load is cleared: asIs applies them
+	if !f.load.CompareAndSwap(ld, nil) || f.r == nil { // first, so asIs sees them once it sees no load
+		return // a later load's sweep tells; a Front asked directly has no handles
+	}
+	var tells []func()
+	withLock(&f.r.mu, func() { // a gopls no longer live tells nothing (its load cleared is harmless)
+		if f.r.cl != cl || !f.in {
+			return
+		}
+		withLock(&fr.mu, func() {
+			fr.setStatusLocked(f, StatusReady) // answered's, first: whichever query swept (Rename answers after)
+			for h := range fr.handles {
+				if fn := h.loaded.Load(); h.root == f.root && fn != nil && *fn != nil { // the func set at the sweep
+					tells = append(tells, func() { // fed when it runs (SetMode, Release since)
+						if h.feeds() {
+							(*fn)()
+						}
+					})
+				}
+			}
+		})
+	})
+	for _, tell := range tells {
+		safego.Go("lookup/front: telling a load swept", fr.die, tell) // off the query, as a status is
+	}
 }
 
 // recheck is recheckCtx with no deadline but recheckBudget.
@@ -448,6 +475,7 @@ func (fr *Front) answered(f *folder, cl *goplsclient.Client) {
 		if f.r.cl != cl || !f.in {
 			return
 		}
+		f.r.crashes = 0                                                 // an answer: the next failure restarts at once
 		withLock(&fr.mu, func() { fr.setStatusLocked(f, StatusReady) }) // a handle that came back since is told too (push sends a change only)
 	})
 }

@@ -1916,8 +1916,12 @@ func (w *Workspace) paintHeaders(c port.Canvas) {
 			if p == msgSide {
 				m = msg
 			}
-			spec.Counters = append(spec.Counters, m, view.Counter{Text: w.mbTitleOf(v.res)})
+			k := w.mbCounterOf(v.res)
+			spec.Counters = append(spec.Counters, m, k)
 			l := w.paintHeader(c, p, r, focused, spec)
+			if k.Warn && visible(w.lay.body[p]) && !slices.ContainsFunc(l.Counters, func(q view.Placed) bool { return q.Of == 1 }) {
+				w.lay.carry = append(w.lay.carry, k) // no room for its words: the key line says it, as a file's warning; never for a side not on the screen
+			}
 			if p == msgSide {
 				carryMsg(l)
 				carriedMsg = true

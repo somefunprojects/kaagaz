@@ -723,6 +723,7 @@ func (w *Workspace) poll(h port.Host) {
 		if p.m.Promote() { // a copy's file opened: its excerpts show the tab's text
 			h.Invalidate()
 		}
+		w.searchMoved(p) // a file settled since: its hash recorded now, shown or not
 	}
 	if mb := w.listResults(); mb != nil {
 		w.mbNotes(mb)

@@ -1173,8 +1173,7 @@ func (e *Editor) spawn(fn func()) bool {
 		return false
 	}
 	e.wg.Add(1)
-	safego.Go("embed: an Editor goroutine", e.panicked, func() {
-		defer e.wg.Done()
+	safego.GoDone(&e.wg, "embed: an Editor goroutine", e.panicked, func() {
 		fn()
 	})
 	return true

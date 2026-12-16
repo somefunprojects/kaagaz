@@ -173,6 +173,7 @@ func (w *Workspace) reopenTab(h port.Host) {
 				}
 			}
 			w.kside = c.side
+			w.opened(t.path)
 			w.showIn(t, c.side)
 			w.focusSide(h, c.side)
 			text := t.doc.Buf.Snapshot().Text()

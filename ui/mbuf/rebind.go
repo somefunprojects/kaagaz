@@ -11,7 +11,7 @@ import (
 // Rebind (note 06 plan §1, step 7, amended after scoped review).
 //
 // In a live buffer nothing is ever placed again: a focus whose text is
-// deleted only flags its item ("text deleted", the quote kept), and the
+// deleted only flags its item ("changed · was:", the quote kept), and the
 // window stays at the collapse point. Placing a live Deleted focus could
 // bind it to another copy of the quote, and the item would show other
 // code under the old label.
@@ -43,9 +43,9 @@ type bound struct {
 	path    string
 	ranges  []Lines
 	anchors []Anchor
-	quote   []string // per span: its first line, as "text deleted" says it
+	quote   []string // per span: its first line, as "changed · was:" says it
 	// deleted: a focus's text was deleted when its live excerpt was let
-	// go (the item said "text deleted"); a quote then not found is
+	// go (the item said "changed · was:"); a quote then not found is
 	// text-deleted.
 	deleted bool
 	// gone: why the last rebind failed ("" if it did not), and the

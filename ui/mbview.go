@@ -13,6 +13,7 @@ import (
 	"github.com/somefunprojects/kaagaz/text/selection"
 	"github.com/somefunprojects/kaagaz/ui/mbuf"
 	"github.com/somefunprojects/kaagaz/view"
+	"github.com/somefunprojects/kaagaz/view/filestore"
 )
 
 // ---------------------------------------------------------------- results: a multibuffer as a tab
@@ -75,7 +76,8 @@ type mbPane struct {
 	// with the tab: with each stop the one hash of its lines (tourMarks).
 	stops []tourStop
 	// old: an old version's (oldversion.go), nil for other results
-	old *oldText
+	old      *oldText
+	searched map[string]filestore.Hash // a search's: each held file's disk hash as its excerpts were made
 }
 
 // resultsSide is where a new results tab goes that no one asked from code
@@ -300,7 +302,8 @@ func (w *Workspace) newResults(by, title string) *mbPane {
 	p.bufs = w.newBuffers(func() {
 		if w.resultsTab(p) != nil { // shown or not: switched to, it is as its files are
 			p.m.Rebuild()
-			p.tourMarks() // a tour's stop read now: its hash is of this text (hand-over)
+			p.tourMarks()    // a tour's stop read now: its hash is of this text (hand-over)
+			w.searchMoved(p) // a search's file read now: its disk hash
 			w.wakeUp()
 		}
 	})
@@ -350,6 +353,10 @@ func (w *Workspace) fill(p *mbPane, xs []mbExcerpt, es []mbuf.Entry, n int) {
 	p.bufs.retry() // opening again is the retry of a failed read
 	p.m.Set(es)
 	p.sets++
+	if p.by == byShow+"search" {
+		p.searched = map[string]filestore.Hash{} // asked again: its files as they are now
+	}
+	w.searchMoved(p)
 	// R59: the caret's place is decided once per list. Opened again after
 	// the caret was placed (or the person acted), it stays where it is
 	// while its excerpt is still shown; otherwise (its excerpt gone, or
@@ -619,6 +626,7 @@ func (w *Workspace) isFileTab(name string) bool {
 // beside would hide the tour as surely as covering it: in place there,
 // and back returns.
 func (w *Workspace) showEntered(h port.Host, p *mbPane, t *tab, was bool) {
+	w.opened(t.path)
 	if v := w.resultsTab(p); v != nil && p.by == byTour && w.cfg.Layout != LayoutFile && w.whereIs(v) != paneNone {
 		w.besideTour(h, v, t, was)
 		return
@@ -967,7 +975,37 @@ func (w *Workspace) mbTitleOf(mb *mbPane) string {
 	if copies > 0 {
 		s += fmt.Sprintf(" · %d not live", copies)
 	}
+	if w.searchMoved(mb) { // asked before each frame paints the tab, as tourMarks
+		s += " · changed since search"
+	}
 	return s
+}
+
+// mbCounterOf is mb's title bar as a header counter: narrowed, the sign is what stays.
+func (w *Workspace) mbCounterOf(mb *mbPane) view.Counter {
+	k := view.Counter{Text: w.mbTitleOf(mb)}
+	if strings.HasSuffix(k.Text, " · changed since search") { // the counts go first, then the name
+		k.Alts, k.Warn, k.Dot = []string{"changed since search", "changed"}, true, w.th.NeedsYou // a notice: search again
+	}
+	return k
+}
+
+// searchMoved records each held file's disk hash if none yet and its document is settled
+// (StampSure: no disk change waits or lands), and reports whether any file's disk moved
+// since or is moving now (written, saved, merged, deleted). Not seen: new files, copies.
+func (w *Workspace) searchMoved(p *mbPane) (moved bool) {
+	for name := range p.bufs.held {
+		if t := w.tabs[name]; t != nil && p.searched != nil {
+			_, _, _, _, sure := t.doc.StampSure()
+			h, ok := t.doc.SeenHash()
+			was, has := p.searched[name]
+			if !has && ok && sure {
+				p.searched[name], was, has = h, h, true
+			}
+			moved = moved || !sure || has && h != was // unsettled: the disk is not what the excerpts show
+		}
+	}
+	return moved
 }
 
 // MultibufferDump is what the multibuffer showed in the last frame, a row

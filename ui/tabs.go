@@ -732,6 +732,9 @@ func (w *Workspace) pressTabs(h port.Host, side paneID, e port.PointerEvent) {
 			return
 		}
 		if q := w.whereIs(v); q != paneNone { // closed since the frame: nothing
+			if v.kind == kindFile {
+				w.opened(v.file.path) // the person's pointer on a tab is an act (R124: a restored session warms here)
+			}
 			w.jumped = w.switchTo(h, q, v)
 		} // the rest of this click is nobody's: the strip may be gone under it
 		return

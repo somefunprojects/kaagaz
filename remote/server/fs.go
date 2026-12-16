@@ -330,8 +330,7 @@ func (sess *streamSession) handleSubscribe(_ context.Context, req *wire.Request)
 	sess.subMu.Unlock()
 
 	last := sess.s.lookWatch(subCtx, abs)
-	safego.Go("remote server watch "+rel, nil, func() {
-		defer sess.wg.Done()
+	safego.GoDone(&sess.wg, "remote server watch "+rel, nil, func() {
 		t := time.NewTicker(sess.s.pollInterval)
 		defer t.Stop()
 		for {

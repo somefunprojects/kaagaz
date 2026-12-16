@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/somefunprojects/kaagaz/index/lookup"
 	"github.com/somefunprojects/kaagaz/internal/display"
 	"github.com/somefunprojects/kaagaz/internal/safego"
 	"github.com/somefunprojects/kaagaz/port"
@@ -32,6 +33,22 @@ func (w *Workspace) SetHover(fn HoverFunc) { w.hoverFn.Store(&fn) }
 
 // SetHover is Workspace.SetHover.
 func (c *Control) SetHover(fn HoverFunc) { c.w.SetHover(fn) }
+
+// SetOpened gives the window the func told the absolute path of each .go file
+// the person's own act opens, never while a Go-relevant document is unsaved
+// (its feed would move a click's); called on the UI goroutine, it must not
+// block or read the disk. nil: none. Any goroutine.
+func (c *Control) SetOpened(fn func(path string)) { c.w.openedFn.Store(&fn) }
+
+// opened tells SetOpened's func of name at the person's own acts only (R124:
+// quick open, a drop row, a result, a definition landing, a followed
+// reference, reopen, a pointer press on a tab), never from a show: a show
+// has a host's and a close's paths too.
+func (w *Workspace) opened(name string) {
+	if fn := w.openedFn.Load(); fn != nil && *fn != nil && strings.HasSuffix(name, ".go") && !w.goUnsaved(true) {
+		(*fn)(w.storePath(name))
+	}
+}
 
 // hoverDwell is how long the pointer stays still before a rest asks: the
 // front's rest time (RULINGS 2026-12-13, the popup's duties), long enough
@@ -66,6 +83,20 @@ type hoverRest struct {
 	key    hoverKey           // the token the rest is on
 	text   string             // the answer as the box shows it (hoverLines), kept while key holds; "" none
 	drawn  bool               // the last frame painted text's box
+	wait   bool               // answered "gopls loading": asked once more when the load is swept (HoverAgain)
+	swept  bool               // the load was swept while the ask was in flight
+	again  bool               // this rest was asked once more: never twice
+}
+
+// HoverAgain (any goroutine): gopls's load was swept; a rest answered "gopls loading" asks once more.
+func (c *Control) HoverAgain() { c.w.post(c.w.hoverSwept) }
+
+func (w *Workspace) hoverSwept(port.Host) {
+	w.hov.swept = w.hov.cancel != nil
+	if w.hov.wait && !w.hov.again {
+		w.hov.wait, w.hov.again, w.hov.armed, w.hov.due = false, true, true, w.hoverNow()
+		w.hoverRested(nil)
+	}
 }
 
 // hoverKey is one name in one clean file tab's text as the pointer rests
@@ -195,7 +226,7 @@ func (w *Workspace) hoverEnd() {
 	if hp.drawn && w.host != nil && !w.closed && !w.gate.Decided() {
 		w.host.Invalidate()
 	}
-	hp.armed, hp.cancel, hp.key, hp.text, hp.drawn = false, nil, hoverKey{}, "", false
+	hp.armed, hp.cancel, hp.key, hp.text, hp.drawn, hp.wait, hp.swept, hp.again = false, nil, hoverKey{}, "", false, false, false, false
 }
 
 // hoverCheck drops the rest when its key no longer holds (Frame, after
@@ -225,7 +256,7 @@ func (w *Workspace) hoverRested(port.Host) {
 	}
 	hp.armed = false
 	k := hp.key
-	if !w.hoverHolds() || w.goUnsaved() {
+	if !w.hoverHolds() || w.goUnsaved(false) {
 		return // key kept: no second ask on this token
 	}
 	fn, snap := *k.fn, k.t.doc.Buf.Snapshot()
@@ -246,21 +277,21 @@ func (w *Workspace) hoverRested(port.Host) {
 	hp.cancel = cancel
 	gen := hp.gen
 	w.loader("hover", func() {
-		var text string
+		var text, why string
 		err := context.Canceled // kept if fn panics: the answer still comes, as silence
-		defer func() { w.post(func(port.Host) { w.hoverAnswered(gen, text, err, cancel) }) }()
-		text, _, err = fn(ctx, req) // the refusal word is not kept anywhere
+		defer func() { w.post(func(port.Host) { w.hoverAnswered(gen, text, why, err, cancel) }) }()
+		text, why, err = fn(ctx, req) // the word only says whether the load's sweep asks once more
 	})
 }
 
 // goUnsaved reports whether an open .go document's text may not be its file's
 // (CloseState().Pending: unsaved, in doubt, or a save in flight; ui's own .go
-// test). An unsaved go.mod, go.sum or go.work is not counted: the service then
-// refuses "unsaved buffer", silence all the same.
-func (w *Workspace) goUnsaved() bool {
+// test); with mods, any the feed sends (lookup.GoRelevant). A rest leaves
+// go.mod and the rest out: the service then refuses "unsaved buffer".
+func (w *Workspace) goUnsaved(mods bool) bool {
 	names, docs := w.openDocs()
 	for _, n := range names {
-		if strings.HasSuffix(n, ".go") && docs[n].CloseState().Pending() {
+		if (strings.HasSuffix(n, ".go") || mods && lookup.GoRelevant(n)) && docs[n].CloseState().Pending() {
 			return true
 		}
 	}
@@ -270,7 +301,7 @@ func (w *Workspace) goUnsaved() bool {
 // hoverAnswered takes an answer in: kept only if its ask is the one in
 // flight and its key still holds; else dropped. An error or a refusal
 // keeps the key with no text: silence, and no second ask there.
-func (w *Workspace) hoverAnswered(gen uint64, text string, err error, cancel context.CancelFunc) {
+func (w *Workspace) hoverAnswered(gen uint64, text, why string, err error, cancel context.CancelFunc) {
 	cancel()
 	hp := &w.hov
 	if gen != hp.gen || hp.cancel == nil {
@@ -283,6 +314,9 @@ func (w *Workspace) hoverAnswered(gen uint64, text string, err error, cancel con
 	}
 	if err == nil {
 		hp.text = strings.Join(hoverLines(hoverText(strings.ReplaceAll(text, "\r\n", "\n"))), "\n")
+	}
+	if hp.wait = err == nil && hp.text == "" && why == "gopls loading"; hp.swept {
+		w.hoverSwept(nil)
 	}
 }
 

@@ -120,6 +120,8 @@ type repo struct {
 	stopWhy     Status             // a stop asked during the start
 	stopping    chan struct{}      // while a stopped gopls is reaped; closed after
 	failedAt    time.Time          // the last start failed: none again for failBackoff
+	crashes     int                // gopls failures under it since its last answer
+	crashedAt   time.Time          // the last of them: from the second, none starts again for crashWait
 	stopGen     uint64             // raised by stop-now: questions waiting since are cut
 	inflight    int                // queries between acquire and release
 	nloaded     int                // folders added to cl
@@ -137,8 +139,8 @@ type startRec struct {
 }
 
 // failBackoff: after a failed start, questions get index answers this long
-// without starting gopls again.
-const failBackoff = 3 * time.Second
+// without starting gopls again; the step of crashWait. A var for the tests.
+var failBackoff = 3 * time.Second
 
 // folder is one worktree root, a gopls workspace folder.
 type folder struct {
@@ -356,8 +358,7 @@ func (fr *Front) goBg(fn func()) bool {
 	if !fr.enter() {
 		return false
 	}
-	safego.Go("lookup/front: a background job", fr.die, func() {
-		defer fr.wg.Done()
+	safego.GoDone(&fr.wg, "lookup/front: a background job", fr.die, func() {
 		fn()
 	})
 	return true
@@ -526,7 +527,7 @@ func (fr *Front) acquireStep(ctx context.Context, f *folder, a *asker, gen uint6
 		wait = r.stopping
 	case r.up != nil:
 		rec = r.up
-	case time.Since(r.failedAt) < failBackoff:
+	case time.Since(r.failedAt) < failBackoff, time.Since(r.crashedAt) < r.crashWait():
 		return nil, nil, nil, nil, true, &lookup.RetryError{Reason: "crashed"}
 	default: // the lock is taken in the start: never a file lock under r.mu
 		rec = &startRec{done: make(chan struct{})}
@@ -636,6 +637,17 @@ func (fr *Front) start(ctx context.Context, r *repo, dir string, rec *startRec) 
 	fr.unlock(lock)
 }
 
+// crashWait is how long after crashedAt no gopls starts (r.mu held):
+// none after the first failure (the question in flight gets a fresh
+// gopls); from the second with no answer between, failBackoff, doubled for
+// each further one, to 64 times (3 s to 192 s).
+func (r *repo) crashWait() time.Duration {
+	if r.crashes < 2 {
+		return 0
+	}
+	return failBackoff << min(r.crashes-2, 6)
+}
+
 // tell sets the status of r's loaded folders and of those with a query in
 // flight (r.mu held: statuses change in the order of the state they say).
 func (fr *Front) tell(r *repo, s Status) {
@@ -676,6 +688,9 @@ func (fr *Front) stopRepo(r *repo, cl *goplsclient.Client, why Status, cond func
 			return
 		}
 		stop = true
+		if why == StatusFailed { // counted: a gopls that fails each time is not started again at once, forever
+			r.crashes, r.crashedAt = r.crashes+1, time.Now()
+		}
 		cl, lock = r.cl, r.lock
 		r.cl, r.lock, r.nloaded = nil, nil, 0
 		r.memNext = why == StatusMemory
@@ -777,8 +792,7 @@ func (fr *Front) ticker() {
 	}
 	fr.ticking = true
 	fr.wg.Add(1)
-	safego.Go("lookup/front: the ticker", fr.die, func() {
-		defer fr.wg.Done()
+	safego.GoDone(&fr.wg, "lookup/front: the ticker", fr.die, func() {
 		fr.tickLoop()
 	})
 }

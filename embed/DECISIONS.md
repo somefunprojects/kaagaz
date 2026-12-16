@@ -746,6 +746,9 @@ tag; files built only with `giosurface_xtest` left out). `time.AfterFunc` callba
 `*safego.Error`), which embed turns into a stop; Main's own window and quit goroutines (dt's
 process, no host) end the program through the guard as before (`exitOnPanic`): going on there
 would hang the quit; the waker, the Linux main queue and wakes log and go on.
+A goroutine counted in a WaitGroup (spawn's `e.wg`, reopen's) starts through `safego.GoDone`,
+whose Done runs after the panic's report: Close's teardown waits `e.wg`, so a panic on one of
+them during Close is in Err (the stop) before Done closes (`TestPanicDuringCloseIsInErrOnceDone`).
 
 **Locks after a panic.** The view's entry points defer the catch first, so it runs after their
 deferred `leave` and unlocks (the input gate is never left counted: tested). The one `e.mu`

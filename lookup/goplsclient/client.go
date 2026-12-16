@@ -77,6 +77,8 @@ type Client struct {
 	cmd             *exec.Cmd
 	pid             int
 	shutdownTimeout time.Duration
+	writeStall      time.Duration             // WriteStall when started
+	report          func(string, any, []byte) // the owner's report of a panic
 
 	work atomic.Pointer[Work] // gopls's work in progress ($/progress begin, until its end); nil: none
 
@@ -192,6 +194,7 @@ func startInitialized(
 	c := &Client{
 		stdin: stdin, stdout: stdout, stderr: stderr, cmd: cmd, pid: pid,
 		shutdownTimeout: shutdownTimeout,
+		writeStall:      WriteStall,
 		done:            make(chan struct{}),
 		readDone:        make(chan struct{}),
 		pendingCh:       make(chan struct{}, 1),
@@ -207,17 +210,18 @@ func startInitialized(
 	if report == nil {
 		report = lookupsDown
 	}
+	c.report = report
 	if stderr != nil {
 		c.stderrDone = make(chan struct{})
 		c.wg.Add(1)
-		safego.Go("goplsclient: the stderrLoop", report, c.stderrLoop)
+		safego.GoDone(&c.wg, "goplsclient: the stderrLoop", report, c.stderrLoop)
 	}
 	c.wg.Add(2)
-	safego.Go("goplsclient: the writeLoop", report, c.writeLoop)
-	safego.Go("goplsclient: the readLoop", report, c.readLoop)
+	safego.GoDone(&c.wg, "goplsclient: the writeLoop", report, c.writeLoop)
+	safego.GoDone(&c.wg, "goplsclient: the readLoop", report, c.readLoop)
 	if c.cmd != nil {
 		c.wg.Add(1)
-		safego.Go("goplsclient: the waitLoop", report, c.waitLoop)
+		safego.GoDone(&c.wg, "goplsclient: the waitLoop", report, c.waitLoop)
 	}
 
 	if err := c.initialize(ctx, folders); err != nil {
@@ -514,13 +518,12 @@ func (c *Client) doShutdown(ctx context.Context) error {
 	return shutdownErr
 }
 
-// killProcess SIGKILLs gopls itself while nobody has waited for it (so its pid is still its
-// own) and closes stdout, so waitLoop goes on to kill the group and reap gopls even if a
-// stray descriptor keeps the pipe open.
+// killProcess SIGKILLs gopls's process group while nobody has waited for gopls (its pid,
+// the group's id, is still its own) and closes stdout, so waitLoop goes on to reap gopls.
 func (c *Client) killProcess() {
 	c.mu.Lock()
 	if !c.waited && c.pid > 0 {
-		_ = syscall.Kill(c.pid, syscall.SIGKILL)
+		_ = syscall.Kill(-c.pid, syscall.SIGKILL) // the group: a member holding stdin would keep a write blocked
 	}
 	c.mu.Unlock()
 	closePipe(&c.closeStdoutOnce, c.stdout)
@@ -677,7 +680,6 @@ func (c *Client) enqueueFire(payload any, waitDone bool) {
 }
 
 func (c *Client) writeLoop() {
-	defer c.wg.Done()
 	for {
 		select {
 		case <-c.done:
@@ -694,7 +696,23 @@ func (c *Client) writeLoop() {
 			if item.onSend != nil {
 				item.onSend()
 			}
-			if _, err := c.stdin.Write(item.frame); err != nil {
+			var st atomic.Int32 // 1: the write returned; 2: the watchdog fired first
+			fired := make(chan struct{})
+			stall := time.AfterFunc(c.writeStall, func() {
+				defer safego.Catch("goplsclient: the write watchdog", c.report)
+				defer close(fired) // after Run's report, so Close waits for it
+				safego.Run("goplsclient: the write watchdog", c.report, func() {
+					if st.CompareAndSwap(0, 2) {
+						c.stalled()
+					}
+				})
+			})
+			_, err := c.stdin.Write(item.frame)
+			st.CompareAndSwap(0, 1) // a write that returned is never a stall, however late
+			if !stall.Stop() {
+				<-fired // the watchdog ran: writeLoop (in c.wg) outlives it, so Close waits for it
+			}
+			if err != nil {
 				c.fail(c.ioFailureErr("write stdin", err))
 				if item.done != nil {
 					item.done <- c.terminalErr()
@@ -711,8 +729,24 @@ func (c *Client) writeLoop() {
 	}
 }
 
+// WriteStall is the longest one write to gopls's stdin may take: past it
+// gopls stopped reading and is killed as a crash is (DECISIONS, "Watchdog";
+// wire.DefaultBudget's value, held equal by a test). Longest healthy write
+// measured: 282 ms (kubernetes, ~16 MB, loaded Mac). A var only for tests.
+var WriteStall = 30 * time.Second
+
+// stalled kills gopls as a crash would, or closes a process-less transport.
+func (c *Client) stalled() {
+	if c.pid > 0 {
+		c.killProcess()
+	} else {
+		closePipe(&c.closeStdinOnce, c.stdin)
+		closePipe(&c.closeStdoutOnce, c.stdout)
+	}
+	display.Logf("gopls (pid %d): a write waited %v: gopls stopped reading; killed", c.pid, c.writeStall) // after: a blocked log never keeps gopls alive
+}
+
 func (c *Client) readLoop() {
-	defer c.wg.Done()
 	defer close(c.readDone)
 
 	br := bufio.NewReaderSize(c.stdout, 64<<10)
@@ -840,7 +874,6 @@ func (c *Client) progress(params json.RawMessage) {
 }
 
 func (c *Client) stderrLoop() {
-	defer c.wg.Done()
 	defer close(c.stderrDone)
 	buf := make([]byte, 4096)
 	for {
@@ -860,7 +893,6 @@ func (c *Client) stderrLoop() {
 }
 
 func (c *Client) waitLoop() {
-	defer c.wg.Done()
 	// gopls's stdout has closed: it has exited or is going. Nobody has waited for it, so it is
 	// at worst a zombie and its pid and process group id (Setpgid) are still its own. Kill the
 	// group, then reap; this is the only Wait, and nothing signals the group after it.

@@ -304,12 +304,14 @@ func (w *Workspace) pressDrop(h port.Host, e port.PointerEvent) {
 	}
 	w.closeDrop(h)
 	w.parkComposer(h)
-	if _, err := w.rel(p); err != nil {
+	name, err := w.rel(p)
+	if err != nil {
 		// openThen's error, without the two absolute paths: the header
 		// drops a message it has no room for
 		w.say("%s is not inside the workspace", row.text)
 		return
 	}
+	w.opened(name)
 	w.openFile(h, p, row.text, false)
 }
 

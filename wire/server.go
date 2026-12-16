@@ -39,8 +39,7 @@ func ServeListener(ctx context.Context, l Listener, ed Editor, o Options) error 
 			return err
 		}
 		wg.Add(1)
-		safego.Go("wire serve", o.report(), func() {
-			defer wg.Done()
+		safego.GoDone(&wg, "wire serve", o.report(), func() {
 			_ = Serve(ctx, rw, ed, o)
 		})
 	}
@@ -180,7 +179,7 @@ func (s *server) request(id uint64, body []byte) {
 	s.inflight[id] = cancel
 	s.mu.Unlock()
 	s.wg.Add(1)
-	safego.Go("wire request "+env.Op, func(what string, r any, stack []byte) {
+	safego.GoDone(&s.wg, "wire request "+env.Op, func(what string, r any, stack []byte) {
 		s.l.report(what, r, stack)
 		s.answer(id, nil, Errorf(CodeInternal, "internal error in the editor (%s)", env.Op))
 	}, func() {
@@ -189,7 +188,6 @@ func (s *server) request(id uint64, body []byte) {
 			delete(s.inflight, id)
 			s.mu.Unlock()
 			cancel()
-			s.wg.Done()
 		}()
 		s.dispatch(ctx, id, env)
 	})

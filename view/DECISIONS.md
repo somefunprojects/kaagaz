@@ -3412,3 +3412,30 @@ Limits (written, front 2026-12-13):
   then asks `CharAt` at the aimed point.)
 - A prose markdown table cell resolves no name.
 - The answer is by the layout as last synced.
+
+## The dots ask a frame when they change (t3/dot-look, host lead's piece, 2026-12-15)
+
+The tab's dot reads `CloseState().Owed()` and the file header's reads `CloseState().Unsaved()`
+(ui/tabs.go, ui/frame.go). The promise is the settled state: after a look, with no input and the
+window unfocused, the dots are right. `lookOnce` takes `closeStateLocked` in its first locked
+section (before `placeForLook`, whose healed-away clears state) and `lookLanded` asks a frame when
+the close state after its section differs: the dots' own outputs, no list of fields. This covers
+the file coming to hold the buffer's text (`cleanAsFileLocked`, state and reason unchanged), a lost
+save's base with `Buf.Saved` unchanged, and an away question healed in `placeForLook`. A quiet
+poll runs no look, so it computes nothing and asks nothing (the idle promise gives way only for a
+look that moved the close state). Mid-flight is the flight's own: a slow `Discard` asks no frame
+and its dot corrects itself when the reload ends (front's narrowing; the first form's Discard wake
+is out). A save's own end and every flight's end (`end`) wake as before. Left (host lead's list):
+a save started off the UI goroutine asks no frame while held; a closed document's late `end` and
+`recheck` still wake; `placeForLook` wakes on each unchanged rewrite while the away question shows.
+Second look (t3/dot-look2, front's ruling: Neon's cure): `was` is taken before the unlocked read,
+so `lookLanded` also compares the close state before and after its own locked section on its one
+snap (an edit during the read that ends equal to the disk bytes), and `placeForLook`'s
+`lookClearAway` asks its own frame, after `d.mu` is released, when it clears away (a second look
+during the read, or a panic in it, then cannot drop the heal's frame). It wakes in a save look
+too: the clear changes the dots now, as `placeForLook`'s asked path already wakes in a save, and a
+slow store can hold the save's own end-frame back; one frame more at most. Left: `cleanAsFileLocked`
+clears the merge note under "in doubt" without a wake (outside CloseState; test kept on
+wip/host/rev2-dot-look).
+Tests: ui/zz_dot_look_test.go, ui/zz_rev_dot_look_test.go, view/zz_dot_look_test.go,
+view/zz_rev_dot_look_test.go, view/zz_rev2_dot_look_test.go.

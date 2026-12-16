@@ -31,6 +31,16 @@ process. It talks to gopls only through `lookup/goplsclient`.
   its overlays replayed; other folders are re-added by their own next query (lazily, R49b).
 
 ## A query waits for gopls; no warm-up (R49b)
+- Reversed for a person's own open of a Go file only (R124): lookup/serve's openFunc asks the
+  click's own Definition at 1:1, answer dropped, when the worktree's status is "", "stopped: idle"
+  or the "stopped" SetMode leaves on a return to ModeGopls with no gopls holding the worktree. It
+  is a click's question (same start, claim, statuses, failure words). Handle.ModeStopped tells that
+  "stopped" from the others: SetMode's own push marks it (pushAs, under h.mu), every later push
+  clears it, a repeated "stopped" too (before push's early return on the same status), and
+  StopNow clears it with its stopGen raise. pushAs marks before its released check, so a released handle
+  (status "off") can read ModeStopped true; nothing starts from it, as serve's life ends first
+  (round-4 review SMALL, named, not mended). A file gopls's build leaves out is asked too: its "no
+  package metadata" counts as ready (lookup/serve/DECISIONS.md).
 - The query that finds no gopls starts it in the background and waits for the start within its
   own context; queries meanwhile wait on the same start. The Service's budget cuts the wait and
   says "gopls slow (>budget)"; `ErrLoading` and the `workspace/symbol` warm-up were deleted.
@@ -38,7 +48,8 @@ process. It talks to gopls only through `lookup/goplsclient`.
   `Snapshot.MetadataForFile` (Definition) and `Snapshot.ReverseDependencies` (References) call
   `awaitLoaded`, which waits for the view's initial workspace load. TestRealGopls asks
   References first, right after the add, and gets every reference.
-- A failed start is reported once as `RetryError{"crashed"}`; the next query starts again.
+- A failed start is reported once as `RetryError{"crashed"}`; a query after `failBackoff` starts
+  again ("A gopls that crashes again and again" below).
 
 ## Feeding gopls from the index snapshot (R49b; replaces R49(3)'s sequence stamps)
 - The Service takes one `workspace.Refresh` snapshot per query and passes it with the
@@ -170,9 +181,36 @@ process. It talks to gopls only through `lookup/goplsclient`.
   stop-now: all get "gopls stopped" and status stays "stopped"; the next question is a new,
   explicit start. Failed: all get "gopls crashed", and questions for the next 3 s
   (`failBackoff`) get index answers without a start; one after that starts again. A crash
-  under a question is reported to that question and restarts at the next (no backoff). No
-  timer restarts, no hang detection. (rev-h4: the outcome was read once and cleared, so a
-  second waiter started again.)
+  under a question is reported to that question; the next restarts, bounded by the restart
+  guard below. No timer restarts; a stalled write is goplsclient's watchdog's (a crash).
+  (rev-h4: the outcome was read once and cleared, so a second waiter started again.)
+
+## A gopls that crashes again and again (the front's ruling, 2026-12-15 late)
+- Promise: the next question after a first crash starts a fresh gopls at once. From the second
+  crash with no answered question between, gopls questions hear "crashed" (as-is and hover:
+  "gopls crashed"; Search and by-name answers come from the index) for `failBackoff` (3 s),
+  doubled for each further crash, to 64 times (192 s; the shift is capped at 6, so no
+  overflow). An answer resets the count. Before: a gopls dying at each start was started again
+  by every question (19 starts in 20 s at a click a second, a fake gopls on editor).
+- A crash is `stopRepo(StatusFailed)` of a running gopls: `ErrExited` under a question or
+  outside one, the watchdog's kill of a stalled write included (it is heard as `ErrExited`).
+  Counted once per gopls: a second report of the same dead client finds `r.cl` gone. Not
+  counted: stop-now, a mode change's drop, idle, the cap's and the memory cap's stops, Close
+  and Shutdown (`ErrClosed`, "restarting"), and a failed start.
+- The count (`crashes`, `crashedAt`) is kept apart from the failed start's `failedAt`: a start
+  that fails is not a crash and a crash is not a failed start. A shared `failedAt` would make
+  the first crash wait 3 s, which the promise forbids, and a failed start's 3 s would grow
+  with crashes or be reset by them; apart, a failed start always waits 3 s and leaves the
+  count as it was, and a question waits while either says so.
+- The count lives on the repo record, shared by every editor on the repo (one count; all hear
+  "crashed"). Kept across stop-now (embed's StopLookups): a stop is not an answer, and a gopls
+  that dies at each start stays bounded whatever is pressed between; the wait is at most
+  192 s and the status already says "failed". Gone with the record when the last editor
+  leaves gopls mode or is released and the idle tick forgets it (as `failedAt` is).
+- Nothing rechecks when the wait ends: no timer or goroutine is added. The status stays
+  "failed" (a rest's HoverReady says "gopls not running", as after a failed start) until the
+  next question, which starts gopls (`r.up`: one start for every question at that moment).
+  `time.Since` reads the monotonic clock.
 - No file lock is taken under `r.mu` or on a host call: the start goroutine claims the lock;
   the question waits for the start within its own context. `lookup.slots` is taken by polling
   `LOCK_NB` for at most 2 s (`slotsWait`), cut by stop-now; a peer stopped while holding it
@@ -260,7 +298,7 @@ process. It talks to gopls only through `lookup/goplsclient`.
 
 ## Not built
 - Hang detection (a hung gopls leaves its folders loading or
-  its queries waiting for the caller's context), restart backoff, `directoryFilters`, MCP, a
+  its queries waiting for the caller's context), `directoryFilters`, MCP, a
   separate daemon process or socket, binary-upgrade restarts, removing a deleted worktree's
   folder. The front lives in the editor's server process.
 
@@ -331,3 +369,14 @@ process. It talks to gopls only through `lookup/goplsclient`.
   start, and send refuse "unsaved buffer" while any overlay is open and "gopls loading" when the
   folder is not loaded on this gopls or its load is not swept (both under `f.mu`, before any
   write). After the call it checks what a click checks (Others), not the as-is re-check.
+- **SetLoaded: each handle on a root is told when its load is swept** (host, 2026-12-15; Neon
+  round 1): after recheck's CAS clears `f.load`, it tells only while `cl` is still the folder's live
+  gopls (`r.cl == cl && f.in`, under r.mu). A dead or stopped gopls's sweep still clears its own load:
+  harmless, since the next gopls's first send stores its own load (`f.loaded != cl`), the dead one's
+  marks are dropped (applyMarks) and HoverReady answers by status first. Under fr.mu it sets the status
+  ready (answered's, so a Rename, which answers after its recheck, cannot tell while HoverReady still
+  says loading), then gathers each handle
+  on the root with a func set at that moment; each func runs on its own goroutine (as a status is told,
+  never blocking the query) and only if its handle still feeds then (ModeGopls, not released). A CAS
+  that fails (a later load replaced it) tells no one; the later sweep will. The status is not the tell:
+  gopls's first answer marks ready before the sweep. A load never swept tells nothing.

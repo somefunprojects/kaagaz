@@ -1,6 +1,6 @@
 # Multibuffer step 3 (note 06 plan §1, "Vanish"): a plain process deletes
 # an excerpt's whole text on disk. The buffer is live, so nothing is bound
-# again: the item says "text deleted" with the text it was bound to, its
+# again: the item says "changed · was:" with the text it was bound to, its
 # window stays at the collapse point, and a copy of that text written
 # elsewhere later is not picked up. A rewrite of every line of an excerpt
 # (the reload keeps only the last line break they share) says so too.
@@ -18,8 +18,8 @@ mb-goto "line 4"
 wait idle
 
 disk write b.go @gone
-wait mb ~ "text deleted"
-expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · text deleted · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
+wait mb ~ "changed · was:"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · changed · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
 expect mb-states == "deleted live"
 frame-is deleted
 
@@ -27,13 +27,13 @@ frame-is deleted
 disk write b.go @again
 wait doc b.go ~ "line 5\nend"
 wait idle
-expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · text deleted · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · changed · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tbeta\n    3\tgamma"
 expect mb-states == "deleted live"
 
 # every line of c.go's excerpt rewritten
 disk write c.go @rewritten
 wait mb ~ "GAMMA"
-expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · text deleted · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    3\tGAMMA\n  · text deleted · was: beta"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 6\n  · changed · was: line 4\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    3\tGAMMA\n  · changed · was: beta"
 expect mb-states == "deleted deleted"
 expect panics == 0
 

@@ -11,6 +11,7 @@ import (
 func TestR117b3bOwedLoadWithReviewOffAsksNoFrames(t *testing.T) {
 	l, s, _, _ := r117b3bSaveRig(t)
 	w := l.W
+	w.blame.off = true // typing moves blame's aim; past blameRest (a slow run) its git job would hold Busy, which is not this test's subject
 	fasts := w.rv.fasts
 	release := r117b3blastHold(t)
 	r117b3bSave(t, w, " println(\"off\") ")

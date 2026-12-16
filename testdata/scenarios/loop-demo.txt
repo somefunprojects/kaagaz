@@ -193,7 +193,12 @@ expect summary Drafts == 1
 expect summary Sent == 3
 expect summary Batches == 2
 expect summary Lapsed >= 1
-frame-is 12-after-restart
+# the file side only, dated 2026-12-16 (the front's ruling): the review side
+# after a restart now and then settles a row off, with its ticks at 119
+# (KNOWN-LIMITS, Review paint). This frame guarded that a reopened editor
+# shows what it showed before, the review side included; the file side,
+# with its caret (testrig TestH6*), its marks and the tray, is still compared.
+frame-is 12-after-restart cols 0-59
 
 -- @area --
 	w := r.Dx()

@@ -77,8 +77,9 @@ This page says what was decided and not replaced. It does not say the code match
 - R33 (2026-11-20) Comments sit in a closed box below their range, not in a margin
 - R1 (2026-11-19) Delivery of a comment batch is at-most-once with a visible "uncertain" state
 
-## lookup (11 in force of 14)
+## lookup (12 in force of 15)
 
+- R124 (2026-12-15) A person's own open of a Go file starts gopls
 - R72 (2026-11-22) A pending definition lands unless the person moved on by key, edit or a newer request
 - R68 (2026-11-21) dt looks up by name only; position lookup lives inside the editor
 - R49b (2026-11-21) Lookup cut to size: take the whole cut list
@@ -210,7 +211,7 @@ several tries.
 | undo | 10 | 3 | 5 | 7 |
 | review | 36 | 31 | 7 | 5 |
 | comments | 8 | 7 | 1 | 1 |
-| lookup | 14 | 11 | 3 | 3 |
+| lookup | 15 | 12 | 3 | 3 |
 | tabs | 5 | 4 | 0 | 1 |
 | multibuffer | 2 | 2 | 1 | 0 |
 | keys | 2 | 2 | 0 | 0 |

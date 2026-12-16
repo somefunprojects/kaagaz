@@ -218,7 +218,8 @@ func (w *Workspace) runCheck(gen int) {
 	c.stop = cancel
 	w.bg.Add(1) // Close waits for it: closed is set under w.mu before its Wait
 	w.mu.Unlock()
-	defer w.bg.Done()
+	defer w.bg.Done() // after a panic's report (the Catch below runs first)
+	defer safego.Catch("review check", func(what string, r any, stack []byte) { w.layerPanicked("review", what, r, stack) })
 
 	res := &treeLook{cs: cs, stat: stat, check: true} // a look that panicked did not finish
 	start := time.Now()

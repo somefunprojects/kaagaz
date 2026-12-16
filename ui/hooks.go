@@ -747,6 +747,7 @@ func (w *Workspace) followed(h port.Host, r wire.Ref, inside, elsewhere bool, at
 				w.say("%s could not be opened: %v", shown, err)
 				return
 			}
+			w.opened(t.path)
 			w.showLines(h, t, r.Lines)
 		})
 		return

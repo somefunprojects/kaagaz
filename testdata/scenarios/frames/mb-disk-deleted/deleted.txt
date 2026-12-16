@@ -4,7 +4,7 @@
      2
                                                                b.go lines 4-5                              ↑ ↓ − zoom
                                                                  4 line 6
-                                                                   text deleted · was: line 4
+                                                                   changed · was: line 4
 
                                                                c.go lines 2-3                              ↑ ↓ − zoom
                                                                  2 beta
@@ -25,7 +25,7 @@
 02 bg:curline 9-59  fg:dim 87-111  keycap:border 115-116
 04 bg:title 60-119  chevron:down:text2 61-62
 05 bg:curline 67-119  caret:accent 67  expand:above:dim 60  expand:below:dim 60
-06 fg:dim 67-92
+06 fg:dim 67-87
 07 bg:title 60-119
 08 bg:title 60-119  chevron:down:text2 61-62
 09 expand:above:dim 60

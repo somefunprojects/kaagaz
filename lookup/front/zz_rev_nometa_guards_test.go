@@ -29,12 +29,12 @@ func TestZZRevNoMetaRealQ1LargeRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	excluded := filepath.Join(repoRoot, "lookup", "front", "footprint_other.go")
-	excludedLine := 6
 	if runtime.GOOS != "darwin" {
 		excluded = filepath.Join(repoRoot, "lookup", "front", "footprint_darwin.go")
-		excludedLine = 12
 	}
+	excludedLine := funcLine(t, excluded, "func footprint(")
 	queryFile := filepath.Join(repoRoot, "lookup", "front", "query.go")
+	noMetaLine := funcLine(t, queryFile, "func noMeta(")
 	snap := snapOf(t, excluded)
 
 	t.Run("immediate_excluded_file", func(t *testing.T) {
@@ -55,18 +55,18 @@ func TestZZRevNoMetaRealQ1LargeRepo(t *testing.T) {
 			t.Fatalf("status=%q HoverReady=%q, want ready, \"\"", h.Status(), h.HoverReady())
 		}
 
-		// Immediately check Hover on noMeta in query.go (line 297, col 6) and References on noMeta.
-		hov, herr := h.Hover(context.Background(), lookup.Loc{Path: queryFile, Line: 297, Col: 6}, snap)
+		// Immediately check Hover on noMeta in query.go (its func line, col 6) and References on noMeta.
+		hov, herr := h.Hover(context.Background(), lookup.Loc{Path: queryFile, Line: noMetaLine, Col: 6}, snap)
 		t.Logf("immediate Hover(noMeta): text=%q err=%v", hov, herr)
 		if herr != nil || !strings.Contains(hov, "func noMeta") {
 			t.Fatalf("immediate Hover(noMeta) = %q, %v; want func noMeta", hov, herr)
 		}
 
-		refs1, rerr := h.References(context.Background(), lookup.Loc{Path: queryFile, Line: 297, Col: 6}, snap)
+		refs1, rerr := h.References(context.Background(), lookup.Loc{Path: queryFile, Line: noMetaLine, Col: 6}, snap)
 		if rerr != nil {
 			t.Fatalf("immediate References(noMeta): %v", rerr)
 		}
-		refs2, rerr := h.References(context.Background(), lookup.Loc{Path: queryFile, Line: 297, Col: 6}, snap)
+		refs2, rerr := h.References(context.Background(), lookup.Loc{Path: queryFile, Line: noMetaLine, Col: 6}, snap)
 		if rerr != nil {
 			t.Fatalf("second References(noMeta): %v", rerr)
 		}
@@ -84,7 +84,7 @@ func TestZZRevNoMetaRealQ1LargeRepo(t *testing.T) {
 		// Cancel first question after 50ms while gopls starts/adds the large folder.
 		ctx1, cancel1 := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel1()
-		_, err1 := h.Definition(ctx1, lookup.Loc{Path: queryFile, Line: 297, Col: 6}, snap)
+		_, err1 := h.Definition(ctx1, lookup.Loc{Path: queryFile, Line: noMetaLine, Col: 6}, snap)
 		t.Logf("Q1 (50ms timeout): err=%v, status=%q, HoverReady=%q", err1, h.Status(), h.HoverReady())
 
 		t0 := time.Now()
@@ -96,7 +96,7 @@ func TestZZRevNoMetaRealQ1LargeRepo(t *testing.T) {
 		if err2 == nil {
 			t.Fatal("premise: gopls answered footprint_other.go")
 		}
-		refs, rerr := h.References(context.Background(), lookup.Loc{Path: queryFile, Line: 297, Col: 6}, snap)
+		refs, rerr := h.References(context.Background(), lookup.Loc{Path: queryFile, Line: noMetaLine, Col: 6}, snap)
 		t.Logf("References(noMeta) after Q2: n=%d err=%v", len(refs.Locs), rerr)
 		if rerr != nil || len(refs.Locs) < 3 {
 			t.Fatalf("References(noMeta) = %d, %v", len(refs.Locs), rerr)
@@ -105,6 +105,23 @@ func TestZZRevNoMetaRealQ1LargeRepo(t *testing.T) {
 }
 
 // Probe Q1 for go.work changes, go.mod just written, broken go.mod, nested module, and excluded module in go.work.
+// funcLine is the 1-based line of path that starts with prefix (a func
+// declaration: its name is at col 6), so an edit above it moves nothing here.
+func funcLine(t *testing.T, path, prefix string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, prefix) {
+			return i + 1
+		}
+	}
+	t.Fatalf("no line starting %q in %s", prefix, path)
+	return 0
+}
+
 func TestZZRevNoMetaRealQ1GoWorkAndGoMod(t *testing.T) {
 	bin := realGopls(t)
 

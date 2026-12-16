@@ -61,6 +61,11 @@ func TestZZXfamHst3HideMidBuildPatchStaleHidesFalseTick(t *testing.T) {
 	if len(gItems) != 2 {
 		t.Fatalf("premise: expected 2 items in gen/g.go, got %d", len(gItems))
 	}
+	// Tick g0 before the hide (restated: a tick during the hide's build now
+	// waits for it, and every tick after it is refused till the build lands,
+	// reading(); so the box below reaches tickPlan only with g0 ticked first).
+	w.markItem(gItems[0])
+	hstSettle(w, s)
 
 	// Keep the full rebuild sliced (>1 frame) while a single-file Patch fits
 	// inside PatchBudget = codeStep (as happens naturally on larger reviews).
@@ -73,10 +78,12 @@ func TestZZXfamHst3HideMidBuildPatchStaleHidesFalseTick(t *testing.T) {
 		t.Fatal("premise: hideSection finished in one slice")
 	}
 
-	// Mid-build, tick g0.
-	w.markItem(gItems[0])
-	// Paint one frame so the patched snapshot is painted while the rebuild is in flight.
+	// Paint one frame while the rebuild is in flight: the painted snapshot
+	// is the one built with Generated shown (the stale hide).
 	s.frame()
+	if !w.codeBuilding() {
+		t.Fatal("premise: the hide's build ended")
+	}
 
 	// Make an unsaved edit inside both g0 and g1's bodies.
 	tb := w.tabs["gen/g.go"]
@@ -93,12 +100,22 @@ func TestZZXfamHst3HideMidBuildPatchStaleHidesFalseTick(t *testing.T) {
 		t.Fatal("premise: gen/g.go not modified")
 	}
 
-	if w.ReviewComposite().ReviewedDrifted() == 0 {
-		t.Errorf("FALSE CLEAN: ReviewedDrifted() == 0 over unsaved edits in ticked g0 (hide=%v)", w.rv.hide)
+	// Restated: the painted snapshot's own ReviewedDrifted is not asked; it
+	// was non-zero only while a faulty patch dropped gen/g.go from it. The
+	// head (progressNow) is what says g0 lapsed.
+	if p := w.progressNow(); p.LapsedItems == 0 {
+		t.Errorf("FALSE CLEAN: progressNow lapses nothing over unsaved edits in ticked g0 (hide=%v, %+v)", w.rv.hide, p)
 	}
 
 	secID, _ := hsSectionRow(t, w, reviewdoc.SectionGenerated)
+	if !w.codeBuilding() || w.ReviewComposite().Doc != w.rv.shown {
+		t.Fatalf("premise: the box would not reach tickPlan in the stale hide (building %v, painted doc is shown %v)",
+			w.codeBuilding(), w.ReviewComposite().Doc == w.rv.shown)
+	}
 	w.codeAction(s.h, secID, reviewcomp.ActMarkLane+strconv.Itoa(int(reviewdoc.SectionGenerated)))
+	if strings.Contains(w.Message(), "mark again after") {
+		t.Fatalf("premise: the box bounced at reading(): %q", w.Message())
+	}
 
 	for _, it := range hstItems(w, "gen/g.go") {
 		if it.Content == gItems[1].Content && it.State == reviewdoc.Reviewed {

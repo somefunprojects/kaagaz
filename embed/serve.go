@@ -42,12 +42,15 @@ type ServeOptions struct {
 	// 2026-12-08; false, it answers from the last walk and marks the place
 	// Stale if the walk after finds otherwise.
 	LookupWalkFirst bool
+	// LookupNoStartOnOpen: opening a Go file does not start gopls (only a
+	// lookup does); false, the zero value: a person's own open starts it.
+	LookupNoStartOnOpen bool
 }
 
 // serveOptions is o as the lookups take it.
 func (e *Editor) serveOptions(o ServeOptions) serve.Options {
 	return serve.Options{
-		Mode: e.lk.mode(o.Lookups), Idle: o.LookupIdle, Cap: o.LookupCap, MemLimit: o.LookupMemory, WalkFirst: o.LookupWalkFirst,
+		Mode: e.lk.mode(o.Lookups), Idle: o.LookupIdle, Cap: o.LookupCap, MemLimit: o.LookupMemory, WalkFirst: o.LookupWalkFirst, NoStartOnOpen: o.LookupNoStartOnOpen,
 		Status: func(s front.Status) { e.post(Event{Kind: EvLookups, Lookups: s}) },
 	}
 }

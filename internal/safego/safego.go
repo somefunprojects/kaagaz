@@ -61,6 +61,18 @@ func Go(what string, onPanic func(what string, r any, stack []byte), fn func()) 
 	go Run(what, onPanic, fn)
 }
 
+// GoDone is Go for a goroutine counted in wg. wg.Done is deferred around
+// the panic's report (so it runs when onPanic re-panics too): a Wait that
+// returns has heard every report (a Close never returns before them).
+func GoDone(wg *sync.WaitGroup, what string, onPanic func(what string, r any, stack []byte), fn func()) {
+	go runDone(wg, what, onPanic, fn)
+}
+
+func runDone(wg *sync.WaitGroup, what string, onPanic func(what string, r any, stack []byte), fn func()) {
+	defer wg.Done()
+	Run(what, onPanic, fn)
+}
+
 // Run runs fn on the calling goroutine with the same guard as Go.
 func Run(what string, onPanic func(what string, r any, stack []byte), fn func()) {
 	defer Catch(what, onPanic)
@@ -148,16 +160,13 @@ type Group struct {
 // Go runs fn on a goroutine of the group.
 func (g *Group) Go(what string, fn func()) {
 	g.wg.Add(1)
-	Go(what, func(what string, r any, stack []byte) {
+	GoDone(&g.wg, what, func(what string, r any, stack []byte) {
 		g.mu.Lock()
 		if g.first == nil {
 			g.first = &Error{What: what, Val: r, Stack: stack}
 		}
 		g.mu.Unlock()
-	}, func() {
-		defer g.wg.Done()
-		fn()
-	})
+	}, fn)
 }
 
 // Wait waits for every goroutine of the group, then re-raises the first

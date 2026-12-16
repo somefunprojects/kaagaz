@@ -12,11 +12,11 @@ expect mb-states == "live live"
 # live: c.go's excerpt deleted on disk, then the same text written back
 # further down: flagged, the window stays, nothing is bound again
 disk write c.go @c-gone
-wait mb ~ "text deleted"
+wait mb ~ "changed · was:"
 disk write c.go @c-back
 wait doc c.go ~ "beta\ngamma\nend"
 wait idle
-expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tdelta\n  · text deleted · was: beta"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    4\tline 4\n    5\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tdelta\n  · changed · was: beta"
 expect mb-states == "live deleted"
 
 # the source sets its entries again without b.go: the file is let go and
@@ -31,7 +31,7 @@ wait mb-states == "live deleted"
 # the reader's place stays on c.go's excerpt, which was in view: b.go's
 # items come in above it
 mb-reveal 1
-expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    7\tline 4\n    8\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tdelta\n  · text deleted · was: beta"
+expect mb == "file: b.go lines 4-5 ↑ ↓ − zoom fold\n    7\tline 4\n    8\tline 5\nfile: c.go lines 2-3 ↑ ↓ − zoom fold\n    2\tdelta\n  · changed · was: beta"
 expect mb-states == "live deleted"
 # it is live: typing in it edits the file
 mb-goto "line 5"

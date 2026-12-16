@@ -547,9 +547,6 @@ func (w *Workspace) spawnUnlessClosed(what string, fn func()) error {
 	}
 	w.bg.Add(1)
 	w.mu.Unlock()
-	safego.Go(what, w.panicked, func() {
-		defer w.bg.Done()
-		fn()
-	})
+	safego.GoDone(&w.bg, what, w.panicked, fn)
 	return nil
 }

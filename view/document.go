@@ -1473,6 +1473,7 @@ func (d *Document) lookOnce(why lookWhy, retry bool) (stale bool) {
 	inSave := why != onEvent
 	ctx := context.Background()
 	var seq uint64
+	var was CloseState // what the dots read before anything of this look (placeForLook's heal included)
 	seen, stop := func() (filestore.Identity, bool) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -1491,6 +1492,7 @@ func (d *Document) lookOnce(why lookWhy, retry bool) (stale bool) {
 			d.lookOwed = false
 		}
 		seq = d.lookSeq
+		was = d.closeStateLocked(d.Buf.Snapshot())
 		return d.seen, false
 	}()
 	if stop {
@@ -1542,7 +1544,7 @@ func (d *Document) lookOnce(why lookWhy, retry bool) (stale bool) {
 		_, nid, nerr := d.Store.Read(filestore.NoLinks(context.Background()), d.Path)
 		absent = nerr == nil && !nid.Exists
 	}
-	changed, wake, ok, refused := d.lookLanded(inSave, seen, id, err, through, absent, &seq)
+	changed, wake, ok, refused := d.lookLanded(inSave, seen, id, err, through, absent, &seq, was)
 	ended = true
 	if refused {
 		return true
@@ -1576,7 +1578,7 @@ func (d *Document) lookPanicked() {
 //
 // absent: the read found no file and the name holds no entry at all (no
 // dangling link); only then may goneSure be set.
-func (d *Document) lookLanded(inSave bool, seen, id filestore.Identity, err error, through filestore.At, absent bool, seq *uint64) (changed bool, wake func(), ok, stale bool) {
+func (d *Document) lookLanded(inSave bool, seen, id filestore.Identity, err error, through filestore.At, absent bool, seq *uint64, was CloseState) (changed bool, wake func(), ok, stale bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -1589,7 +1591,8 @@ func (d *Document) lookLanded(inSave bool, seen, id filestore.Identity, err erro
 	defer d.lookWroteLocked(seq)
 	d.goneSure = false // every committed look decides it again
 	before := [2]any{d.state, d.reason}
-	snap := d.Buf.Snapshot() // what the holds-buffer case decides on and commits
+	snap := d.Buf.Snapshot()        // what the holds-buffer case decides on and commits
+	pre := d.closeStateLocked(snap) // this section's own change, whatever moved since was
 	switch {
 	case err != nil:
 		if errors.Is(err, filestore.ErrNotRegular) {
@@ -1699,7 +1702,8 @@ func (d *Document) lookLanded(inSave bool, seen, id filestore.Identity, err erro
 			d.state, d.reason = SaveDiskChanged, ""
 		}
 	}
-	return before != [2]any{d.state, d.reason}, d.wake, true, false
+	now := d.closeStateLocked(snap)
+	return before != [2]any{d.state, d.reason} || was != now || pre != now, d.wake, true, false
 }
 
 // savedAt records snap as the revision whose text the file (seen) holds:

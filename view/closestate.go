@@ -88,7 +88,11 @@ func (d *Document) CloseState() CloseState {
 	snap := d.Buf.Snapshot()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	var st CloseState
+	return d.closeStateLocked(snap)
+}
+
+// closeStateLocked is CloseState on snap, d.mu held.
+func (d *Document) closeStateLocked(snap *buffer.Snapshot) (st CloseState) {
 	if d.inFlight != nil {
 		st.Flight = d.flight
 	}

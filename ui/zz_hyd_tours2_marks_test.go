@@ -67,18 +67,18 @@ func TestHydTours2SameTitleReplaceRebindsAfterDelete(t *testing.T) {
 	// Delete stop 2's lines on disk -> Tour 1 shows "text deleted".
 	without := strings.Replace(string(old), "c line 6\nc line 7\n", "", 1)
 	writeTourFile(t, cPath, without)
-	x.waitMB(t, "text deleted")
+	x.waitMB(t, "changed · was:")
 
 	// Write new lines back at lines 6-7 on disk, then re-run same-title tour.
 	rewritten := strings.Replace(string(old), "c line 6\nc line 7\n", "new six\nnew seven\n", 1)
 	writeTourFile(t, cPath, rewritten)
-	x.waitMB(t, "text deleted")
+	x.waitMB(t, "changed · was:")
 	if _, err := x.show(t, tourOf(t, x, tourText)); err != nil {
 		t.Fatal(err)
 	}
 	d := x.waitMB(t, "d line 4")
-	if strings.Contains(d, "text deleted") || !strings.Contains(d, "new six") || !strings.Contains(d, "new seven") {
-		t.Fatalf("same-title replace stayed on text deleted instead of binding new lines 6-7:\n%s", d)
+	if strings.Contains(d, "changed · was:") || !strings.Contains(d, "new six") || !strings.Contains(d, "new seven") {
+		t.Fatalf("same-title replace stayed on changed · was: instead of binding new lines 6-7:\n%s", d)
 	}
 }
 

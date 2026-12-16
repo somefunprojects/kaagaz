@@ -75,7 +75,7 @@ func TestLiveDeletedIsNeverPlaced(t *testing.T) {
 	for range 2 {
 		m.Rebuild()
 		m.Set(es)
-		if got := state(m, "x"); got != "deleted text deleted · was: key line" {
+		if got := state(m, "x"); got != "deleted changed · was: key line" {
 			t.Fatalf("state %q", got)
 		}
 		if got := shown(t, m, 0); got != "l3\n" {

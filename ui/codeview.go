@@ -429,10 +429,15 @@ func (w *Workspace) beginCode() bool {
 		o.Reader, _ = cv.list.ReaderRow()
 	}
 	cv.src.Begin(w.rv.shown, o)
-	cv.building = o
-	cv.doc, cv.long, cv.words, cv.hide, cv.unsaved = w.rv.shown, w.rv.long, words, w.rv.hide, unsaved
+	cv.recordBuild(w, w.rv.shown, o, words)
 	w.wakeUp() // the frames build it
 	return true
+}
+
+// recordBuild records a build begun, of doc with o and o's words, for every
+// caller that begins one (beginCode's same, the build's end; ui/DECISIONS.md).
+func (cv *codeView) recordBuild(w *Workspace, doc *reviewdoc.Doc, o reviewcomp.Options, words string) {
+	cv.doc, cv.building, cv.long, cv.words, cv.hide, cv.unsaved = doc, o, w.rv.long, words, o.Hide, o.Unsaved
 }
 
 // namedBy runs fn with the review's buffers naming by doc's load (the
@@ -458,7 +463,10 @@ func (cv *codeView) stepNamed(budget int) (done bool) {
 func (w *Workspace) patchCode(doc *reviewdoc.Doc) bool {
 	cv := &w.rv.code
 	cur := cv.src.Current()
-	if cur.Doc == nil || doc == nil {
+	if cur.Doc == nil || doc == nil || !cv.paintedAs(w.codeOptions()) {
+		// the composite painted makes other rows than the options of now (a
+		// hide, an unsaved edit of a hidden file, the long form): a patch is
+		// made with what it was built with (Source.Patch); a build shows them
 		return false
 	}
 	if cur.Doc == doc {
@@ -493,13 +501,20 @@ func (w *Workspace) patchCode(doc *reviewdoc.Doc) bool {
 		w.dropDriftedFolds()
 		return true
 	}
+	o := w.codeOptions()
 	patchedIn := false
-	cv.namedBy(doc, func() { patchedIn = cv.src.Patch(doc, w.codeOptions(), reviewcomp.Change{Rows: rows, Tail: tail}) })
+	cv.namedBy(doc, func() { patchedIn = cv.src.Patch(doc, o, reviewcomp.Change{Rows: rows, Tail: tail}) })
 	if !patchedIn {
 		return false
 	}
 	w.patched(cur.Doc, doc)
 	return true
+}
+
+// paintedAs reports whether o makes the rows of the composite painted
+// (cv.shown): Hide, Unsaved (hiderOf), ClaimMore (More's notes, hunk heads).
+func (cv *codeView) paintedAs(o reviewcomp.Options) bool {
+	return o.Hide == cv.shown.Hide && slices.Equal(o.Unsaved, cv.shown.Unsaved) && o.ClaimMore == cv.shown.ClaimMore
 }
 
 // patchLanded shows the files whose reads landed for the code view (their
@@ -516,12 +531,13 @@ func (w *Workspace) patchLanded() bool {
 	names = append(names, cv.tinted...)
 	cv.tinted = nil
 	cur := cv.src.Current()
-	if len(names) == 0 || cur.Doc == nil || cv.doc != cur.Doc || w.rv.shown != cur.Doc || w.reviewTab() == nil {
-		return false
+	o := w.codeOptions()
+	if len(names) == 0 || cur.Doc == nil || cv.doc != cur.Doc || w.rv.shown != cur.Doc || w.reviewTab() == nil || !cv.paintedAs(o) {
+		return false // built whole: off the screen, once the review is shown (beginCode)
 	}
 	cv.src.PatchBudget = codeStep
 	ok := false
-	cv.namedBy(cur.Doc, func() { ok = cv.src.Patch(cur.Doc, w.codeOptions(), reviewcomp.Change{Tail: -1, Names: names}) })
+	cv.namedBy(cur.Doc, func() { ok = cv.src.Patch(cur.Doc, o, reviewcomp.Change{Tail: -1, Names: names}) })
 	if !ok {
 		return false
 	}
@@ -744,7 +760,9 @@ func (w *Workspace) codeAction(h port.Host, id view.ItemID, action string) {
 		if w.unpaintedAt(id) {
 			return
 		}
-		cv.src.Dismiss(w.codeOptions())
+		o, words := w.codeOptions(), cv.wordsNow(w) // both before the notice goes: the build's end sees the words change
+		cv.src.Dismiss(o)                           // a build begun: what it is built with, as beginCode's
+		cv.recordBuild(w, cv.src.Current().Doc, o, words)
 		w.stepCode()
 	case reviewcomp.ActUseHead:
 		w.useHeadAsBase(h)

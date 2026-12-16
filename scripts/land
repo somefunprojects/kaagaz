@@ -445,8 +445,8 @@ trial_key="" trial_kind="" trial_dir=""
 trial_clean() { # remove the trial's worktree and directory, if one is set
 	[ -n "$trial_dir" ] || return 0
 	git -C "$top" -c core.hooksPath=/dev/null worktree remove -f -f "$trial_dir/w" >/dev/null 2>&1
-	rm -rf "$trial_dir"
-	git -C "$top" -c core.hooksPath=/dev/null worktree prune >/dev/null 2>&1
+	chmod -R u+rwx "$trial_dir" 2>/dev/null; rm -rf "$trial_dir"
+	for f in "$common"/worktrees/*/gitdir; do case $(cat "$f" 2>/dev/null) in */"${trial_dir##*/}"/w/.git) rm -rf "${f%/gitdir}" ;; esac; done # a failed remove: its own entry only, never a prune (it takes others')
 	trial_dir=""
 }
 # merge=kaagaz-landfirst, land's rebases only: lfmerge, else git's plain merge; % doubled for git.
@@ -650,9 +650,9 @@ run_locked=$(date +%s)
 short() { git rev-parse --short "$1" 2>/dev/null; }
 # The land tree is kept between lands, not made afresh: Go's test cache keys each file a test
 # opens by path and mtime, so a fresh checkout re-runs every test that reads testdata (measured
-# 2026-12-07; check fast takes about half its packages from the cache). prep sets it to exactly
-# $orig whatever a killed land left there (a rebase under way, changed, new or ignored files),
-# makes it again if that fails, and is false unless HEAD is $orig and git status shows nothing.
+# 2026-12-07; check fast takes about half its packages from the cache). prep SHA sets it to exactly
+# SHA whatever a killed land left there (a rebase under way, changed, new or ignored files),
+# makes it again if that fails, and is false unless HEAD is SHA and git status shows nothing.
 # It sits beside the main checkout, out of the git dir (KAAGAZ_LAND_TREE: elsewhere, for
 # self-tests). Its git commands run, and it is removed, only while it is a worktree of this
 # repository (ours): in any other directory git would act on whatever repository encloses it,
@@ -664,16 +664,16 @@ ours() { [ ! -L "$lt" ] && [ -f "$lt/.git" ] && [ "$(cd "$lt" && cd "$(git rev-p
 	git worktree list --porcelain | grep -qxF "worktree $(cd "$lt" && pwd -P)" &&
 	[ "$(git -C "$lt" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$lt" && pwd -P)" ] &&
 	[ "$(cat "$(git -C "$lt" rev-parse --absolute-git-dir 2>/dev/null)/gitdir" 2>/dev/null)" = "$(cd "$lt" && pwd -P)/.git" ]; } # its gitdir names it back
-prep() {
+prep() { # prep SHA
 	if ours; then
 		git -C "$lt" rebase --quit >/dev/null 2>&1
-		git -C "$lt" checkout -q -f --detach "$orig" >/dev/null 2>&1 && git -C "$lt" clean -qffdx >/dev/null 2>&1
+		git -C "$lt" checkout -q -f --detach "$1" >/dev/null 2>&1 && git -C "$lt" clean -qffdx >/dev/null 2>&1
 	else false; fi || {
 		if ours; then git worktree remove --force "$lt" >/dev/null 2>&1; chmod -R u+w "$lt" 2>/dev/null; rm -rf "$lt"; fi
 		# -f: replaces this path's own stale registration (deleted directory), no other worktree's
-		[ -e "$lt" ] || git worktree add -f -q --detach "$lt" "$orig" >/dev/null 2>&1
+		[ -e "$lt" ] || git worktree add -f -q --detach "$lt" "$1" >/dev/null 2>&1
 	}
-	ours && [ "$(git -C "$lt" rev-parse HEAD 2>/dev/null)" = "$orig" ] &&
+	ours && [ "$(git -C "$lt" rev-parse HEAD 2>/dev/null)" = "$1" ] &&
 		[ -z "$(git -C "$lt" status --porcelain --ignored --untracked-files=all 2>&1)" ]
 }
 # adopt SHA: move the branch from $orig to SHA only if it is still at $orig (false if it moved),
@@ -715,19 +715,24 @@ try=0
 while :; do
 	try=$((try + 1))
 	base=$(git rev-parse editor)
-	prep || { echo "land: could not set the land tree $lt to $(short "$orig") (anything there that is not a worktree of this repository is left alone: move it away); editor untouched" >&2; exit 1; }
-	cd "$lt" || exit 1
 	mb=$(git merge-base "$base" "$orig") && git diff --quiet "$mb" "$orig" -- notes/land-runs.log || {
 		if git cat-file -e "${mb:-editor}:notes/land-runs.log" 2>/dev/null; then undo="git checkout $(short "${mb:-editor}") -- notes/land-runs.log"; else undo="git rm notes/land-runs.log"; fi
 		echo "land: $branch changes notes/land-runs.log, which only land writes; editor untouched: $undo, commit, run again" >&2
 		exit 1
 	}
-	if ! git -c merge.kaagaz-landruns.driver=true -c merge.kaagaz-landfirst.driver="$KAAGAZ_LF_DRIVER" rebase -q "$base" >/dev/null 2>&1; then
-		git rebase --abort >/dev/null 2>&1
+	# Rebase in a throwaway worktree (the EXIT trap removes it), then one checkout in the land tree: in place, files went
+	# to $orig's and back, new mtimes missed the test cache (measured pair 2026-12-15: check fast 603 s so, 390 s this way).
+	trial_dir=$(mktemp -d "${TMPDIR:-/tmp}/kaagaz-land-trial.XXXXXX") && git -c core.hooksPath=/dev/null worktree add -q --detach "$trial_dir/w" "$orig" >/dev/null 2>&1 ||
+		{ echo "land: could not make a worktree to rebase $branch in; editor untouched" >&2; exit 1; }
+	if ! git -C "$trial_dir/w" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c rerere.enabled=false -c merge.kaagaz-landruns.driver=true -c merge.kaagaz-landfirst.driver="$KAAGAZ_LF_DRIVER" rebase -q --no-update-refs "$base" >/dev/null 2>&1; then
+		trial_clean
 		log_failure conflict
 		echo "land: $branch conflicts with editor ($(short "$base")); your branch is as it was: rebase by hand, then run again" >&2
 		exit 1
 	fi
+	rebased=$(git -C "$trial_dir/w" rev-parse HEAD) && trial_clean || exit 1
+	prep "$rebased" || { echo "land: could not set the land tree $lt to $(short "$rebased") (anything there that is not a worktree of this repository is left alone: move it away); editor untouched" >&2; exit 1; }
+	cd "$lt" || exit 1
 	# Which standing notes still name what this branch removes: a report to the lander, never a
 	# failure (front, 2026-11-26).
 	[ -x scripts/died ] && { scripts/died "$base" HEAD || true; }

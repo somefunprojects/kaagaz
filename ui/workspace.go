@@ -112,12 +112,14 @@ type Config struct {
 	// UI goroutine's entry points under guard, the goroutines it starts)
 	// instead of the log and the strip: the host reports it and stops
 	// (embed, R100). A panic in a foreign call that becomes that call's
-	// error (shield) is not told here. Not with Strict.
+	// error (shield) is not told here. Not with Strict. Close may wait for
+	// it: it must not wait for the UI goroutine or call Close.
 	OnPanic func(what string, r any, stack []byte)
 	// OnServiceDown, if set, is told of a panic in a smart layer the
 	// workspace runs for itself (the review's load and its tree look): the
 	// layer's features go absent with one line, the editor runs on
-	// (R100, front's ruling). nil: logged and noted.
+	// (R100, front's ruling). nil: logged and noted. Close may wait for
+	// it: it must not wait for the UI goroutine or call Close.
 	OnServiceDown func(service, what string, r any, stack []byte)
 	// SolidCaret keeps every caret from blinking, whatever theme a host
 	// sets (view.Theme.SolidCaret): the scenario rig's frames.
@@ -416,6 +418,7 @@ type Workspace struct {
 	defFn     atomic.Pointer[DefFunc]           // the lookup cmd-click asks (definition.go)
 	defFastFn atomic.Pointer[DefFastFunc]       // its answer-first definition (defconfirm.go)
 	hoverFn   atomic.Pointer[HoverFunc]         // the hover a rest asks (hoverpop.go)
+	openedFn  atomic.Pointer[func(path string)] // told a person's own open act on a .go file (SetOpened)
 	defConf   *defConfirm                       // the confirm in flight, or its Stale mark (UI goroutine)
 	doingFn   atomic.Pointer[DoingFunc]         // what the waiting line asks while a Go lookup waits (definition.go)
 	waitTick  func() (<-chan time.Time, func()) // test hook for waitLine; nil uses time.NewTicker(time.Second)
@@ -1240,10 +1243,7 @@ func (w *Workspace) queueLand(f *flight) {
 // cancels the reads instead; the tests wait for loaders.
 func (w *Workspace) loader(what string, fn func()) {
 	w.loaders.Add(1)
-	safego.Go(what, w.panicked, func() {
-		defer w.loaders.Done()
-		fn()
-	})
+	safego.GoDone(&w.loaders, what, w.panicked, fn)
 }
 
 // recheck resolves name, open in a tab, again off the UI goroutine: when

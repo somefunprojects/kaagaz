@@ -289,3 +289,17 @@ scripts/zz_rev_tidyguard_reflog_readerr_test.sh
 scripts/zz_rev_prequeue_notesskip_branchland_test.sh
 # writes its own stand-in scripts/nextrows; listed by the conservative rule (mach/pq-notesskip)
 scripts/zz_rev_prequeue_notesskip_sedshape_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_nrdup_case_diff_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_nrdup_nonbranch_slash_test.sh
+# runs scripts/nextrows
+scripts/zz_rev_nrdup_nonlanded_early_exit_test.sh
+# runs scripts/nextrows
+scripts/zz_rev2_onecheck_ro_test.sh
+# runs scripts/nextrows
+scripts/zz_rev3_onecheck_chmod_test.sh
+# runs scripts/nextrows
+scripts/zz_rev3_onecheck_regexdot_test.sh
+# runs scripts/nextrows
+scripts/zz_rev4_onecheck_awk_missing_test.sh
