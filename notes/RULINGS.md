@@ -4,6 +4,12 @@ Design decisions a later reader could dispute. Newest first. Each: decision, rea
 "Front" (or "lead") = the session that talks to Piyush; "manager" = the build-loop manager agent.
 ESCALATE marks what changes a promise in ARCHITECTURE.md and waits for Piyush.
 
+## 2026-12-17
+
+- A tag needs three greens: the full tier on the cut commit (a red counts as green only if it is named and its package passes whole, in full mode, alone), a daily self-test pass no older than a day (the full tier never runs scripts/scans), and check fast in the public tree (front, 2026-12-17). Reason: the first was practice with no text anywhere, and a nightly PASS was about to be read as covering the tools' own tests.
+- A warning for a file that is not on the screen never costs a word the editor already shows, and its name tells it from every open file, not only from those in its own strip (front, 2026-12-17; t3/conflict-away-2). Reason: the piece as first landed named the file on the screen and dropped the current file's other warnings.
+- R124's "as a click does" holds after any stop: an open starts gopls unless the host stopped it, it was stopped for its memory, or the lookups died on an internal error (front, 2026-12-17; t3/open-after-crash). The gate lists what an open must not start, so a new status starts by default. At the cap an open may take a slot as a click does: a slot is a repository's, not a worktree's.
+
 ## 2026-12-15
 
 ### R124. A person's own open of a Go file starts gopls (Piyush, 2026-12-15, via the front: "yea let's start gopls np"; the second form of the parked t3/open-starts-gopls, to be built as its own piece) [in force] {lookup}

@@ -132,9 +132,11 @@ if [ $class = 1 ]; then # the build: outside the check lock; the "held" line say
 	set -m; lockf -t 3600 "$BTEST_LOCK" bash -c 'snap "$1" >"$2/built" && shift 2 && exec "$@"' _ "$pdir" "$bdir" go test -c $race -o "$bdir/x.test" "$pkg" </dev/null & bg=$!; set +m
 	wait "$bg" || exit; built=$(cat "$bdir/built") bg="" t_start=$(date +%s) # waited: from the queue, not the build
 fi
+yield() { local w; [ $class = 2 ] && w=$(lock_priority_waiter) || return 0; echo "bprobe: class 2 refused: $w; a long probe never goes ahead of a land or a prequeue: run it again when that is done" >&2; exit 75; }
+yield # before the ticket, and before each take below
 lock_queue $class # in arrival order with lands and checks (lock.sh); lock_take removes the ticket
 echo "bprobe: queued; to keep this place if stopped, rerun: $(resume_line)" >&2
-while ! lock_take; do
+while yield; ! lock_take; do
 	holder=$(cat "$LOCK/pid" 2>/dev/null)
 	[ $((waited % 120)) = 0 ] && echo "bprobe: check lock busy (pid ${holder:-?}); waiting" >&2
 	sleep 5

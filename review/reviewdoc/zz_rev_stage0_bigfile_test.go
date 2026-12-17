@@ -75,7 +75,7 @@ func TestZZRevStage0BulkMarkOfOneBigFileIsNotQuadratic(t *testing.T) {
 	if testing.Short() {
 		t.Skip("wall-clock growth: scripts/check full (manager, 2026-11-26); counted in TestZZLocalOneBigFileIsLinear and TestZZSpans*")
 	}
-	small, big := 500, 2000
+	small, big := 2000, 8000 // 500 against 2000 put the small side near 1.5 ms, inside the noise (front 2026-12-16, Machinery)
 	bs, os, fs := revBulkTime(t, small)
 	bb, ob, fb := revBulkTime(t, big)
 	t.Logf("one file of %d items: bulk mark %v, unmark+mark one %v, full build %v", small, bs, os, fs)

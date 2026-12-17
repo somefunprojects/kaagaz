@@ -405,8 +405,8 @@ func TestZZRevOpenStartsGuardTwoEditorsOneWorktree(t *testing.T) {
 }
 
 // Guard (Attack 5): four repositories at cap 3: opens evict LRU cleanly,
-// evicted and refused editors stay at StatusCap where the next open starts
-// nothing and the next click starts gopls.
+// evicted and refused editors stay at StatusCap and the next click starts
+// gopls (an open at StatusCap starts too: open_after_crash_test.go).
 func TestZZRevOpenStartsGuardFourReposCap3(t *testing.T) {
 	lockDir := t.TempDir()
 	binDir := t.TempDir()
@@ -478,15 +478,7 @@ func TestZZRevOpenStartsGuardFourReposCap3(t *testing.T) {
 	<-eds[3].spy.ended
 	// Repo 0 is evicted to StatusCap within the ticker period.
 	waitSt(eds[0], front.StatusCap)
-
-	// Neither repo 0 nor repo 3 starts anything on a subsequent open at StatusCap.
-	c0, c3 := eds[0].spy.count(), eds[3].spy.count()
-	eds[0].open(filepath.Join(eds[0].top, "b.go"))
-	eds[3].open(filepath.Join(eds[3].top, "b.go"))
-	time.Sleep(250 * time.Millisecond)
-	if eds[0].spy.count() != c0 || eds[3].spy.count() != c3 {
-		t.Fatalf("open at StatusCap asked: repo0 %d->%d repo3 %d->%d", c0, eds[0].spy.count(), c3, eds[3].spy.count())
-	}
+	time.Sleep(250 * time.Millisecond) // repo 0's gopls reaped (the wait the opens at StatusCap gave)
 
 	// Next click on repo 3 succeeds and reaches StatusReady.
 	if _, err := eds[3].lk.DefAt(context.Background(), "a.go", 1, 1, ""); err != nil {

@@ -41,3 +41,11 @@ fullwarn_line() {
 	echo "land: WARNING: the last full test tier PASS is $why: $d at $sha$k. Look at $dir/results; ping the front once"
 	return 0
 }
+# dailywarn_line: one WARNING while today (from 04:00) has no green daily self-test pass (scripts/scans'
+# stamp), with the last daily run's line (scripts/fulltier's daily mode; front 2026-12-16: machinery owns them).
+dailywarn_line() {
+	local s gd r=${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}/daily-results
+	case $(date +%H) in 0[0-3]) return 0 ;; esac
+	gd=$(git rev-parse --git-common-dir 2>/dev/null) && s=$(cat "$gd/kaagaz-scans-all.stamp" 2>/dev/null); [ "$s" != "$(date +%Y-%m-%d)" ] || return 0
+	echo "land: WARNING: no green daily self-test pass today (last ${s:-never}; $(tail -n 1 "$r" 2>/dev/null || echo 'no daily run yet')); machinery owns it, it blocks no land"
+}

@@ -754,19 +754,28 @@ func warm(busy *atomic.Bool, life context.Context, fn func(ctx context.Context))
 }
 
 // openFunc is a person's own open of a .go file (ui SetOpened; R124): the
-// click's own definition at 1:1, answer dropped, starts gopls; gopls
+// click's own definition at 1:1, answer dropped, starts gopls as a click
+// does, at failed, elsewhere and cap too (the front's back-off holds); gopls
 // answers there with no place, or "no package metadata", and either is
 // ready. The stat runs off the UI goroutine, before the slot is taken.
 func openFunc(l lookupwire.Lookups, h *front.Handle, root string, life context.Context) func(abs string) {
 	var warming atomic.Bool
+	may := func() bool { // StopNow, memory and a dead front must not start; every other status may, any added later too
+		st := h.Status()
+		return life.Err() == nil && h.Mode() == front.ModeGopls && !(st == front.StatusStopped && !h.ModeStopped() || st == front.StatusMemory || st == front.StatusDead)
+	}
 	return func(abs string) {
 		rel, err := filepath.Rel(root, abs)
-		if st := h.Status(); life.Err() != nil || err != nil || !filepath.IsLocal(rel) || h.Mode() != front.ModeGopls || st != "" && st != front.StatusIdle && !h.ModeStopped() {
+		if err != nil || !filepath.IsLocal(rel) || !may() {
 			return
 		}
 		safego.Go("lookup/serve: an open's file", safego.Unowned, func() {
 			if life.Err() == nil && inside(root, abs) {
-				warm(&warming, life, func(ctx context.Context) { _, _ = l.DefAt(ctx, filepath.ToSlash(rel), 1, 1, "") })
+				warm(&warming, life, func(ctx context.Context) {
+					if may() && !h.Holds() { // again just before the ask: a stop since the act; a running or starting gopls needs nothing, whatever the status last said
+						_, _ = l.DefAt(ctx, filepath.ToSlash(rel), 1, 1, "")
+					}
+				})
 			}
 		})
 	}

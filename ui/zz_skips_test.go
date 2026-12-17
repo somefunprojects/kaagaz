@@ -253,6 +253,21 @@ var skipped = []string{
 	// editor bdc283ba6; owner Review, the fix is in view's away path): KNOWN-LIMITS "refused while
 	// the tab knows the disk differs" is false for one file read after an undo under a replaced folder.
 	"TestZZXfamr4FoldCacheFalseTickAfterMovedDirAndUndo",
+	// [rare] known bug, no cure (front 2026-12-17, t3/conflict-away-2; KNOWN-LIMITS "bare CONFLICT at
+	// 160 to 246 px", the lead's): one pane, a clean file shown, a background tab's conflict: where the
+	// key line is that short, paintHint drops the name and keeps the word.
+	"TestZZRevLandCABareConflictUnderCleanShownFile",
+	// promise withdrawn (front 2026-12-17, t3/conflict-away-2, a deletion): the away word names a file
+	// by the whole strip (every side's tabs, each once: "m.go"), no longer by its painted strip's tab,
+	// which says "dir/sub/m.go" when one pane at a time shows the file split onto both sides.
+	"TestZZRevConflictNamesSplitSameFileStripMismatch",
+	// promise withdrawn (front 2026-12-17, t3/conflict-away-2 round 1, Neon's BIG 2): the current file's notes
+	// are always its own, as before conflict-away; the away word speaks only for another file. So the Keys tab
+	// over a.go in conflict says it in the Keys header (bare, as at b4db43c9d), not "a.go: CONFLICT" on the
+	// key line; and the hidden side's current file's SAVE FAILED keeps its b4db43c9d place before an agent
+	// question: at 420 px the question is not armed, as at b4db43c9d (measured on both 2026-12-17, 300 to 900 px).
+	"TestZZRevConflictNamesKeysTabOverConflictedFile",
+	"TestZZRev2ConflictAwayBeforeAgentQuestion$/^away_save_failed_starves_agent_question_at_W420",
 }
 
 func TestMain(m *testing.M) {

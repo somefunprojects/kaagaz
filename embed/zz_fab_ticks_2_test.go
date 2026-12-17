@@ -39,19 +39,16 @@ func TestZZFabTicks2EmbedFileChangedForFileWithNoRowIsIgnored(t *testing.T) {
 	if err := r.ed.FileChanged(filepath.Join(root, "c.go")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(3 * time.Second)
-	s := r.reviewText()
-	first, _, _ := strings.Cut(s, "\n")
-	if (!strings.Contains(s, "] b.go") || !strings.Contains(s, "] c.go")) && !strings.Contains(s, "changed since") {
-		t.Errorf("3 s after the agent wrote b.go and c.go and the host called FileChanged for both: item for b.go=%v, for c.go=%v, and nothing says the tree changed; first line %q", strings.Contains(s, "] b.go"), strings.Contains(s, "] c.go"), first)
-	}
+	waitForUpTo(t, "b.go/c.go or changed since after FileChanged", 3*time.Second, func() bool {
+		s := r.reviewText()
+		return (strings.Contains(s, "] b.go") && strings.Contains(s, "] c.go")) || strings.Contains(s, "changed since")
+	})
 
 	baseWrite(t, root, "a.go", strings.Replace(sample, "return 1", "return 111", 1))
-	time.Sleep(3 * time.Second)
-	s = r.reviewText()
-	if !strings.Contains(s, "] b.go") || !strings.Contains(s, "] c.go") || !strings.Contains(s, "return 111") {
-		t.Errorf("control: 3 s after a write to a.go (held live), the review has not reloaded by itself: b.go=%v c.go=%v", strings.Contains(s, "] b.go"), strings.Contains(s, "] c.go"))
-	}
+	waitForUpTo(t, "control: review reloaded after a.go write", 3*time.Second, func() bool {
+		s := r.reviewText()
+		return strings.Contains(s, "] b.go") && strings.Contains(s, "] c.go") && strings.Contains(s, "return 111")
+	})
 }
 
 // The plainest form: a clean tree, the review open and empty ("0 reviewed ·

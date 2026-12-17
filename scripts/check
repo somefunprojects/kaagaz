@@ -83,6 +83,7 @@ goflags_parallel() {
 par=-parallel=6; goflags_parallel # the caller's last -parallel=DIGITS, if any, in par
 case ${GOFLAGS:-} in "" | -trimpath | "-trimpath $par" | "$par" | "$par -trimpath") ;; *) echo "check: ignoring the caller's GOFLAGS ($GOFLAGS); using -trimpath $par" >&2 ;; esac
 export GOFLAGS="-trimpath $par"
+[ ! -f "$(dirname "$0")/internal/kpath.sh" ] || { . "$(dirname "$0")/internal/kpath.sh" && export PATH=$(kaagaz_path); } # one PATH whoever calls (Go's test cache keys on it)
 # A -trimpath binary has no GOROOT of its own (runtime.GOROOT reads $GOROOT), so tests that
 # load the standard library from source (go/importer "source") need it set.
 [ -n "${GOROOT:-}" ] || export GOROOT="$(go env GOROOT)"
@@ -133,7 +134,7 @@ stopgroups() {
 # their own check at once (load 30 to 60) and the wall-clock tests failed in the
 # serial phase too: "alone in the check" was not alone on the machine. The lock is a
 # fixed path in /tmp, shared by every worktree whatever TMPDIR a worker has; a holder that died is
-# replaced (scripts/internal/lock.sh); after 40 minutes of waiting the check runs anyway and says so (never against a full-tier run: that is waited for).
+# replaced (scripts/internal/lock.sh); after one holder has kept it 75 min (the bail, below) the check runs anyway and says so (never against a full-tier run: that is waited for).
 # CHECK_NOLOCK=1 skips it.
 if [ "$tier" = fast ] && [ -z "${CHECK_LOCKED:-}" ] && [ -z "${CHECK_NOLOCK:-}" ]; then
 	LOCK="${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}" # one path machine-wide, whatever TMPDIR a worker has
@@ -142,18 +143,22 @@ if [ "$tier" = fast ] && [ -z "${CHECK_LOCKED:-}" ] && [ -z "${CHECK_NOLOCK:-}" 
 	lock_queue 2 # in arrival order with full-check lands and bprobe (lock.sh)
 	trap 'lock_unqueue' EXIT
 	trap 'exit 130' INT TERM HUP # a waiter stopped leaves no ticket (the EXIT trap)
+	h0="" held=0
 	while ! lock_take; do
 		holder=$(cat "$LOCK/pid" 2>/dev/null)
+		# The bail counts one holder's hold: a queue that moves (a new holder, or none for a moment) restarts
+		# it (front, 2026-12-16: a check behind two 26-min ui lands bailed at 40 min of waiting in all).
+		if [ -n "$holder" ]; then [ "$holder" = "$h0" ] || { h0=$holder; held=0; }; elif [ ! -d "$LOCK" ]; then h0="" held=0; fi # an empty read of a held lock is no change
 		# A full-tier run (scripts/fulltier, up to 3 h) is waited for, however long: running a
 		# fast check beside it would starve its wall-clock tests. CHECK_LOCK_BAIL: test hook.
-		if [ $waited -ge "${CHECK_LOCK_BAIL:-2400}" ] && ! lock_full_held; then
-			echo "check: waited 40 min for the check lock (held by pid ${holder:-?}); running without it" >&2
+		if [ "$held" -ge "${CHECK_LOCK_BAIL:-4500}" ] && ! lock_full_held; then
+			echo "check: pid ${holder:-?} has held the check lock $((held / 60)) min while this check waited (longer than any land); running without it" >&2
 			lock_unqueue # exec keeps our pid: the ticket would stay live
-			CHECK_LOCKED=1 exec "$0" "$tier" "$@"
+			CHECK_LOCKED=1 exec "$root/scripts/check" "$tier" "$@"
 		fi
 		[ $((waited % 120)) = 0 ] && echo "check: another check is running (pid ${holder:-?}); waiting" >&2
 		sleep 5
-		waited=$((waited + 5))
+		waited=$((waited + 5)) held=$((held + 5))
 	done
 	# Run outside scripts/land, it adds a line to land's run log while it still holds the lock (front,
 	# 2026-12-08: the lock was held 79 min with waiters queued and no holder logged): start, end,
@@ -169,7 +174,7 @@ if [ "$tier" = fast ] && [ -z "${CHECK_LOCKED:-}" ] && [ -z "${CHECK_NOLOCK:-}" 
 	trap 'lock_drop' EXIT
 	# The check runs in a group of its own, so a TERM, HUP or INT here (bash would wait out a
 	# foreground child first) stops it and all it started, then drops the lock.
-	CHECK_LOCKED=1 spawn "$0" "$tier" "$@"
+	CHECK_LOCKED=1 spawn "$root/scripts/check" "$tier" "$@"
 	cpid=$!
 	trap 'kill -TERM -$cpid 2>/dev/null; wait $cpid; stopgroups $cpid; direct stopped; lock_drop; exit 130' INT
 	trap 'kill -TERM -$cpid 2>/dev/null; wait $cpid; stopgroups $cpid; direct stopped; lock_drop; exit 143' TERM HUP
@@ -486,20 +491,13 @@ fi
 # tests, same budgets, no contention from the check itself. Each runs in
 # every package of this run, in any module, that defines a test of that name
 # (the PKG column is for the reader).
-serialre="" userial=()
+userial=(); : >"$sd/serialmap"
 for i in "${!mdirs[@]}"; do userial[$i]=""; done
 if [ -n "$listed" ] && [ -f scripts/check.serial ]; then
-	serialre=$(LC_ALL=C awk '!/^#/ && NF >= 2 {print $2}' scripts/check.serial | LC_ALL=C sort -u | paste -sd'|' -)
-	nserial=0
-	if [ -n "$serialre" ]; then
-		for d in $(testfiles | xargs -0 grep -lE "^func ($serialre)\(" 2>/dev/null | xargs -n1 dirname 2>/dev/null | LC_ALL=C sort -u); do
-			j=$(modof "$d")
-			printf '%s\n' "${ulisted[$j]}" | grep -qxF "$(ipof "$j" "$d")" || continue
-			userial[$j]="${userial[$j]:+${userial[$j]} }$(relof "$j" "$d")"
-			nserial=$((nserial + 1))
-		done
-	fi
-	[ $nserial -gt 0 ] || serialre=""
+	pd="" pin=0; while IFS=$'\t' read -r d fn; do
+		[ "$d" = "$pd" ] || { pd=$d; j=$(modof "$d"); ip=$(ipof "$j" "$d"); pin=0; printf '%s\n' "${ulisted[$j]}" | grep -qxF "$ip" && { pin=1; userial[$j]="${userial[$j]:+${userial[$j]} }$(relof "$j" "$d")"; }; }
+		[ $pin = 1 ] && printf '%s\t%s\n' "$ip" "$fn" >>"$sd/serialmap"
+	done < <(testfiles | LC_ALL=C xargs -0 awk -v sf=scripts/check.serial 'BEGIN{while((getline l<sf)>0){sub(/\r$/,"",l);if(l!~/^[[:space:]]*#/&&split(l,a)>=2)s[a[2]]=1}} /^func /{fn=substr($0,6);if(index(fn,"(")==0)next;sub(/\(.*/,"",fn);if(fn in s){d=FILENAME;if(sub(/\/[^\/]*$/,"",d)==0)d=".";if(!seen[d,fn]++)print d"\t"fn}}' 2>/dev/null | LC_ALL=C sort -u)
 fi
 # Quarantine (scripts/check.quarantine, PKG TEST per line): a test that fails some of
 # the time when run ALONE on `editor`, so it stops landings that did not cause it. It is
@@ -526,21 +524,10 @@ if [ "$tier" = fast ] && [ "${CHECK_NOCACHE:-}" != 1 ] && [ -n "$listed" ] && [ 
 fi
 # nc (stdin: packages) prints the nocache ones; nc -v the others
 nc() { if [ -n "$ncip" ]; then grep ${1:-} -xF -- "$ncip"; elif [ "${1:-}" = -v ]; then cat; else cat >/dev/null; fi; }
-skipre=$serialre
-[ -n "$quarre" ] && skipre=${skipre:+$skipre|}$quarre
-skipf=()
-[ -n "$skipre" ] && skipf=(-skip "^($skipre)\$")
 qskip=()
 [ -n "$quarre" ] && qskip=(-skip "^($quarre)\$")
-# skipsof I: the -skip of module I's first phase (its serial tests run after only
-# when its packages were listed)
-skipsof() {
-	if [ -n "${ulisted[$1]}" ]; then
-		printf '%s\n' ${skipf[@]+"${skipf[@]}"}
-	else
-		printf '%s\n' ${qskip[@]+"${qskip[@]}"}
-	fi
-}
+serialof() { [ -s "$sd/serialmap" ] && [ $# -gt 0 ] || return 0; LC_ALL=C awk -F'\t' -v l=" $* " 'index(l, " " $1 " ") && !s[$2]++ { print $2 }' "$sd/serialmap" | LC_ALL=C sort | paste -sd'|' -; } # |-joined serial tests of import paths IP...
+skipfor() { local r; r=$(serialof "$@"); [ -n "$quarre" ] && r=${r:+$r|}$quarre; [ -n "$r" ] && printf '%s\n' -skip "^($r)\$"; } # -skip args for IP... (+ quarre)
 
 # The static checks of the whole fast tier, beside the tests: go vet in every
 # module, and gofmt over every Go file (front, 2026-11-26). A finding fails the
@@ -551,10 +538,11 @@ vets() {
 	local i
 	for i in "${!mdirs[@]}"; do
 		if anyfail; then notdone "go vet from ${mdirs[$i]} on"; : >"$sd/notdone-vet"; return; fi
-		if ! (cd "${mdirs[$i]}" && go vet ./...) >"$sd/vet-$i" 2>&1; then
-			(cd "${mdirs[$i]}" && GOFLAGS="${GOFLAGS//-trimpath/}" go vet ./...) >"$sd/vet-$i" 2>&1 || : # rerun first: fail-fast reads vetfailed
-			echo 1 >"$sd/vetfailed-$i"
-		fi
+		# One run, without -trimpath (2026-12-17): under -trimpath the cgo step's output comes from the shared Go cache, and
+		# its //line names the checkout that first made it; once that checkout was removed (land's guards tree, tidy), vet's
+		# cgocall said "can't parse raw cgo file" (three false reds). Untrimmed, the cgo output is keyed by this checkout's
+		# path. Measured: 12 s across the five modules at a new path, 0-1 s warm, as trimmed (doctalk-mach-scratch/vetcost).
+		(cd "${mdirs[$i]}" && GOFLAGS="${GOFLAGS//-trimpath/}" go vet ./...) >"$sd/vet-$i" 2>&1 || echo $? >"$sd/vetfailed-$i"
 	done
 }
 
@@ -572,7 +560,7 @@ rests() {
 }$(ipof "$i" "${shardpkgs[$k]}")"
 	done
 	skip=$(printf '%s\n' "$skip" "$(longof "$i")" | grep . || :) # check full: longpkgs run apart (chain)
-	if [ -z "$skip" ] && [ -z "$(printf '%s\n' "${ulisted[$i]}" | nc)" ]; then echo "${uargs[$i]}"; return; fi
+	if [ -z "$skip" ] && [ -z "${userial[$i]}" ] && [ -z "$(printf '%s\n' "${ulisted[$i]}" | nc)" ]; then echo "${uargs[$i]}"; return; fi
 	printf '%s\n' "${ulisted[$i]}" | grep -vxF "${skip:-//none}"
 }
 # shardvars K: the K-th sharded package's settings, into the caller's locals p j n ii rel and
@@ -590,7 +578,7 @@ shardvars() {
 	ii=$(printf %02d "$j")
 	n=k$(printf %02d "$1") # the shard index names its files: package names can collide (a/b, a_b)
 	rel=$(relof "$j" "$p")
-	sk=($(skipsof "$j"))
+	sk=($(skipfor "$(ipof "$j" "$p")"))
 	[ -n "$(ipof "$j" "$p" | nc)" ] && sk+=(-count=1)
 }
 # enq WEIGHT JOB: one job of the first phase onto the queue (see "The cap" below)
@@ -607,7 +595,7 @@ shard() {
 		enq 999999 "shard $1 whole"
 		return
 	fi
-	[ -z "$skipre" ] || names=$(printf '%s\n' "$names" | LC_ALL=C grep -vxE "$skipre" || true)
+	[ "${sk[0]:-}" != -skip ] || names=$(printf '%s\n' "$names" | LC_ALL=C grep -vE "${sk[1]}" || true)
 	[ -n "$names" ] || return
 	# longest first onto the lightest shard; a test with no weight weighs 1 s
 	# and is counted (unweighted-K), so a stale scripts/check.weights shows
@@ -645,20 +633,19 @@ chain() {
 		ii=$(printf %02d "$i")
 		if anyfail; then notdone "tests of ${mdirs[$i]}"; : >"$sd/notdone-$i"; continue; fi
 		if [ $verbatim = 1 ]; then
-			runin 0 "$sd/0-00-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${skipf[@]+"${skipf[@]}"} "${pkgs[@]}"
+			runin 0 "$sd/0-00-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${qskip[@]+"${qskip[@]}"} "${pkgs[@]}"
 			continue
 		fi
 		r=$(rests "$i")
-		sk=($(skipsof "$i"))
 		l=$(longof "$i") # check full: its own go test, with lflags, beside the rest
-		[ -z "$l" ] || { runin "$i" "$sd/0-$ii-rest-long" "${lflags[@]}" ${sk[@]+"${sk[@]}"} $l & lps="${lps:-} $!"; }
+		[ -z "$l" ] || { sk=($(skipfor $l)); runin "$i" "$sd/0-$ii-rest-long" "${lflags[@]}" ${sk[@]+"${sk[@]}"} $l & lps="${lps:-} $!"; }
 		[ -n "$r" ] || continue
 		# the nocache ones first, -count=1, in the same job: a chain stays one slot (the cap)
 		rn=$(printf '%s\n' "$r" | nc)
-		[ -n "$rn" ] && runin "$i" "$sd/0-$ii-rest-nocache" "${flags[@]}" -count=1 ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $rn
+		[ -n "$rn" ] && { sk=($(skipfor $rn)); runin "$i" "$sd/0-$ii-rest-nocache" "${flags[@]}" -count=1 ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $rn; }
 		r=$(printf '%s\n' "$r" | nc -v)
 		[ -n "$r" ] && anyfail && { notdone "the rest of the tests of ${mdirs[$i]}"; : >"$sd/notdone-$i"; continue; }
-		[ -n "$r" ] && runin "$i" "$sd/0-$ii-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $r
+		[ -n "$r" ] && { sk=($(skipfor $r)); runin "$i" "$sd/0-$ii-rest" "${flags[@]}" ${chainp[@]+"${chainp[@]}"} ${sk[@]+"${sk[@]}"} $r; }
 	done
 	[ -z "${lps:-}" ] || wait $lps
 }
@@ -833,21 +820,17 @@ tp2=$(date +%s)
 for i in "${!mdirs[@]}"; do
 	[ -n "${userial[$i]}" ] || continue
 	if anyfail; then notdone "serial tests of ${mdirs[$i]} (scripts/check.serial)"; : >"$sd/notdone-$i"; continue; fi
-	if [ "$tier" = full ]; then # one package a go test, with its own -timeout (lflags for longpkgs)
-		for d in ${userial[$i]}; do
-			ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"; sf=("${flags[@]}"); longof "$i" | grep -qxF "$ip" && sf=("${lflags[@]}")
-			runin "$i" "$sd/3-$(printf %02d "$i")-serial-$((n = ${n:-0} + 1))" "${sf[@]}" -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} "$d"
-		done
-		continue
-	fi
 	sn="" sc=""
 	for d in ${userial[$i]}; do # module-relative ("./x", "."): its import path directly, not through relof again
 		ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"
 		if [ -n "$(printf '%s\n' "$ip" | nc)" ]; then sn="$sn $d"; else sc="$sc $d"; fi
 	done
-	[ -n "$sn" ] && runin "$i" "$sd/3-$(printf %02d "$i")-serial-nocache" "${flags[@]}" -count=1 -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} $sn
-	[ -n "$sc" ] && anyfail && { notdone "the rest of the serial tests of ${mdirs[$i]} (scripts/check.serial)"; : >"$sd/notdone-$i"; continue; }
-	[ -n "$sc" ] && runin "$i" "$sd/3-$(printf %02d "$i")-serial" "${flags[@]}" -p 1 -run "^($serialre)\$" ${qskip[@]+"${qskip[@]}"} $sc
+	for d in $sn $sc; do # one package a go test, its own -run so another package's check.serial edit keeps its cache
+		anyfail && { notdone "the rest of the serial tests of ${mdirs[$i]} (scripts/check.serial)"; : >"$sd/notdone-$i"; break; }
+		ip=${mpaths[$i]}; [ "$d" = . ] || ip="$ip/${d#./}"; sf=("${flags[@]}")
+		if [ "$tier" = full ]; then longof "$i" | grep -qxF "$ip" && sf=("${lflags[@]}"); elif [ -n "$(printf '%s\n' "$ip" | nc)" ]; then sf+=(-count=1); fi
+		runin "$i" "$sd/3-$(printf %02d "$i")-serial-$(printf %03d "$((n = ${n:-0} + 1))")" "${sf[@]}" -p 1 -run "^($(serialof "$ip"))\$" ${qskip[@]+"${qskip[@]}"} "$d"
+	done
 done
 tp3=$(date +%s)
 cat "$sd"/[0-9]-* >"$out" 2>/dev/null
@@ -886,7 +869,7 @@ if [ $static = 1 ]; then
 				sub(/^\.\//, "", f); if (m != "." && f !~ /^\//) f = m "/" f
 				d = f; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."
 				print d "\tvet: " substr(f rest, 1, 200) }' "$sd/vet-$i")
-		[ -n "$v" ] || v="${mdirs[$i]}	vet failed: $(grep . "$sd/vet-$i" | tail -1 | cut -c1-160)"
+		[ -n "$v" ] || { v=$(grep "[^[:space:]]" "$sd/vet-$i" | tail -1 | cut -c1-160); v="${mdirs[$i]}	vet failed: ${v:-no output, exit $(cat "$sd/vetfailed-$i")}"; }
 		staticitems="${staticitems:+$staticitems
 }$v"
 	done

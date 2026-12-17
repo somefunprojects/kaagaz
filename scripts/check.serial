@@ -43,11 +43,6 @@ text/buffer TestZZDeadERestampLagUnderScroll
 text/zz_review2 TestKeystrokeCapturedByDrain
 ui TestR61LookInFlightIsUnconfirmedAndBlocksNothing
 ui TestLaneCostFindDragAndTypeOn200kLines
-# not a wall-clock test, and since flake-pair (2026-12-07) not load-sensitive either: its small
-# frames count only the measured goroutine's allocations (the heap profile at rate 1; the
-# process's count took in other goroutines' few hundred). Kept here for its run time (~17 s
-# alone, the profiling) beside ui shards that already run near their 10-minute limit.
-ui TestGrowthCommentsLanding
 ui TestMassiveDiffReviewPerfAndPromises
 ui TestSearchFiveHundredOpenFast
 ui TestTFWSMarkCostPerKeystroke
@@ -167,7 +162,6 @@ review/reviewdoc TestZZStoreBehindTheFileIsAlwaysAPrefix
 ui TestReviewPagesHundredPagesTimed
 cmd/kgz TestKgzReviewTextAllStreams
 ui TestHyd2ReviewPagesCancelAndCloseGoroutines
-ui TestReviewPagesMemoryPerPage
 ui TestZZGitListFixture
 review/diffcore TestDiffShapes
 embed TestZZNeonHandover2InFlightJobMutatesBufferDuringCloseDecision
@@ -195,7 +189,6 @@ lookup/serve TestZZWatchdogStallIsACrash
 ui TestZZHyd2R102NamesFrameMarkCost
 index/workspace TestZZHyd2GitTimeoutBackoff
 index/workspace TestZZRevSlowGitBacksOff
-ui TestZZNeonMarkFrameScansAllItemHeadsWhenReviewFocused
 ui TestR96HungFirstHoldsNothing
 embed TestReviewTextNoFileOpenMatchesWorkspace
 embed TestServeAnswersWithNoFileOpen
@@ -323,7 +316,6 @@ embed TestZZRtEarlyStaleAfterDefaultBranchMoves
 embed TestZZRtEarlyStaleMarksAfterCloseLastFileWithReviewOpen
 ui TestZZRT2OneShotAnswersOnTimeAfterCancel
 ui/reviewcomp TestZZInxPastCapInFramePanicDeadlocksMu
-ui TestZZRevInplaceWorkAllocsFlat
 ui TestZZB6IsBinarySnapUTF16IsFlat
 review/changeset TestZZR117BBytes2StallsAddUpPerStore
 review/changeset TestZZR117BBytesFifoInObjectStore
@@ -471,3 +463,33 @@ ui TestZZRevResultsChangedRerunDuringTruncateWaitSticks
 ui TestHitChangedWasReplacedLinesSayChanged
 ui TestHitChangedWasDeletedLinesSayChangedToo
 ui TestHitChangedWasFileGoneNeverSaysChanged
+ui TestZZConflictAwayKeysTabSaysItOnce
+ui TestZZConflictAwayEndsClearsNextFrame
+ui TestZZConflictAwayFirstOfTwoStable
+ui TestZZConflictAwayCost64
+ui TestZZConflictNamesFileHiddenSide
+ui TestZZConflictNamesFileVisibleSide
+ui TestZZConflictNamesFileTwoConflicts
+ui TestZZConflictNamesFileNarrow
+ui TestZZConflictNamesFileResultsChanged
+ui TestZZRevConflictNamesHiddenFileBehindOtherFile
+ui TestZZRevConflictNamesShownSameBaseAsHidden
+ui TestZZRevConflictNamesKeysTabOverConflictedFile
+ui TestZZRevConflictNamesSplitSameFileStripMismatch
+ui TestZZRevConflictNamesCarriedRefusalDoubleCountDropsName
+ui TestZZRevConflictNamesCarriedRefusalFormsCutsConflict
+ui TestZZRevConflictNamesUTF8Over400BytesChopsConflict
+ui TestZZRev3FileCarryHiddenSide
+ui TestZZRev3CNRefusalOrderClipsNameOffLeftEdge
+ui TestZZRev3CNSplitSameFileDifferentStripPerSide
+ui TestZZRev3CNHiddenSingleTabShortSplitPane
+ui TestZZRevConflictEmptyNoteBackgroundTabConflict
+ui TestZZConflictEmptyNoteNeverBare
+ui TestZZSizeAwayBackgroundTab
+ui TestZZRevConflictAwayWithLinkAndAgentStatus
+ui TestZZRevConflictAwayRefusalFormsDrawsPastLeftMargin
+ui TestZZRevConflictAwayHeldOnlyByResultsOrReview
+lookup/serve TestOpenInCrashWaitStartsNoMore
+lookup/serve TestOpenMissingGoplsOneStartPerWait
+lookup/serve TestZZOpenAfterCrashNeonOpenRacingMemoryStopStartsGopls
+lookup/serve TestZZOpenAfterCrashNeonOpenRacingStopNowStartsGopls

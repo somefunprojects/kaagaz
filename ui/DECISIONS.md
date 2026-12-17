@@ -3,6 +3,87 @@
 Written 2026-11-19 for ruling R18: the first end-to-end loop in one window. `ui/` imports no UI
 toolkit; it is a `port.Client` made of `view.Editor`s and draws its own chrome through `port`.
 
+## A file away in conflict or with a failed save: the key line names it (awayWarning; t3/conflict-away, front 2026-12-16)
+
+While an open document that is not on the screen has a disk conflict ("CONFLICT") or a failed
+save ("SAVE FAILED"), the key line says it with its name ("a.go: CONFLICT"), for as long as it
+lasts: `awayWarning` (ui/frame.go) walks the held documents (`w.tabs`) every frame, once, so a
+conflict that ends while away is gone in the next frame. One place covers the other file side, a
+background tab of a shown side, a hidden side's current tab (LayoutFile, or a collapsed split), a
+single-tab pane, the same base name in two folders, and a document held only by a results tab or
+the review (round 1, front 2026-12-16: it walked the sides' file tabs and missed those).
+
+- **Only his text** (round 2, front 2026-12-17: "a document with unsaved edits in conflict is his
+  text"). A document counts only while `CloseState().Unsaved()`: unsaved edits, or a failed save
+  (which has them), and not discarded. A clean document deleted on disk, one held only by a closed
+  review's buffers, and one he chose Discard all on say nothing
+  (`TestZZRev2ConflictAwayStaleOrReleased`). So a read-only outside (lib) file never warns: it has
+  no edits, and its refused save is "Read-only", not a failed save.
+
+- **On the screen** means a visible side's current tab is a file tab of that document: a file tab
+  with its own header, shown. A document shown only inside a results tab or the review, even on
+  the screen, has no header of its own that says it, so it is not on the screen and the key line
+  names it (`TestZZRevConflictAwayHeldOnlyByResultsOrReview`).
+- **Never the current file** (t3/conflict-away-2 round 1, front 2026-12-17): `w.cur`'s notes are always
+  its own, as before the piece, so the away word speaks only for ANOTHER file and never hides a
+  second warning of the current one (a hard-linked file's "SAVE FAILED · ctrl-alt-S: NOT crash-safe",
+  `TestZZRev1CA2HardlinkSaveFailedHidesNotCrashSafe`); the Keys tab over a file in conflict says it
+  in the Keys header, once.
+- **Which one.** One document only: the current tab of a hidden side first, then by path from the
+  workspace root (no sort, no allocation: the least of the walk). Stable: the same state names the
+  same document.
+- **Its name** is `tabName`: its tab's in the whole strip (`tabNames(w.strip())`, every side's file
+  tabs, each once), else (no file tab) its path from the workspace root as the headers say it:
+  `display.SafeLine(w.pathText(path))`, never the raw `w.tabs` key. Not the painted strip's (t3/
+  conflict-away-2, front 2026-12-17, a deletion): a side's strip tells apart only its own tabs, so
+  y/m.go hidden on one side and x/m.go shown on the other both said "m.go"
+  (`TestZZRevLandCASameNameAsShownFileOtherStrip`). The name may be longer than its tab's
+  ("y/m.go"), or shorter where one pane shows a file split onto both sides ("m.go" for a tab that
+  says "dir/sub/m.go"; `TestZZRevConflictNamesSplitSameFileStripMismatch` skipped by name). The
+  name goes first when room is short, and only whole: never past the margins, never costing another
+  word its room, never past labelIn's 400-byte cut. Names drop together (round 1, BIG 3): once one
+  word on the key line goes without its name, every later one does too, never "CONFLICT a.go: SAVE
+  WARNING" (`TestZZRev1CA2AwayNameDropsBeforeCurrentFileName`). Cost with 64
+  tabs: the whole strip's names, about 8 us and 83 allocations a frame while a warning is away
+  (measured as the old fallback, `TestZZConflictAwayCost64`, reported only), not cached;
+  nothing past the walk (about 2.5 us) while none is.
+- **Order on the key line.** The away warning goes before the agent's state and the link's status,
+  so neither cuts or drops it; before the current file's own carried warning where that file is
+  off the screen, its warning named ("c.go: CONFLICT a.go: SAVE WARNING"), but after a SHOWN file's
+  warning carried from its header, which has no name and would read as the away file's after it
+  ("CONFLICT c.go: CONFLICT"; t3/conflict-away-2, front 2026-12-17,
+  `TestZZConflictAway2ShownFileWarningBeforeAway`). An agent
+  QUESTION goes before it (round 2, front 2026-12-17), at every width and on every tab: its keys
+  act only while it fits, so the question is armed at exactly the widths it is without an away
+  warning (`TestZZConflictAwayQuestionArmedSameWidths`).
+- **paintHint's accounting** (one, for the refusal's form, the name's fit and the clip): an item's
+  words get `own = min(room, limit-x-Gap-Mark)`, where room is the cap's (words and the gaps
+  between them, 0.55 of the line unless a refusal fits whole) and `limit` has already moved past
+  every word, dot and gap drawn; `need` is the words after it with their dots and gaps. So nothing
+  is drawn past the left margin. "Fits whole" counts n words, n dots and n-1 gaps. The 0.55 cap
+  holds words only, as before: dots are counted against the margins, not the cap.
+- **The current file's own warning, as before the piece** (t3/conflict-away-2, front 2026-12-17).
+  Whatever `fileNotes` gives for it (SAVE WARNING, READ-ONLY, a conflict, DISCARDED SAVE...) is said
+  where editor said it at b4db43c9d: the file side's header (carried when it has no room), the Keys
+  header for the Keys tab over it (bare), the key line one pane at a time. On the key line, where the
+  file is not on the screen (a hidden file side, the Keys tab over it, no file side), it is named
+  as the away word is ("a.go: SAVE WARNING"); a file side on the screen carries it bare. With a
+  question waiting it keeps its place before the question, so the question is armed at b4db43c9d's widths
+  (`TestZZConflictAway2QuestionArmedAsBefore`).
+- **Limit (no cure, front 2026-12-17):** one pane, a clean file shown, a background tab's conflict:
+  at 160 to 246 px the key line drops the name and says a bare CONFLICT
+  (`TestZZRevLandCABareConflictUnderCleanShownFile`, skipped by name; KNOWN-LIMITS, the lead's).
+- **pollTab** says nothing for an empty MergeNote (it said a bare "a.go: "); the key line has it.
+- **A visible change with no conflict, intended.** A carried refusal with its own forms followed by
+  dotted words (the agent's question, the link's status) now takes the longest form that leaves
+  room for the words after it (`fitForm(max(room-need, 0))`): the words after it stay whole, where
+  editor gave the refusal its longest form and clipped them ("reconnecting since 14:…").
+  `TestZZConflictAwayRefusalShortFormNoConflict`.
+- **Limit (not changed): a shown file whose own header has no room** keeps editor's behaviour: the
+  file side's warning carried to the key line is held to the 0.55 cap and can be cut
+  ("CONFLI…"), and a shown side other than the file side carries nothing. Known limits has the
+  line; `TestZZRevConflictEmptyNoteNarrowHeader*` pin it (red).
+
 ## Hover on rest (B1: no paint; hoverpop.go, 2026-12-13)
 
 The pointer still on a name in a clean Go file tab asks gopls's hover once and keeps the text as
@@ -5117,3 +5198,21 @@ hash: no sign; a save does.
   poll), a second write landed before the first poll after the settle.
 - **Not seen**: a new file with new hits (no document held), the read-only copies past the
   `MaxFiles` cap.
+
+## Fake clock (testing/synctest) in tests
+
+`testing/synctest` is safe only in `ui` tests that start no subprocess and touch no review, git,
+gopls or `embed` rig (in-memory stores and synchronous `surface` frames only, e.g.
+`TestR75TheOutsideCountIsSeen` and `TestTheKeysAnswerOnlyThePaintedQuestion` for `view.settleCut`).
+Even there trap (c) stays reachable: every `ui` Workspace colours list cells through `view/syntax`
+(`ui/workspace.go:582`, `view/list.go:516`), so a GC mid-test can run a cleanup outside the bubble (not
+seen: both tests pass `-count=3` under `GOGC=1`; review of mach/synctest-three).
+No further `synctest` conversions are made without a new reason (front, 2026-12-17).
+
+Six traps block broader use:
+- **(a) `embed` rig no-op invalidates & 3 ms ticker:** `fakeHost.Invalidate`/`InvalidateAt` do nothing (`embed/fakes_test.go:102-103`) while `fakeSurface.loop` runs a `3 ms` ticker (`embed/fakes_test.go:125`), burning ~333 frames per fake second or hanging if removed.
+- **(b) `safego.SetUnowned` across bubbles:** global `live` map (`embed/fault.go:118-127`) wakes other editors via `sync.Cond.Signal` (`embed/events.go:207`), which fatally crashes across bubbles.
+- **(c) `runtime.AddCleanup` in `view/syntax`:** GC cleanups run outside any bubble (`view/syntax/syntax.go:231,484-505`) and panic when cancelling a bubbled context or stopping a bubbled retry timer.
+- **(d) Mutex held across `gopls` write:** `(Front).send` holds `f.mu.Lock` across `AddFolders`/`DidChangeWatchedFiles` (`lookup/front/query.go:180-219`), and mutex waits are not durably blocking so the fake clock never reaches `WriteStall` (`lookup/goplsclient/client.go:701`).
+- **(e) 2026 disk timestamps vs bubble year 2000:** `fromgit.go` compares real `lstat` mtime/ctime (2026) against bubble `time.Now()` (2000) in `writtenSince` (`review/changeset/fromgit.go:289,506,713`), marking every file changed during scan.
+- **(f) `git cat-file` child blocked in `cmd.Wait`:** `review/gitlist` keeps a long-lived `git cat-file --batch-command` whose goroutine blocks in `_ = cmd.Wait()` (`review/gitlist/blobs.go:155`), an OS syscall that permanently freezes the bubble's fake clock.

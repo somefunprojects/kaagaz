@@ -3,9 +3,9 @@
 # (scripts/check.serial), not per module:
 #   1. a module with one nocache serial package (a) and one cacheable serial package (b):
 #      a's serial go test gets -count=1 (and re-runs on a second check fast), while b's gets no
-#      -count=1 (and is answered from Go's test cache on a second check fast); both keep the same
-#      -run regex, flags, and -p 1;
-#   2. with no nocache package, a single serial go test covers both with no -count=1;
+#      -count=1 (and is answered from Go's test cache on a second check fast); each keeps its own
+#      per-package -run regex, flags, and -p 1;
+#   2. with no nocache package, both ./a and ./b run per-package with no -count=1;
 #   3. check full is unchanged (one go test per serial package, each with -count=1 and -p 1).
 # A stand-in go wrapper records every `go test` invocation's args and delegates to the real go.
 # No GOCACHE is set.
@@ -72,7 +72,7 @@ printf 'a TestSerialA\nb TestSerialB\n' >scripts/check.serial
 printf 'pkg a  reads unseen inputs\n' >scripts/check.nocache
 git add . && git commit -q -m base
 
-serial_calls() { grep ' -p 1 -run \^(TestSerialA|TestSerialB)\$' "$GOLOG" || :; }
+serial_calls() { grep ' -p 1 -run ' "$GOLOG" || :; }
 
 # 1. One nocache serial package (a) and one cacheable serial package (b): split into two go test runs.
 : >"$GOLOG"; : >"$RUNS"
@@ -85,8 +85,8 @@ b_line=$(printf '%s\n' "$sc" | grep ' \./b$' || :)
 [ -n "$a_line" ] && [ -n "$b_line" ] || fail "case 1: expected separate ./a and ./b serial calls:\n$sc"
 printf '%s\n' "$a_line" | grep -q ' -count=1 ' || fail "case 1: nocache pkg a missing -count=1: $a_line"
 printf '%s\n' "$b_line" | grep -q ' -count=' && fail "case 1: cacheable pkg b got -count: $b_line"
-printf '%s\n' "$a_line" | grep -q ' -short -timeout 10m -count=1 -p 1 -run \^(TestSerialA|TestSerialB)\$ \./a$' || fail "case 1: unexpected a args: $a_line"
-printf '%s\n' "$b_line" | grep -q ' -short -timeout 10m -p 1 -run \^(TestSerialA|TestSerialB)\$ \./b$' || fail "case 1: unexpected b args: $b_line"
+printf '%s\n' "$a_line" | grep -q ' -short -timeout 10m -count=1 -p 1 -run \^(TestSerialA)\$ \./a$' || fail "case 1: unexpected a args: $a_line"
+printf '%s\n' "$b_line" | grep -q ' -short -timeout 10m -p 1 -run \^(TestSerialB)\$ \./b$' || fail "case 1: unexpected b args: $b_line"
 [ "$(grep -c '^a$' "$RUNS")" = 1 ] && [ "$(grep -c '^b$' "$RUNS")" = 1 ] || fail "case 1: first run counts: $(cat "$RUNS")"
 
 # Second run: verify Go's test cache actually answers b while a re-runs uncached.
@@ -98,16 +98,17 @@ sc2=$(serial_calls)
 [ "$(grep -c '^a$' "$RUNS")" = 2 ] || fail "case 1b: nocache pkg a did not re-run: $(cat "$RUNS")"
 [ "$(grep -c '^b$' "$RUNS")" = 1 ] || fail "case 1b: cacheable pkg b was not answered from cache: $(cat "$RUNS")"
 
-# 2. No nocache package: one serial go test call covering both ./a and ./b, with no -count=1.
+# 2. No nocache package: one serial go test call per package, each with its own -run and no -count=1.
 : >scripts/check.nocache
 git commit -qam "no nocache"
 : >"$GOLOG"
 rc=0; out=$(scripts/check fast 2>&1) || rc=$?
 [ $rc -eq 0 ] || fail "case 2 (no nocache): exit $rc: $out"
 sc=$(serial_calls)
-[ "$(printf '%s\n' "$sc" | grep -c .)" = 1 ] || fail "case 2: want 1 serial go test call, got:\n$sc"
+[ "$(printf '%s\n' "$sc" | grep -c .)" = 2 ] || fail "case 2: want 2 per-pkg serial go test calls, got:\n$sc"
 printf '%s\n' "$sc" | grep -q ' -count=' && fail "case 2: got -count with no nocache pkg: $sc"
-printf '%s\n' "$sc" | grep -q ' -short -timeout 10m -p 1 -run \^(TestSerialA|TestSerialB)\$ \./a \./b$' || fail "case 2: unexpected args: $sc"
+printf '%s\n' "$sc" | grep -q ' -short -timeout 10m -p 1 -run \^(TestSerialA)\$ \./a$' || fail "case 2: unexpected a args: $sc"
+printf '%s\n' "$sc" | grep -q ' -short -timeout 10m -p 1 -run \^(TestSerialB)\$ \./b$' || fail "case 2: unexpected b args: $sc"
 
 # 3. Full tier unchanged: one go test per serial package, each with -count=1 and -p 1 (even with check.nocache populated).
 printf 'pkg a  reads unseen inputs\n' >scripts/check.nocache
@@ -117,7 +118,7 @@ rc=0; out=$(scripts/check full 2>&1) || rc=$?
 [ $rc -eq 0 ] || fail "case 3 (full): exit $rc: $out"
 sc=$(serial_calls)
 [ "$(printf '%s\n' "$sc" | grep -c .)" = 2 ] || fail "case 3 (full): want 2 serial go test calls, got:\n$sc"
-printf '%s\n' "$sc" | grep -q ' -count=1 -timeout 20m -p 1 -run \^(TestSerialA|TestSerialB)\$ \./a$' || fail "case 3 (full): unexpected a args:\n$sc"
-printf '%s\n' "$sc" | grep -q ' -count=1 -timeout 20m -p 1 -run \^(TestSerialA|TestSerialB)\$ \./b$' || fail "case 3 (full): unexpected b args:\n$sc"
+printf '%s\n' "$sc" | grep -q ' -count=1 -timeout 20m -p 1 -run \^(TestSerialA)\$ \./a$' || fail "case 3 (full): unexpected a args:\n$sc"
+printf '%s\n' "$sc" | grep -q ' -count=1 -timeout 20m -p 1 -run \^(TestSerialB)\$ \./b$' || fail "case 3 (full): unexpected b args:\n$sc"
 
 echo "ok: check_serial_cache_test"

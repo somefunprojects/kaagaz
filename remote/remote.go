@@ -148,7 +148,9 @@ type ClientOptions struct {
 	Clock Clock
 	// PeerClock overrides wire.Peer's clock for tests.
 	PeerClock wire.PeerClock
-	// OnState is called when LinkStatus changes (off internal locks).
+	// OnState is called when LinkStatus changes (off internal locks). Close
+	// may wait for it: it must not call Close, or wait for a goroutine that
+	// does. To close on a state, close from your own goroutine (go c.Close()).
 	OnState func(LinkStatus)
 	// OnMachineChanged is called if Workspace.Machine changes on reconnect.
 	OnMachineChanged func(oldMachine, newMachine string)
@@ -375,7 +377,8 @@ func (c *Client) statusLocked() LinkStatus {
 }
 
 // AddStateListener registers fn to be called whenever LinkStatus changes and
-// returns an unsubscribe function.
+// returns an unsubscribe function. Close may wait for fn: as with OnState, it
+// must not call Close or wait for a goroutine that does (use go c.Close()).
 func (c *Client) AddStateListener(fn func(LinkStatus)) func() {
 	defer safego.Catch("remote: Client.AddStateListener", c.caught(nil))
 	if fn == nil {

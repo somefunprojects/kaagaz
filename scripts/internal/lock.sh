@@ -63,6 +63,16 @@ lock_ticket_live() { # lock_ticket_live NAME: the pid after the last '.' is aliv
 }
 # lock_order: the queue's ticket names in turn order (byte order of the names).
 lock_order() { ls "$LOCK.q" 2>/dev/null | LC_ALL=C grep -E '^[012][0-9]{19}\.[0-9]+$' | LC_ALL=C sort; }
+# lock_priority_waiter: says which land waits in the queue, or which scripts/prequeue runs ($LOCK.preq/PID:
+# its start time, its branch); false for none. A long probe yields to both (front, 2026-12-16). A marker whose pid is gone, a zombie or reused is removed.
+lock_priority_waiter() {
+	local f p b
+	for f in $(lock_order); do p=${f##*.}; lock_ticket_live "$f" && ps -o command= -p "$p" 2>/dev/null | grep -Eq '^(([^ ]*/)?(ba)?sh )?([^ ]*/)?scripts/land( |$)' || continue # the program, not an argument
+		b=$(awk -F'\t' -v p="$p" -v s="$(LC_ALL=C TZ=UTC ps -o lstart= -p "$p" 2>/dev/null)" '$1 == p && $2 == s { print $3; exit }' "$(git rev-parse --git-common-dir 2>/dev/null)"/kaagaz-land-out/*.who 2>/dev/null); echo "a land of ${b:-pid $p} waits"; return 0; done
+	for f in "$LOCK.preq"/[0-9]*; do [ -f "$f" ] || continue; p=${f##*/}
+		kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z && [ "$(LC_ALL=C TZ=UTC ps -o lstart= -p "$p" 2>/dev/null)" = "$(sed -n 1p "$f" 2>/dev/null)" ] || { rm -f "$f"; continue; }; echo "a prequeue of $(sed -n 2p "$f") runs"; return 0; done
+	return 1
+}
 # lock_promote: our own class 1 or 2 ticket that arrived 3 h to a day ago (LOCK_PROMOTE seconds: a
 # test hook; the name's arrival), once no live ticket of its class under a day old is before it,
 # goes up one class, 2 to 1 and 1 to 0, at a fresh arrival, same pid (lock_queue C A: new name

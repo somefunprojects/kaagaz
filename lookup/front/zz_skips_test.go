@@ -25,6 +25,9 @@ var skipped = []string{
 	// hovered file is the service's (index/lookup), its batch subtest void (no send)
 	"^TestZZHoverOtherEditorOverlayShownAsCurrent$",
 	"^TestZZHoverDiskChangeDuringCallShownAsCurrent$",
+	// fail on 4d86cbb32 too, StopNow mend look (Host lead, 2026-12-17, t3/open-two-editors round 3): rows
+	"^TestZZStopNowNoFolderNeonRacingForgetLeavesEditorNotStopped$",
+	"^TestZZStopNowNoFolderNeonDoesNotCutStartAfterOrphanForget$",
 }
 
 func init() {

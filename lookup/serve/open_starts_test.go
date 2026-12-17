@@ -276,9 +276,10 @@ func TestOpenStartsGoplsAfterIdle(t *testing.T) {
 	}
 }
 
-// At any other status the open asks nothing: starting, loading (another
-// open's own slot, the first's warm held), stopped, failed; index-only
-// and off ask nothing either.
+// At these statuses the open asks nothing: starting, loading (another
+// open's own slot, the first's warm held), stopped by StopNow; index-only
+// and off ask nothing either. Failed, elsewhere and cap start as a click
+// does (open_after_crash_test.go).
 func TestOpenAsksNothingAtOtherStatus(t *testing.T) {
 	t.Run("starting", func(t *testing.T) {
 		r := openRig(t, front.ModeGopls, front.Options{}, "#!/bin/sh\nexec sleep 600\n") // never answers initialize
@@ -306,14 +307,6 @@ func TestOpenAsksNothingAtOtherStatus(t *testing.T) {
 		r.statusSeq(front.StatusStopped)
 		r.open(r.abs("b.go"))
 		r.quiet("an open after stop now", 1)
-	})
-	t.Run("failed", func(t *testing.T) {
-		r := openRig(t, front.ModeGopls, front.Options{}, "#!/bin/sh\nexit 1\n")
-		r.open(r.abs("a.go"))
-		r.statusSeq(front.StatusFailed)
-		r.warmEnded()
-		r.open(r.abs("b.go"))
-		r.quiet("an open after a failed start", 1)
 	})
 	for name, m := range map[string]front.Mode{"index": front.ModeIndex, "off": front.ModeOff} {
 		t.Run("mode "+name, func(t *testing.T) {

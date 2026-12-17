@@ -32,6 +32,8 @@ type Counter struct {
 	Quiet bool
 	Warn  bool // its words are kept before the name is (a conflict, a failed save)
 	Yield bool // folds before the name's nearest crumb goes (R71a)
+	// Name, on the key line only: whose it is (a file not on the screen), said before Text while there is room
+	Name string
 }
 
 // HeaderSpec is what one header says.

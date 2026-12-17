@@ -380,3 +380,9 @@ process. It talks to gopls only through `lookup/goplsclient`.
   never blocking the query) and only if its handle still feeds then (ModeGopls, not released). A CAS
   that fails (a later load replaced it) tells no one; the later sweep will. The status is not the tell:
   gopls's first answer marks ready before the sweep. A load never swept tells nothing.
+- **Two StopNow-without-folder review tests skipped** (Host lead 2026-12-17, t3/open-two-editors
+  round 3, Gemini Neon 21911e567; both fail on 4d86cbb32, without the mend, too; KNOWN-LIMITS rows):
+  TestZZStopNowNoFolderNeonRacingForgetLeavesEditorNotStopped ([rare] a forget between StopNow's
+  folder read and stopRepo's clone of r.folders: no editor hears "stopped", the "gopls after a
+  stop" family) and TestZZStopNowNoFolderNeonDoesNotCutStartAfterOrphanForget (forget drops an
+  orphan folder while r.up runs; a StopNow then finds no folder and does not cut the start).

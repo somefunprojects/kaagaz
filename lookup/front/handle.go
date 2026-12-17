@@ -242,6 +242,20 @@ func (h *Handle) ModeStopped() bool {
 	return h.modeStop
 }
 
+// Holds: a live gopls holds h's worktree, or a start is under way with a
+// question of the worktree waiting and an editor in gopls mode using it (it
+// loads it): an open has nothing to start. It takes repo.mu: never on the UI goroutine.
+func (h *Handle) Holds() (held bool) {
+	defer safego.Catch("lookup/front: Handle.Holds", h.caught(nil))
+	var f *folder
+	used := false
+	withLock(&h.fr.mu, func() { f = h.fr.folders[h.root]; used = f != nil && f.users > 0 })
+	if f != nil {
+		withLock(&f.r.mu, func() { held = f.r.up != nil && f.inflight > 0 && used || f.r.cl != nil && f.in && !f.r.cl.Exited() })
+	}
+	return held
+}
+
 // gate refuses a question of h begun at stop generation gen once the mode
 // keeps gopls off, the handle is released, or StopNow came since.
 func (h *Handle) gate(gen uint64) error {
@@ -264,7 +278,11 @@ func (h *Handle) StopNow() {
 	defer safego.Catch("lookup/front: Handle.StopNow", h.caught(nil))
 	withLock(&h.mu, func() { h.stopGen, h.modeStop = h.stopGen+1, false })
 	var f *folder
-	withLock(&h.fr.mu, func() { f = h.fr.folders[h.root] })
+	withLock(&h.fr.mu, func() {
+		if f = h.fr.folders[h.root]; f == nil { // no record (forgotten after an empty start): its editors still hear the stop
+			h.fr.setStatusLocked(&folder{root: h.root}, StatusStopped)
+		}
+	})
 	if f != nil {
 		h.fr.stopRepo(f.r, nil, StatusStopped, nil)
 	}

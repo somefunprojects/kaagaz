@@ -1787,13 +1787,20 @@ func (w *Workspace) paintHeaders(c port.Canvas) {
 		hasLink = true
 	}
 
-	carriedMsg, handledAgent := false, false
+	carriedMsg, handledAgent, away := false, false, w.awayWarning()
+	var awayAfter []view.Counter // a question goes before a file away (its keys act only while it fits), the agent's state after
+	if away.Text != "" && strings.HasPrefix(agent.Text, asksHead) {
+		away, awayAfter = view.Counter{}, []view.Counter{away}
+	}
 	carryFileCounters := func(fl view.HeaderLayout, r port.Rect, ni, linkIdx int, nk view.Counter, warn bool) {
 		handledAgent = true
 		// what the header has no room to say in words (or no header at all:
 		// one pane at a time) the key line says (paintHint): a warning and the
 		// agent's state are never hidden
 		for i, k := range []view.Counter{nk, agent} {
+			if away.Text != "" && (i == 0) == (nk.Name != "") { // a file away: before the agent and the link; before the file's own words only where they are named (off the screen), after a shown file's bare ones
+				w.lay.carry = append(w.lay.carry, away)
+			}
 			shown := slices.ContainsFunc(fl.Counters, func(p view.Placed) bool { return p.Of == ni+i })
 			if !shown && (i == 1 || warn) {
 				w.lay.carry = append(w.lay.carry, k)
@@ -1801,6 +1808,7 @@ func (w *Workspace) paintHeaders(c port.Canvas) {
 				w.sawQuestion(k.Text, w.width(k.Text), r.Dy())
 			}
 		}
+		w.lay.carry = append(w.lay.carry, awayAfter...)
 		if hasLink && !slices.ContainsFunc(fl.Counters, func(p view.Placed) bool { return p.Of == linkIdx }) {
 			w.lay.carry = append(w.lay.carry, linkK)
 		}
@@ -1879,6 +1887,9 @@ func (w *Workspace) paintHeaders(c port.Canvas) {
 				carriedMsg = true
 			}
 			if p == fs {
+				if warn && !visible(w.lay.body[p]) {
+					nk.Name = w.tabName(t) // not on the screen: named, as the away word
+				}
 				carryFileCounters(fl, r, ni, linkIdx, nk, warn)
 			}
 		case kindKeys:
@@ -1901,6 +1912,9 @@ func (w *Workspace) paintHeaders(c port.Canvas) {
 				if p == msgSide {
 					carryMsg(fl)
 					carriedMsg = true
+				}
+				if warn {
+					nk.Name = w.tabName(w.cur) // bare in the header; the key line names it (not on the screen)
 				}
 				carryFileCounters(fl, r, ni, linkIdx, nk, warn)
 			} else {
@@ -1961,16 +1975,61 @@ func (w *Workspace) paintHeaders(c port.Canvas) {
 		carryMsg(view.HeaderLayout{})
 	}
 	if !handledAgent {
+		if away.Text != "" {
+			w.lay.carry = append(w.lay.carry, away)
+		}
 		if w.cur != nil {
 			if nk, warn := fileNotes(w.cur.ed); warn {
+				nk.Name = w.tabName(w.cur) // not on the screen: named, as the away word
 				w.lay.carry = append(w.lay.carry, nk)
 			}
 		}
-		w.lay.carry = append(w.lay.carry, agent)
+		w.lay.carry = append(append(w.lay.carry, agent), awayAfter...)
 		if hasLink {
 			w.lay.carry = append(w.lay.carry, linkK)
 		}
 	}
+}
+
+// awayWarning is the key line's word for his text (unsaved edits, not discarded) in conflict or whose save failed, not on the
+// screen (no visible side's current tab is a file tab of it; one only in results or the review is not):
+// a hidden side's current tab first, then by path; named by tabName. Never the current file (w.cur): its own
+// notes say it, as before the piece. Zero when there is none.
+func (w *Workspace) awayWarning() view.Counter {
+	var k view.Counter
+	var atCur *vtab // a side's current tab of k's document
+	for path, t := range w.tabs {
+		cur, shown := (*vtab)(nil), false
+		for q := range w.sides {
+			if u := w.sides[q].cur; u != nil && u.kind == kindFile && u.file == t {
+				cur, shown = u, shown || visible(w.lay.body[q])
+			}
+		}
+		word := ""
+		switch st, _ := t.doc.Status(); {
+		case st == view.SaveFailed:
+			word = "SAVE FAILED"
+		case st == view.SaveDiskChanged && t.doc.DiskConflict():
+			word = "CONFLICT"
+		}
+		if word == "" || shown || t == w.cur || !t.doc.CloseState().Unsaved() || k.Text != "" && (atCur != nil && cur == nil || (atCur == nil) == (cur == nil) && path > k.Name) {
+			continue
+		}
+		k, atCur = view.Counter{Text: word, Name: path, Dot: w.th.NeedsYou, Warn: true}, cur
+	}
+	if k.Text != "" {
+		k.Name = w.tabName(w.tabs[k.Name])
+	}
+	return k
+}
+
+// tabName is t's name in the whole strip (every side's file tabs, each once: a strip of one side
+// tells apart only its own), else, in no file tab, its path as the headers say it.
+func (w *Workspace) tabName(t *tab) string {
+	if ts := w.strip(); slices.Contains(ts, t) {
+		return tabNames(ts)[slices.Index(ts, t)]
+	}
+	return display.SafeLine(w.pathText(t.path))
 }
 
 // counter is a header's counter for words said in a colour: a dot of it
@@ -2462,18 +2521,26 @@ func (w *Workspace) paintHint(c port.Canvas) {
 		refusal = refusal || k.Quiet // the passing one that is carried (carryMsg)
 		dotted = append(dotted, k)
 	}
-	if refusal && need <= limit-x {
+	if refusal && need-sp.HeaderGap <= limit-x { // n words, n dots, n-1 gaps
 		room = limit - x // all whole: the keys give way
 	}
+	unnamed := false // one word's name dropped: every later one's too, never a bare word beside a named one
 	for _, k := range dotted {
+		// one accounting: own, k's words' room: the cap's (words, gaps), held to the margins less the dots drawn and its own; need, the words after k with theirs
+		need -= w.width(k.Text) + sp.HeaderGap + sp.Gap + sp.Mark
+		own := min(room, limit-x-sp.Gap-sp.Mark)
 		if k.Quiet && w.forms() != nil && slices.Contains(w.forms(), k.Text) {
-			if k.Text = w.fitForm(room); k.Text == w.lay.carried {
+			if k.Text = w.fitForm(max(own-need, 0)); k.Text == w.lay.carried { // the words after it keep their room
 				continue // the header says it already
 			}
-		} else if i := strings.LastIndex(k.Text, ", "); i >= 0 && k.Quiet && w.width(k.Text) > room {
+		} else if i := strings.LastIndex(k.Text, ", "); i >= 0 && k.Quiet && w.width(k.Text) > own {
 			k.Text = k.Text[i+2:] // no room for both: the count outside, before it is clipped
+		} else if named := k.Name + ": " + k.Text; k.Name != "" && !unnamed && need+w.width(named) <= own && len(named) <= 400 {
+			k.Text = named // whose it is: the first to go, only whole and never costing a word its room or labelIn's 400-byte cut
+		} else {
+			unnamed = unnamed || k.Name != ""
 		}
-		tw := min(w.width(k.Text), room)
+		tw := min(w.width(k.Text), own)
 		if tw <= 0 {
 			break
 		}

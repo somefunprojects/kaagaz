@@ -234,6 +234,20 @@ func startInitialized(
 // PID returns the OS process ID of the running gopls child, or 0 for in-memory transports.
 func (c *Client) PID() int { return c.pid }
 
+// Exited: the client can no longer reach gopls: it failed (a pipe broke, or
+// the process ended; the process may outlive a broken pipe), or the process
+// has ended and been reaped.
+func (c *Client) Exited() bool {
+	select {
+	case <-c.done:
+		return true
+	case <-c.procDone: // nil for in-memory transports: never
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) initialize(ctx context.Context, folders []lspWorkspaceFolder) error {
 	var rootURI any
 	if len(folders) > 0 {

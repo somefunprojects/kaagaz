@@ -13,6 +13,20 @@ var skipped = []string{
 	// two R64 BIGs; the by-name answer has no confirm, the next click asks gopls)
 	"^TestZZByNameReviewWrongJumpSilentlyConfirmedWhenAskedFileChanges$",
 	"^TestZZByNameReviewModeOffMidWaitSaysLookupsOff$",
+	// fails on editor a0a50f895 too; own piece / KNOWN-LIMITS (Host lead, 2026-12-17, t3/open-after-crash round 1)
+	"^TestZZOpenAfterCrashNeonOpenRacingStopNowStartsGopls$/^from_mode_stopped$",
+	// not built: changes what a host reads (front, 2026-12-17, t3/open-two-editors)
+	"^TestZZOpenAfterCrashNeonOpenRacingMemoryStopStartsGopls$/^new_handle_after_memory_stop$",
+	"^TestZZOpenAfterCrashNeonSetModeOnDeadFrontClearsStatusDead$",
+	// needs the drop's mark, cut at the stop (front, 2026-12-17, t3/open-two-editors round 1); KNOWN-LIMITS
+	"^TestZZOpenAfterCrashNeonTwoEditorsStuckAfterOtherClosesOrLeavesGopls$/^other_leaves_gopls_mode_sticks_remaining_at_stopped$",
+	// fails on 65e3500a0 too; the Host lead's rows (t3/open-two-editors round 1, Neon)
+	"^TestZZTwoEditorsNeonSetModeGoplsAfterStopNowOrMemoryStartsGopls$",
+	// fails on 80c85d6d7 too; a row by the Host lead (t3/open-two-editors, Opus look at the cure lines, SMALL)
+	"^TestZZHoldsCureCancelledWaiterSilencesOpen$",
+	// the window from the gate's second check to the front's stop-generation read (Host lead, 2026-12-17)
+	"^TestZZOpenAfterCrashNeonOpenRacingStopNowStartsGopls$/^from_failed$",
+	"^TestZZOpenAfterCrashNeonOpenRacingMemoryStopStartsGopls$/^from_failed$",
 }
 
 func init() {

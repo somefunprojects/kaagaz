@@ -942,7 +942,7 @@ func (w *Workspace) pollTab(t *tab) {
 	}
 	if note != t.lastNote {
 		t.lastNote = note
-		if t.doc.DiskConflict() {
+		if note != "" && t.doc.DiskConflict() { // "" says nothing: the key line names the conflict (awayWarning), never a bare "a.go: "
 			w.say("%s: %s", shortPath(t.path), note)
 		}
 	}

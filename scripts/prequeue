@@ -8,6 +8,7 @@ n=$(git rev-list --count HEAD..editor); [ "$n" = 0 ] || echo "prequeue: WARNING:
 [ -z "$(git rev-list --merges editor..HEAD)" ] || echo "prequeue: WARNING: merge commits on the branch: land's rebase replays its commits without them; results may differ from the land's"
 run() { local name=$1 out; shift; if out=$("$@" 2>&1); then echo "prequeue: $name ok"; else echo "prequeue: $name FAIL"; [ -z "$out" ] || printf '%s\n' "$out"; rc=1; fi; }
 chktree() { local s; s=$(git status --porcelain --untracked-files=normal 2>&1) && [ -z "$s" ] || { printf '%s\n' "$s" "untracked or uncommitted changes; commit or remove these first; land checks the commit"; return 1; }; }
+pq=${KAAGAZ_CHECK_LOCK:-/tmp/kaagaz-check.lock}.preq; mkdir -p "$pq" 2>/dev/null && { LC_ALL=C TZ=UTC ps -o lstart= -p $$; git symbolic-ref --short -q HEAD || git rev-parse --short HEAD; } >"$pq/.new.$$" 2>/dev/null && mv -f "$pq/.new.$$" "$pq/$$"; trap 'rm -f "$pq/$$" "$pq/.new.$$"' EXIT # long probes yield to it (lock.sh)
 run tree chktree
 eval "$(git show editor:scripts/land 2>/dev/null | sed -n '/^notesonly()/,/^}/p')" # editor's land's notes-only test, one source (front 2026-12-14: notes branches waited up to 54 min on guards)
 nb() { local c; declare -F notesonly >/dev/null && [ -n "$(git rev-list --no-merges editor..HEAD)" ] || return 1; for c in $(git rev-list --no-merges editor..HEAD); do notesonly "$c^" "$c" || return 1; done; } # each commit land's rebase replays

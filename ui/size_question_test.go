@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/somefunprojects/kaagaz/agentport"
@@ -34,6 +35,9 @@ func sizeConflict(t *testing.T, w *Workspace, m *memStore, r *sizeRig) {
 	(*textRouter)(w).ReplaceText(0, 3, "mine")
 	m.set(memRoot+"/a.go", "\x7fELF\x00\x01\x02\xff\xfe\x00rest\n")
 	w.CheckDisk("a.go")
+	synctest.Wait()
+	time.Sleep(2100 * time.Millisecond)
+	synctest.Wait()
 	for end := time.Now().Add(10 * time.Second); !w.cur.doc.DiskConflict(); {
 		if time.Now().After(end) {
 			t.Fatal("premise: no conflict")
@@ -124,69 +128,71 @@ func TestTheKeysAnswerOnlyThePaintedQuestion(t *testing.T) {
 						for _, key := range []rune("YN") {
 							t.Run(fmt.Sprintf("%v_%v_%c", size, width, key), func(t *testing.T) {
 								t.Parallel()
-								w, m, _ := newMemWorkspace(t, map[string]string{"a.go": "package a\n\nfunc A() {}\n"}, "a.go", func(cfg *Config) {
-									cfg.Layout, cfg.Port = c.layout, sizeAnswers{cfg.Port}
-									cfg.Font.Size, cfg.Font.Family = size, "Go Mono"
-								})
-								r := newSizeRig(t, w)
-								r.scale = 1
-								r.size = port.Point{X: width, Y: 800}
-								if c.height > 0 {
-									r.size.Y = c.height
-								}
-								r.frame()
-								w.ag.sid = "s1"
-								w.agentEvent(revSession(agentport.StateRequiresAction))
-								if c.setup != nil {
-									c.setup(t, w, m, r)
-								}
-								for i, title := range c.titles {
-									w.agentEvent(revQuestion(fmt.Sprint("q", i), title))
-								}
-								r.frame()
-								r.frame()
-								seen := questionPainted(r)
-								// the key line offers the keys only for what they would answer
-								offered := slices.ContainsFunc(w.Hints(), func(h string) bool { return strings.HasSuffix(h, "allow once") })
-								if offered != seen {
-									t.Fatalf("the question painted %v, \"allow once\" offered %v: %q", seen, offered, w.Hints())
-								}
-								if !seen && slices.ContainsFunc(r.runs, func(x sizeRun) bool { return x.text == "allow once" }) {
-									t.Fatal("\"allow once\" is painted for a question the keys would refuse")
-								}
-								w.ag.mu.Lock()
-								was := slices.Clone(w.ag.questions)
-								w.ag.mu.Unlock()
-								if c.before != nil {
-									c.before(r)
-								}
-								w.ag.mu.Lock()
-								all := slices.Clone(w.ag.questions)
-								w.ag.mu.Unlock()
-								spec := map[rune]string{'Y': "ctrl-alt-Y", 'N': "ctrl-alt-shift-N"}[key] // allow, deny
-								r.driver().Press(spec)
-								w.ag.mu.Lock()
-								var answered []*pendingQ
-								for _, q := range all {
-									if q.busy || !slices.Contains(w.ag.questions, q) {
-										answered = append(answered, q)
+								synctest.Test(t, func(t *testing.T) {
+									w, m, _ := newMemWorkspace(t, map[string]string{"a.go": "package a\n\nfunc A() {}\n"}, "a.go", func(cfg *Config) {
+										cfg.Layout, cfg.Port = c.layout, sizeAnswers{cfg.Port}
+										cfg.Font.Size, cfg.Font.Family = size, "Go Mono"
+									})
+									r := newSizeRig(t, w)
+									r.scale = 1
+									r.size = port.Point{X: width, Y: 800}
+									if c.height > 0 {
+										r.size.Y = c.height
 									}
-								}
-								w.ag.mu.Unlock()
-								at := fmt.Sprintf("at %v in %v, %s", size, width, spec)
-								switch {
-								case len(answered) > 1:
-									t.Errorf("%s: %d questions answered by one key", at, len(answered))
-								case len(answered) == 1 && (!seen || c.late):
-									t.Errorf("%s: answered %q, not painted in the latest frame", at, answered[0].q.Title)
-								case len(answered) == 1 && answered[0] != was[0]:
-									t.Errorf("%s: answered %q, the painted one was %q", at, answered[0].q.Title, was[0].q.Title)
-								case len(answered) == 0 && seen && !c.late:
-									t.Errorf("%s: the question is on the screen and the key does nothing: %q", at, w.Message())
-								}
-								if len(answered) == 1 {
-									yes.Add(1)
-								}
+									r.frame()
+									w.ag.sid = "s1"
+									w.agentEvent(revSession(agentport.StateRequiresAction))
+									if c.setup != nil {
+										c.setup(t, w, m, r)
+									}
+									for i, title := range c.titles {
+										w.agentEvent(revQuestion(fmt.Sprint("q", i), title))
+									}
+									r.frame()
+									r.frame()
+									seen := questionPainted(r)
+									// the key line offers the keys only for what they would answer
+									offered := slices.ContainsFunc(w.Hints(), func(h string) bool { return strings.HasSuffix(h, "allow once") })
+									if offered != seen {
+										t.Fatalf("the question painted %v, \"allow once\" offered %v: %q", seen, offered, w.Hints())
+									}
+									if !seen && slices.ContainsFunc(r.runs, func(x sizeRun) bool { return x.text == "allow once" }) {
+										t.Fatal("\"allow once\" is painted for a question the keys would refuse")
+									}
+									w.ag.mu.Lock()
+									was := slices.Clone(w.ag.questions)
+									w.ag.mu.Unlock()
+									if c.before != nil {
+										c.before(r)
+									}
+									w.ag.mu.Lock()
+									all := slices.Clone(w.ag.questions)
+									w.ag.mu.Unlock()
+									spec := map[rune]string{'Y': "ctrl-alt-Y", 'N': "ctrl-alt-shift-N"}[key] // allow, deny
+									r.driver().Press(spec)
+									w.ag.mu.Lock()
+									var answered []*pendingQ
+									for _, q := range all {
+										if q.busy || !slices.Contains(w.ag.questions, q) {
+											answered = append(answered, q)
+										}
+									}
+									w.ag.mu.Unlock()
+									at := fmt.Sprintf("at %v in %v, %s", size, width, spec)
+									switch {
+									case len(answered) > 1:
+										t.Errorf("%s: %d questions answered by one key", at, len(answered))
+									case len(answered) == 1 && (!seen || c.late):
+										t.Errorf("%s: answered %q, not painted in the latest frame", at, answered[0].q.Title)
+									case len(answered) == 1 && answered[0] != was[0]:
+										t.Errorf("%s: answered %q, the painted one was %q", at, answered[0].q.Title, was[0].q.Title)
+									case len(answered) == 0 && seen && !c.late:
+										t.Errorf("%s: the question is on the screen and the key does nothing: %q", at, w.Message())
+									}
+									if len(answered) == 1 {
+										yes.Add(1)
+									}
+								})
 							})
 						}
 					}

@@ -683,6 +683,11 @@ func (fr *Front) stopRepo(r *repo, cl *goplsclient.Client, why Status, cond func
 				r.stopWhy = why
 				r.startCancel()
 			}
+			var folders []*folder
+			withLock(&fr.mu, func() { folders = slices.Clone(r.folders) }) // as tell: r.folders is Front.mu's
+			for _, f := range folders {                                    // every editor of r hears it, loaded or not, running or not
+				fr.setStatus(f, why)
+			}
 		}
 		if r.cl == nil || cl != nil && r.cl != cl || cond != nil && !cond() {
 			return

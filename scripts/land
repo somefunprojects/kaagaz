@@ -39,8 +39,8 @@
 # Commits made directly on `editor` outside this script (the front's notes) are picked up: if
 # `editor` moved while the check ran, the rebase and the check run again (at most three tries; a
 # second check mostly hits Go's test cache).
-# On success it appends "<branch> <landed tip sha>" to kaagaz-landed in the shared git dir (the
-# record scripts/tidy --clean needs before it removes a worktree), runs `scripts/tidy --trim-cache
+# On success it appends "<branch> <landed tip sha>" to kaagaz-landed in the shared git dir (a
+# record of landings; tidy no longer needs it, front 2026-12-17), runs `scripts/tidy --trim-cache
 # --held` (Go cache cap: oldest entries only, never anything from the last 2 h, one line printed)
 # while it still holds the lock, then gives the lock away.
 # That is housekeeping: a failure of it prints a warning and never changes land's exit status.
@@ -284,7 +284,7 @@ if [ -n "$rec" ]; then
 fi
 # One line per failed check or rebase conflict, in a log beside the landed record in the shared
 # git dir (durable, machine-wide for this repo, not in the work tree; $TMPDIR is cleaned by macOS): scripts/scorecard counts failing tests from it. Tab-separated: ISO time, kind
-# (check | notes: the short check failed | conflict | nextrows | testedits), branch, editor tip, 1-min load average, failing tests as "pkg:Test"
+# (check | notes: the short check failed | conflict | nextrows | testedits | guards), branch, editor tip, 1-min load average, failing tests as "pkg:Test"
 # comma-joined ("-" when none), taken from the check's "what failed" block and any
 # "scans: NAME FAIL" line. One append of one line; a failure to write only warns.
 faillog="${KAAGAZ_LAND_LOG:-$common/kaagaz-land-failures.log}"
@@ -338,7 +338,7 @@ sightings() { local cut n t own fl; cut=$(date -v-7d +%Y-%m-%dT%H:%M:%S 2>/dev/n
 	done; }
 # One line per land run, failed or not, in kaagaz-land-runs.log beside the failure log, so the
 # land rate and wall time are counted rather than guessed (machinery lead, 2026-12-07).
-# Tab-separated: start (ISO), end (ISO), branch, outcome (landed | check | notes | conflict | nextrows |
+# Tab-separated: start (ISO), end (ISO), branch, outcome (landed | check | notes | conflict | nextrows | guards |
 # moved | stopped), seconds waiting for the lock, seconds from the lock to the end, check tries run.
 # "moved": the branch moved during the land, so it did not land. "stopped" is any other exit (a
 # commit that failed, editor moving three times, the main checkout off editor, a signal).
@@ -551,6 +551,7 @@ wt_warn() {
 	[ -z "$line" ] || printf '%s\n' "$line" >&2
 }
 wt_warn
+[ ! -f "$top/scripts/internal/fullwarn.sh" ] || ( . "$top/scripts/internal/fullwarn.sh"; dailywarn_line ) >&2 2>/dev/null || :
 # The lock is taken in queue order (scripts/internal/lock.sh), by class, then arrival, and never
 # during a check: 0, a branch the front marked first (a line of notes/LAND-FIRST as editor has it,
 # so no branch marks itself; read again at each look while it waits; the landing's commit removes
@@ -559,7 +560,8 @@ wt_warn
 # A waiter stopped by INT, TERM or HUP removes its ticket (the EXIT trap). LAND_LOCK_POLL: seconds
 # between looks (a test hook).
 klass=2
-mb=$(git merge-base editor "refs/heads/$branch" 2>/dev/null) && notesonly "$mb" "refs/heads/$branch" && klass=1
+nb=""
+mb=$(git merge-base editor "refs/heads/$branch" 2>/dev/null) && notesonly "$mb" "refs/heads/$branch" && klass=1 nb=1
 # LAND-FIRST's names: one branch per line; CRs, blanks around a name, blank lines and # lines ignored.
 lf_names() { tr -d '\r' | awk '{ sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") } $0 != "" && !/^#/'; }
 marked() { git show editor:notes/LAND-FIRST 2>/dev/null | lf_names | grep -qxF -- "$branch"; } # editor's copy, never the branch's
@@ -619,6 +621,15 @@ if mv "$relrec" "$reland/.t$$" 2>/dev/null; then
 	[ "$rb" = "$branch" ] && [[ $ra =~ ^[0-9]{19}$ && $rt =~ ^[0-9]+$ ]] && [ $((rn - rt)) -le 1800 ] && [ $rt -le $rn ] && [ ${ra:0:10} -le $rn ] && [ "$rk$klass" != 21 ] &&
 		LOCK_ARRIVAL=$ra kept="; kept arrival from $(date -r "${ra:0:10}" +%Y-%m-%dT%H:%M:%S%z)"
 fi
+# Before the ticket (front, 2026-12-16: a 2 s guard red held the lock 44 min): the branch rebased onto editor in a throwaway
+# worktree passes scripts/guards, or land does not queue. Notes-only skips it; a guard broken only by editor's later moves is the shards'.
+# guards runs in the foreground, with no limit of its own (known limit, notes/KNOWN-LIMITS.md): a TERM or --withdraw waits for it.
+if [ -z "$nb" ] && git cat-file -e "refs/heads/$branch:scripts/guards" 2>/dev/null && e=$(git rev-parse -q --verify editor) && trial_dir=$(mktemp -d "${TMPDIR:-/tmp}/kaagaz-land-trial.XXXXXX") &&
+	git -c core.hooksPath=/dev/null worktree add -q --detach "$trial_dir/w" "refs/heads/$branch" >/dev/null 2>&1 && git -C "$trial_dir/w" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c rerere.enabled=false -c merge.kaagaz-landruns.driver=true -c merge.kaagaz-landfirst.driver="$KAAGAZ_LF_DRIVER" rebase -q --no-update-refs "$e" >/dev/null 2>&1 &&
+	[ -x "$trial_dir/w/scripts/guards" ] && ! out=$(cd "$trial_dir/w" && scripts/guards 2>&1 </dev/null); then
+	printf '%s\n' "$out" >&2; trial_clean; echo "land: scripts/guards fails on $branch rebased onto editor; not queued, editor untouched" >&2; log_failure guards; exit 1
+fi
+trial_clean # a rebase that stops is the trial's to report, while it waits
 lock_queue $klass # once: the re-queue below makes its own ticket before it gives the lock back
 # One "queued" line now, in the queue log beside the run log (kaagaz-land-queue.log; with
 # KAAGAZ_LAND_RUNS, beside that file), so the queue can be read back: lock_runline's seven fields,
@@ -782,7 +793,7 @@ while :; do
 	notesonly "$base" && tier=notes kind=notes what="notes-only check"
 	echo "land: checking $branch on editor $(short "$base") (try $try, $tier)" >&2
 	checks=$((checks + 1))
-	if [ $tier = notes ]; then notescheck; else CHECK_LOCKED=1 scripts/check fast; fi >"$lock/check.log" 2>&1
+	if [ $tier = notes ]; then notescheck; else CHECK_LOCKED=1 SCANS_NODAILY=1 scripts/check fast; fi >"$lock/check.log" 2>&1
 	rc=$?
 	if [ $rc -ne 0 ]; then
 		keep="${TMPDIR:-/tmp}/kaagaz-land-${branch//\//_}-$$.log"
@@ -901,6 +912,17 @@ elif git -C "$top" cat-file -e "$base:scripts/tidy" 2>/dev/null; then
 	echo "land: warning: scripts/tidy is not here, though editor has it: no Go cache trim (landing is unaffected)" >&2
 else
 	echo "land: scripts/tidy is not in this tree, nor on editor: no Go cache trim" >&2
+fi
+# The daily self-test pass runs by itself, never in a land's check (front 2026-12-16): when due and no
+# scripts/fulltier holds daily.pid, its daily mode starts detached, decided and its pid written under the
+# lock (one land at a time); it yields to any land, before and during its run.
+if [ -x "$top/scripts/fulltier" ] && [ -n "$( . "$top/scripts/internal/fullwarn.sh" 2>/dev/null && dailywarn_line)" ] &&
+	! ps -o command= -p "$(cat "${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}/daily.pid" 2>/dev/null || echo 0)" 2>/dev/null | grep -q 'scripts/fulltier'; then
+	mkdir -p "${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}" 2>/dev/null
+	# INT, TERM and HUP back to default: land ignores them while it lands (above), and a shell cannot trap or reset what it
+	# was started ignoring; the pass's self-tests that stop children with TERM hung to its 4500 s timeout (2026-12-17).
+	FULLTIER_DAILY=1 perl -MPOSIX -e 'my $f = shift; my $p = fork; exit 1 unless defined $p; if ($p) { my $o; open($o, ">", $f) and print $o "$p\n"; close $o; exit 0 } $SIG{$_} = "DEFAULT" for qw(INT TERM HUP QUIT); POSIX::setsid(); exec @ARGV' \
+		"${KAAGAZ_FULLTIER_DIR:-$HOME/Library/Caches/kaagaz/fulltier}/daily.pid" "$top/scripts/fulltier" </dev/null >/dev/null 2>&1
 fi
 lock_drop
 # The full tier's age (scripts/fulltier runs it daily): one WARNING line, never a failure. Nothing

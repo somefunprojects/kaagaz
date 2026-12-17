@@ -303,3 +303,43 @@ scripts/zz_rev3_onecheck_chmod_test.sh
 scripts/zz_rev3_onecheck_regexdot_test.sh
 # runs scripts/nextrows
 scripts/zz_rev4_onecheck_awk_missing_test.sh
+# runs scripts/linux-sweep
+scripts/zz_rev_sweepfc_backclock_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_daily_missing_dir_test.sh
+# runs scripts/fulltier
+scripts/zz_rev2_daily_stale_takeover_race_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_daily_gap_before_start_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_daily_midnight_falsegreen_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_daily_pidreuse_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_daily_sigkill_lock_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_daily_twolands_test.sh
+# runs scripts/fulltier
+scripts/zz_rev_daily_yield_delay_test.sh
+# runs scripts/tidy (mach/tidy-wide round 1)
+scripts/zz_rev_tidywide_detached_locked_test.sh
+# runs scripts/tidy (mach/tidy-wide round 1)
+scripts/zz_rev_tidywide_detached_pushed_test.sh
+# runs scripts/tidy (mach/tidy-wide round 1)
+scripts/zz_rev_tidywide_doctalk_front_wt_test.sh
+# runs scripts/tidy (mach/tidy-wide round 1)
+scripts/zz_rev_tidywide_lsof_timeout_test.sh
+# runs scripts/tidy (mach/tidy-wide round 1)
+scripts/zz_rev_tidywide_path_tab_nl_test.sh
+# runs scripts/fulltier (mach/ft-fence review)
+scripts/zz_rev_ftfence_symlink_test.sh
+# runs scripts/fulltier (mach/ft-fence review round 2)
+scripts/zz_rev2_ftfence_dotdot_test.sh
+# runs scripts/fulltier (mach/ft-fence review round 3)
+scripts/zz_rev3_ftfence_newline_test.sh
+# runs scripts/fulltier (mach/fulltier-sigreset review)
+scripts/zz_rev_ftsig_bare0_test.sh
+# runs scripts/fulltier (mach/fulltier-sigreset review)
+scripts/zz_rev_ftsig_space_test.sh
+# runs scripts/fulltier (mach/fulltier-sigreset review round 2)
+scripts/zz_rev2_ftsig_cdpath_test.sh

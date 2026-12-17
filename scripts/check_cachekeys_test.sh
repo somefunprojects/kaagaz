@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Self-contained test of scripts/check's cache-key and shard-binning fixes:
-#  1. (d) go vet keeps -trimpath on the passing path, and still reports module-relative paths on failure;
+#  1. go vet runs once, without -trimpath (restated 2026-12-17, mach/vet-untrimmed: was (d), vet kept -trimpath; under it
+#     the cgo output came from the shared cache naming a removed checkout, three false reds);
 #  2. (b) serialre, quarre, and shard -run order are byte-identical across locales (LC_ALL=C vs en_US.UTF-8);
 #  4. (e) serial tests are filtered out before shard binning (heavy serial weight does not skew shards),
 #         and a sharded package containing only serial tests runs cleanly in the serial phase.
@@ -101,7 +102,7 @@ gofmt -w ui/ui_test.go embed/embed_test.go ok/ok_test.go
 git add . && git commit -q -m base
 
 # 1 + 4. Locked run (CHECK_LOCKED=1, no CHECK_NOLOCK/KAAGAZ_CHECK_LOCK):
-#        - keeps -trimpath on passing go vet
+#        - runs go vet without -trimpath
 #        - filters serial tests before binning (TestHeavySerial absent; TestP1 and TestP2 in separate shards)
 #        - embed with only serial tests runs cleanly in serial phase with no whole-shard job
 : >"$GOLOG"
@@ -110,7 +111,8 @@ out=$(CHECK_LOCKED=1 CHECK_SHARD_PKGS="ui embed" CHECK_SHARDS=2 CHECK_JOBS=2 CHE
 [ $rc -eq 0 ] || fail "1: locked run failed ($rc): $out"
 
 vet_line=$(grep '^vet	' "$GOLOG" | head -1)
-printf '%s\n' "$vet_line" | grep -q 'GOFLAGS=-trimpath ' || fail "1: passing vet missing -trimpath: $vet_line"
+[ -n "$vet_line" ] || fail "1: go vet did not run: $(cat "$GOLOG")"
+printf '%s\n' "$vet_line" | grep -q 'trimpath' && fail "1: go vet ran with -trimpath: $vet_line"
 
 ui_shards=$(grep '^test	.* ./ui$' "$GOLOG" | grep ' -run ' | grep -v ' -p 1 ' || :)
 [ "$(printf '%s\n' "$ui_shards" | grep -c .)" = 2 ] || fail "4: expected 2 ui shards (1 test each), got:\n$ui_shards"
